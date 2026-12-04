@@ -38,6 +38,7 @@ struct PhotosPickerWrapper: UIViewControllerRepresentable {
         config.selectionLimit = 0
         config.selection = .ordered
         config.filter = .any(of: [.images, .videos])
+        config.preferredAssetRepresentationMode = .current
         let picker = PHPickerViewController(configuration: config)
         picker.delegate = context.coordinator
         return picker

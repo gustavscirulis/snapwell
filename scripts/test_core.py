@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run production model/HTTP/filesystem tests without an app host or testmanagerd."""
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -19,12 +20,16 @@ SOURCES = [
     'ios/Snapwell/Services/LocalToiCloudMigrationService.swift',
     'macos/Snapwell/Services/MetadataSidecarService.swift',
     'macos/Snapwell/Services/MediaStorageService.swift',
+    'macos/Snapwell/Services/SearchIndexService.swift',
     'Shared/Sync/ICloudFile.swift',
     'Shared/Sync/DownloadRequester.swift',
     'Shared/AutomationEnvironment.swift',
     'Shared/AutomationFixtures.swift',
     'Shared/AnalysisRecovery.swift',
     'Shared/ShareStagingStore.swift',
+    'Shared/EmbeddedVideoMetadata.swift',
+    'Shared/EmbeddedVideoMetadataBackfill.swift',
+    'macos/Snapwell/Extensions/ModelContext+SaveOrLog.swift',
     'Shared/GridColumnPreferences.swift',
     'Shared/LibraryShufflePreferences.swift',
 ]
@@ -32,12 +37,14 @@ TESTS = [
     'macos/SnapwellTests/Helpers/TestTags.swift',
     'Tests/Compatibility/CloudProviderHTTPTests.swift',
     'Tests/Compatibility/PersistenceIntegrationTests.swift',
+    'Tests/Compatibility/EmbeddedVideoMetadataTests.swift',
     'Tests/Compatibility/ShareStagingTests.swift',
     'Tests/Compatibility/GridColumnPreferencesTests.swift',
     'Tests/Compatibility/LibraryShufflePreferencesTests.swift',
     'ios/SnapwellTests/ShareHandoffIntegrationTests.swift',
     'ios/SnapwellTests/LocalMigrationIntegrationTests.swift',
 ]
+VIDEO_FIXTURES = ['clip.mp4', 'embedded-itunes.mp4', 'embedded-keyed.mp4', 'embedded-quicktime.mov']
 
 
 def prepare():
@@ -50,11 +57,15 @@ def prepare():
                 existing.unlink()
         for name in files:
             (destination / Path(name).name).symlink_to(ROOT / name)
+    fixtures = PACKAGE / 'Tests' / 'CoreTests' / 'Fixtures'
+    fixtures.mkdir(exist_ok=True)
+    for name in VIDEO_FIXTURES:
+        shutil.copyfile(ROOT / 'Tests' / 'Fixtures' / name, fixtures / name)
     (PACKAGE / 'Package.swift').write_text('''// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(name: "SnapwellCoreTests", platforms: [.macOS(.v15)], targets: [
     .target(name: "Snapwell", swiftSettings: [.define("SNAPWELL_AUTOMATION")]),
-    .testTarget(name: "CoreTests", dependencies: ["Snapwell"])
+    .testTarget(name: "CoreTests", dependencies: ["Snapwell"], resources: [.process("Fixtures")])
 ])
 ''')
 

@@ -98,18 +98,17 @@ enum ImageImportService {
                 }
             }
 
+            let embeddedMetadata = try? await EmbeddedVideoMetadataReader.read(from: asset)
             try fm.copyItem(at: source, to: mediaURL)
             try thumbnail.write(to: thumbnailURL, options: .atomic)
             let sidecar = SidecarMetadata(
                 id: id, type: "video", width: width, height: height,
                 createdAt: Date(), duration: duration.isFinite ? duration : nil,
                 spaceIds: spaceId.map { [$0] }, imageContext: nil, imageSummary: nil,
-                patterns: nil, sourceURL: nil, analyzedAt: nil
+                patterns: nil, sourceURL: nil, analyzedAt: nil,
+                embeddedVideoMetadata: embeddedMetadata
             )
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(sidecar).write(to: metadataURL, options: .atomic)
+            try SidecarWriteService.writeImportedSidecar(sidecar, to: metadataURL)
             committed = true
             return true
         } catch {
@@ -128,10 +127,6 @@ enum ImageImportService {
 
         try? fm.createDirectory(at: imagesDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: metadataDir, withIntermediateDirectories: true)
-
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
         var success = 0
         var failure = 0
@@ -172,13 +167,8 @@ enum ImageImportService {
                     analyzedAt: nil
                 )
 
-                guard let jsonData = try? encoder.encode(sidecar) else {
-                    try? fm.removeItem(at: imageURL)
-                    return false
-                }
-
                 do {
-                    try jsonData.write(to: metadataURL, options: .atomic)
+                    try SidecarWriteService.writeImportedSidecar(sidecar, to: metadataURL)
                 } catch {
                     #if DEBUG
                     print("[ImageImport] Failed to write metadata \(id): \(error)")

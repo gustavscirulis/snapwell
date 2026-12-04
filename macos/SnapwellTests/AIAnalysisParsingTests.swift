@@ -4,7 +4,7 @@ import AppKit
 import CoreGraphics
 @testable import Snapwell
 
-private struct StubAppleIntelligenceAnalyzer: AppleIntelligenceAnalyzing {
+struct StubAppleIntelligenceAnalyzer: AppleIntelligenceAnalyzing {
     let availability: AppleIntelligenceAvailability
     let output: AppleIntelligenceOutput
 

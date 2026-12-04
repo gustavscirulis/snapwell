@@ -364,7 +364,7 @@ struct ContentView: View {
             }
         }
         .task {
-            for await notification in NotificationCenter.default.notifications(named: .analysisCompleted) {
+            for await notification in NotificationCenter.default.notifications(named: .searchIndexItemChanged) {
                 guard let itemId = notification.userInfo?["itemId"] as? String,
                       let item = allItems.first(where: { $0.id == itemId }) else { continue }
                 searchService.addToIndex(item: item)
@@ -845,6 +845,7 @@ struct ContentView: View {
             )
             item.sourceId = info.sourceId
             item.sourceURL = info.sourceURL
+            item.embeddedVideoMetadata = info.embeddedVideoMetadata
             if let ctx = info.imageContext, let summary = info.imageSummary,
                let patterns = info.patterns, let provider = info.analysisProvider,
                let model = info.analysisModel {

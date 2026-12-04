@@ -263,6 +263,40 @@ struct SyncWatcherIntegrationTests {
         #expect(item.analysisResult?.provider == "openai")
     }
 
+    @Test("Synced video tags refresh existing search results independently of analysis")
+    @MainActor func syncedVideoTagsRefreshSearch() async throws {
+        let id = "synced-video-tags"
+        let item = MediaItem(id: id, mediaType: .video, filename: "\(id).mp4", width: 64, height: 64)
+        context.insert(item)
+        context.saveOrLog()
+        try IntegrationTestSupport.createDummyMedia(id: id, ext: "mp4", in: tempRoot)
+        try IntegrationTestSupport.createDummyThumbnail(id: id, in: tempRoot)
+        let tags = ["keywords": ["leveling foot, threaded stud"]]
+        let sidecar = SidecarMetadata(
+            id: id, type: "video", width: 64, height: 64, createdAt: .now, duration: 1,
+            imageContext: nil, imageSummary: nil, patterns: nil, sourceURL: nil, analyzedAt: nil,
+            embeddedVideoMetadata: tags
+        )
+        try IntegrationTestSupport.writeSidecarJSON(sidecar, to: tempRoot)
+        let observer = AnalysisSearchObserver(item: item)
+        defer { observer.stop() }
+
+        let watcher = makeWatcher()
+        await watcher.initialSync(context: context)
+        #expect(observer.notificationCount == 1)
+        #expect(observer.search.search(query: "threaded stud").map(\.itemId) == [id])
+        #expect(item.analysisResult == nil)
+
+        let legacy = SidecarMetadata(
+            id: id, type: "video", width: 64, height: 64, createdAt: .now, duration: 1,
+            imageContext: nil, imageSummary: nil, patterns: nil, sourceURL: nil, analyzedAt: nil
+        )
+        try IntegrationTestSupport.writeSidecarJSON(legacy, to: tempRoot)
+        await watcher.resyncFromDisk()
+        #expect(observer.notificationCount == 1)
+        #expect(item.embeddedVideoMetadata == tags)
+    }
+
     @Test("resync sets sourceURL when item has nil")
     @MainActor func resyncSetsSourceURLWhenNil() async throws {
         let item = MediaItem(id: "source-mac-1", mediaType: .image, filename: "source-mac-1.png", width: 800, height: 600)
@@ -540,7 +574,7 @@ final class AnalysisSearchObserver {
     init(item: MediaItem) {
         self.item = item
         search.buildIndex(items: [item])
-        token = NotificationCenter.default.addObserver(forName: .analysisCompleted, object: nil, queue: nil) { [weak self] notification in
+        token = NotificationCenter.default.addObserver(forName: .searchIndexItemChanged, object: nil, queue: nil) { [weak self] notification in
             let id = notification.userInfo?["itemId"] as? String
             MainActor.assumeIsolated {
                 guard let self, id == self.item.id else { return }

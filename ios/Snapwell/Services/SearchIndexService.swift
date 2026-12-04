@@ -41,6 +41,7 @@ final class SearchIndexService {
     private let patternWeight = 3.0
     private let summaryWeight = 2.0
     private let contextWeight = 1.0
+    private let embeddedMetadataWeight = 2.0
 
     // MARK: - Tokenization & Text Helpers
 
@@ -126,16 +127,22 @@ final class SearchIndexService {
     }
 
     private func indexItem(_ item: MediaItem) {
-        guard let result = item.analysisResult else { return }
-
-        let patternTokens = result.patterns.flatMap { Self.tokenize($0.name) }
-        let summaryTokens = Self.tokenize(result.imageSummary)
-        let contextTokens = Self.tokenize(result.imageContext)
-
         var termFreqs: [String: Double] = [:]
-        for token in patternTokens { termFreqs[token, default: 0] += patternWeight }
-        for token in summaryTokens { termFreqs[token, default: 0] += summaryWeight }
-        for token in contextTokens { termFreqs[token, default: 0] += contextWeight }
+        if let result = item.analysisResult {
+            let patternTokens = result.patterns.flatMap { Self.tokenize($0.name) }
+            let summaryTokens = Self.tokenize(result.imageSummary)
+            let contextTokens = Self.tokenize(result.imageContext)
+            for token in patternTokens { termFreqs[token, default: 0] += patternWeight }
+            for token in summaryTokens { termFreqs[token, default: 0] += summaryWeight }
+            for token in contextTokens { termFreqs[token, default: 0] += contextWeight }
+        }
+        if let metadata = item.embeddedVideoMetadata {
+            for values in metadata.values {
+                for token in values.flatMap(Self.tokenize) {
+                    termFreqs[token, default: 0] += embeddedMetadataWeight
+                }
+            }
+        }
 
         guard !termFreqs.isEmpty else { return }
 

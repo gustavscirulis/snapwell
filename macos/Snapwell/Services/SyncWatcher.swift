@@ -22,6 +22,7 @@ final class SyncWatcher {
     private var knownSidecarIds: [String: Date] = [:]
     private var pendingSidecarIds = Set<String>()
     private var context: ModelContext?
+    private let embeddedVideoMetadataBackfill = EmbeddedVideoMetadataBackfill()
     /// When true, ignore file-system events (we caused them ourselves).
     private var suppressingLocalChanges = false
 
@@ -142,9 +143,11 @@ final class SyncWatcher {
         }
 
         schedulePendingRetryIfNeeded()
+        scheduleEmbeddedVideoMetadataBackfill(context: context)
     }
 
     func stopWatching() {
+        embeddedVideoMetadataBackfill.cancel()
         metadataSource?.cancel()
         metadataSource = nil
         metadataFD = -1
@@ -402,7 +405,7 @@ final class SyncWatcher {
 
     /// Ongoing sync — triggered by DispatchSource after debounce.
     func syncMetadata() async {
-        guard context != nil else { return }
+        guard let context else { return }
 
         let changes = await gatherChangesFromDisk()
         requestDownloads(changes.downloadURLs)
@@ -427,7 +430,7 @@ final class SyncWatcher {
         }
 
         if !changes.newItems.isEmpty || !changes.updates.isEmpty || !changes.deletedIds.isEmpty {
-            context?.saveOrLog()
+            context.saveOrLog()
         }
 
         if !unanalyzedIds.isEmpty {
@@ -435,6 +438,21 @@ final class SyncWatcher {
         }
 
         finishSync(currentDates: changes.currentDates, pendingIds: pendingIds)
+        scheduleEmbeddedVideoMetadataBackfill(context: context)
+    }
+
+    private func scheduleEmbeddedVideoMetadataBackfill(context: ModelContext) {
+        embeddedVideoMetadataBackfill.schedule(
+            rootURL: storage.baseURL, context: context, isUsingiCloud: storage.isUsingiCloud,
+            downloadRequester: downloadRequester,
+            isCurrent: { [weak self] in self?.context === context },
+            write: { [sidecarService] id, metadata in
+                sidecarService.writeEmbeddedVideoMetadata(metadata, id: id)
+            },
+            onTagsAdded: { item in
+                NotificationCenter.default.post(name: .searchIndexItemChanged, object: nil, userInfo: ["itemId": item.id])
+            }
+        )
     }
 
     /// Apply pre-gathered sidecar data to SwiftData. No file I/O — only model operations.
@@ -472,6 +490,7 @@ final class SyncWatcher {
         )
 
         item.sourceURL = data.sidecar.sourceURL
+        item.embeddedVideoMetadata = data.sidecar.embeddedVideoMetadata
 
         item.setMembership(spaces(for: data.sidecar.normalizedSpaceIDs))
 
@@ -555,6 +574,12 @@ final class SyncWatcher {
             print("[SyncWatcher] Updated sourceURL for \(update.id)")
         }
 
+        var searchContentChanged = false
+        if let metadata = update.embeddedVideoMetadata, item.embeddedVideoMetadata != metadata {
+            item.embeddedVideoMetadata = metadata
+            searchContentChanged = true
+        }
+
         // Sync analysis results if the remote sidecar has newer or missing-locally analysis
         if let imageContext = update.imageContext, !imageContext.isEmpty {
             let shouldSync: Bool
@@ -578,9 +603,13 @@ final class SyncWatcher {
                     provider: "synced",
                     model: "icloud-sync"
                 )
-                NotificationCenter.default.post(name: .analysisCompleted, object: nil, userInfo: ["itemId": item.id])
+                searchContentChanged = true
                 print("[SyncWatcher] Synced analysis result for \(update.id)")
             }
+        }
+
+        if searchContentChanged {
+            NotificationCenter.default.post(name: .searchIndexItemChanged, object: nil, userInfo: ["itemId": item.id])
         }
     }
 

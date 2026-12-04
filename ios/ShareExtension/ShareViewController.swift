@@ -635,6 +635,7 @@ class ShareViewController: UIViewController {
                 height: height,
                 createdAt: Date(),
                 duration: nil,
+                embeddedVideoMetadata: nil,
                 spaceIds: nil,
                 imageContext: nil,
                 imageSummary: nil,
@@ -718,6 +719,7 @@ class ShareViewController: UIViewController {
                 height: height,
                 createdAt: Date(),
                 duration: duration,
+                embeddedVideoMetadata: try? await EmbeddedVideoMetadataReader.read(from: asset),
                 spaceIds: nil,
                 imageContext: nil,
                 imageSummary: nil,
@@ -778,6 +780,7 @@ private struct ShareSidecarMetadata: Codable {
     let height: Int
     let createdAt: Date
     let duration: Double?
+    let embeddedVideoMetadata: EmbeddedVideoMetadata?
     let spaceIds: [String]?
     let imageContext: String?
     let imageSummary: String?

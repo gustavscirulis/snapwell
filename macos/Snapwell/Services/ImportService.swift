@@ -126,12 +126,14 @@ final class ImportService {
         var width: Int
         var height: Int
         var duration: Double?
+        var embeddedMetadata: EmbeddedVideoMetadata?
 
         if isVideo {
             let info = try await VideoFrameExtractor.getVideoInfo(from: url)
             width = info.width
             height = info.height
             duration = info.duration
+            embeddedMetadata = info.embeddedMetadata
         } else {
             guard let image = NSImage(contentsOf: url), let pixelSize = image.pixelSize else {
                 throw ImportError.cannotReadDimensions
@@ -152,7 +154,7 @@ final class ImportService {
                     width = Int(pixelSize.width)
                     height = Int(pixelSize.height)
                 }
-                _ = try? ThumbnailService.generateThumbnail(from: posterFrame, id: id)
+                _ = try? ThumbnailService.generateThumbnail(from: posterFrame, id: id, storage: storage)
             }
         } else {
             _ = try? await ThumbnailService.generateThumbnail(from: storage.mediaURL(filename: filename), id: id)
@@ -160,6 +162,8 @@ final class ImportService {
 
         // Create SwiftData model
         let item = MediaItem(id: id, mediaType: mediaType, filename: filename, width: width, height: height, duration: duration)
+
+        item.embeddedVideoMetadata = embeddedMetadata
 
         // Assign to space if specified
         if let spaceId {
@@ -255,7 +259,7 @@ final class ImportService {
             item.analysisError = nil
             context.saveOrLog()
             sidecarService.writeSidecar(for: item)
-            NotificationCenter.default.post(name: .analysisCompleted, object: nil, userInfo: ["itemId": item.id])
+            NotificationCenter.default.post(name: .searchIndexItemChanged, object: nil, userInfo: ["itemId": item.id])
             return true
         } catch {
             print("[Analysis] Failed for \(item.id): \(error)")

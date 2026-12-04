@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import SwiftData
 import AppKit
 
@@ -355,7 +356,7 @@ final class ElectronImportService {
                 _ = try? storage.saveThumbnail(data: thumbData, id: newId)
             } else if isVideo {
                 if let posterFrame = try? await VideoFrameExtractor.extractPosterFrame(from: storage.mediaURL(filename: filename)) {
-                    _ = try? ThumbnailService.generateThumbnail(from: posterFrame, id: newId)
+                    _ = try? ThumbnailService.generateThumbnail(from: posterFrame, id: newId, storage: storage)
                 }
             } else {
                 _ = try? await ThumbnailService.generateThumbnail(from: storage.mediaURL(filename: filename), id: newId)
@@ -374,6 +375,10 @@ final class ElectronImportService {
             }
         }
 
+        let embeddedMetadata = isVideo
+            ? (try? await EmbeddedVideoMetadataReader.read(from: AVURLAsset(url: storage.mediaURL(filename: filename))))
+            : nil
+
         // Create and insert model objects on main actor
         let item = MediaItem(
             id: newId,
@@ -385,6 +390,7 @@ final class ElectronImportService {
             duration: metadata.duration
         )
         item.sourceId = electronId
+        item.embeddedVideoMetadata = embeddedMetadata
 
         if let spaceId = metadata.spaceId, let space = spaceMap[spaceId] {
             item.addSpace(space)

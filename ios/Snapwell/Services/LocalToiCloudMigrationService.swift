@@ -50,7 +50,7 @@ enum LocalToiCloudMigrationService {
                     return false // Wait for the remote sidecar before resolving conflicts.
                 }
                 if fm.fileExists(atPath: iCloudMetadata.appendingPathComponent("\(id).json").path) {
-                    try mergeAnalysisIfNewer(localJSON: jsonURL, iCloudMetadataDir: iCloudMetadata, id: id)
+                    try mergeItemSidecar(localJSON: jsonURL, iCloudMetadataDir: iCloudMetadata, id: id)
                 }
                 try copyItemToiCloud(
                     id: id, localJSON: jsonURL, localImages: localImages,
@@ -119,29 +119,31 @@ enum LocalToiCloudMigrationService {
         }
     }
 
-    // MARK: - Merge Analysis
+    // MARK: - Merge Item Sidecars
 
-    private static func mergeAnalysisIfNewer(localJSON: URL, iCloudMetadataDir: URL, id: String) throws {
+    private static func mergeItemSidecar(localJSON: URL, iCloudMetadataDir: URL, id: String) throws {
         let localData = try Data(contentsOf: localJSON)
         let localSidecar = try decoder.decode(SidecarMetadata.self, from: localData)
         let iCloudJSON = iCloudMetadataDir.appendingPathComponent("\(id).json")
-        let iCloudSidecar = try decoder.decode(SidecarMetadata.self, from: Data(contentsOf: iCloudJSON))
-        guard let localAnalyzedAt = localSidecar.analyzedAt else { return }
+        let remoteData = try Data(contentsOf: iCloudJSON)
+        let remoteSidecar = try decoder.decode(SidecarMetadata.self, from: remoteData)
 
-        let shouldUpdate: Bool
-        if let remoteAnalyzedAt = iCloudSidecar.analyzedAt {
-            shouldUpdate = localAnalyzedAt > remoteAnalyzedAt
-        } else {
-            shouldUpdate = true // Local has analysis, remote doesn't
-        }
+        let hasNewerAnalysis = localSidecar.analyzedAt.map {
+            $0 > (remoteSidecar.analyzedAt ?? .distantPast)
+        } ?? false
+        let fillsMissingMetadata = remoteSidecar.embeddedVideoMetadata == nil && localSidecar.embeddedVideoMetadata != nil
+        guard hasNewerAnalysis || fillsMissingMetadata else { return }
 
-        if shouldUpdate {
+        var remote = try JSONSerialization.jsonObject(with: remoteData) as! [String: Any]
+        let local = try JSONSerialization.jsonObject(with: localData) as! [String: Any]
+        if hasNewerAnalysis {
             // Analysis timestamps do not establish ownership of remotely edited spaces/source fields.
-            var remote = try JSONSerialization.jsonObject(with: Data(contentsOf: iCloudJSON)) as! [String: Any]
-            let local = try JSONSerialization.jsonObject(with: localData) as! [String: Any]
             for key in ["imageContext", "imageSummary", "patterns", "analyzedAt"] { remote[key] = local[key] }
-            try JSONSerialization.data(withJSONObject: remote, options: .sortedKeys).write(to: iCloudJSON, options: .atomic)
         }
+        if fillsMissingMetadata {
+            remote["embeddedVideoMetadata"] = local["embeddedVideoMetadata"]
+        }
+        try JSONSerialization.data(withJSONObject: remote, options: .sortedKeys).write(to: iCloudJSON, options: .atomic)
     }
 
     // MARK: - Merge Spaces

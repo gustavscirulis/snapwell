@@ -262,7 +262,7 @@ extension Notification.Name {
     static let pasteImages = Notification.Name("pasteImages")
     static let importFolder = Notification.Name("importFolder")
     static let deleteSelected = Notification.Name("deleteSelected")
-    static let analysisCompleted = Notification.Name("analysisCompleted")
+    static let searchIndexItemChanged = Notification.Name("searchIndexItemChanged")
     static let closeDetail = Notification.Name("closeDetail")
     static let showAPIKeyToast = Notification.Name("showAPIKeyToast")
     static let thumbnailsRegenerated = Notification.Name("thumbnailsRegenerated")

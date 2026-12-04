@@ -116,6 +116,15 @@ sampled video-frame merge paths as remote providers.
 
 ## Search and thumbnail loading
 
+Imports read descriptive video tags with AVFoundation. Title, description, keywords, comment,
+artist, album and genre values are stored verbatim in the optional `embeddedVideoMetadata`
+sidecar field and cached in SwiftData. The keyword index combines them with any visual
+analysis. Analysis rewrites preserve the field, and a synced sidecar can make these tags
+searchable before the video file downloads. The app scans existing videos in the background
+after library sync. An empty metadata dictionary records a successful scan with no supported
+tags. Missing, evicted or unreadable files remain eligible for a later sync. The backfill
+merges the field into the latest sidecar and updates search as tagged videos are scanned.
+
 Mac initial, foreground and filesystem sync use the same existing-item reconciliation rules:
 accept missing or newer remote analysis, preserve newer or equal local analysis, and notify
 search when analysis changes. Keyword indexing and background embeddings start before automatic

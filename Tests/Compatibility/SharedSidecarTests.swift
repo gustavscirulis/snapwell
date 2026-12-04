@@ -20,6 +20,7 @@ struct SharedSidecarTests {
         #expect(metadata.duration == 1)
         #expect(metadata.normalizedSpaceIDs == ["inspiration", "work"])
         #expect(metadata.patterns?.first?.confidence == 0.9)
+        #expect(metadata.embeddedVideoMetadata == ["title": ["  Original title  "], "keywords": ["Sample, Video"]])
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let actual = try #require(JSONSerialization.jsonObject(with: encoder.encode(metadata)) as? NSDictionary)

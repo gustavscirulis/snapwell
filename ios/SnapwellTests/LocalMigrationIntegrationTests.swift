@@ -196,6 +196,25 @@ struct LocalMigrationIntegrationTests {
         try Data([4, 5]).write(to: root.appendingPathComponent("thumbnails/item.jpg"))
     }
 
+    @Test("Migration fills in missing embedded tags independently of analysis", arguments: [true, false])
+    func mergesEmbeddedMetadata(remoteHasTags: Bool) async throws {
+        try await withRoots { local, cloud, defaults in
+            let localTags = ["keywords": ["threaded stud"]]
+            let remoteTags = ["keywords": ["leveling foot"]]
+            var localJSON = try JSONSerialization.jsonObject(with: sidecar(type: "video")) as! [String: Any]
+            localJSON["embeddedVideoMetadata"] = localTags
+            var remoteJSON = try JSONSerialization.jsonObject(with: sidecar(type: "video")) as! [String: Any]
+            if remoteHasTags { remoteJSON["embeddedVideoMetadata"] = remoteTags }
+            try stage(local, json: JSONSerialization.data(withJSONObject: localJSON), ext: "mp4")
+            try stage(cloud, json: JSONSerialization.data(withJSONObject: remoteJSON), ext: "mp4")
+
+            #expect(await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults))
+            let data = try Data(contentsOf: cloud.appendingPathComponent("metadata/item.json"))
+            let merged = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            #expect(merged["embeddedVideoMetadata"] as? EmbeddedVideoMetadata == (remoteHasTags ? remoteTags : localTags))
+        }
+    }
+
     private func sidecar(type: String = "image", summary: String? = nil, analyzedAt: String? = nil) -> Data {
         var object: [String: Any] = ["id": "item", "type": type, "width": 800, "height": 600, "createdAt": "2026-10-23T00:00:00Z"]
         object["imageSummary"] = summary

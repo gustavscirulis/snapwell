@@ -7,6 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		812A579F434C4546A932F09B /* EmbeddedVideoMetadataBackfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F09C /* EmbeddedVideoMetadataBackfill.swift */; };
+		812A579F434C4546A932F099 /* embedded-quicktime.mov in Resources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F09A /* embedded-quicktime.mov */; };
+		812A579F434C4546A932F097 /* embedded-keyed.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F098 /* embedded-keyed.mp4 */; };
+		812A579F434C4546A932F095 /* embedded-itunes.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F096 /* embedded-itunes.mp4 */; };
+		812A579F434C4546A932F093 /* EmbeddedVideoMetadataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F094 /* EmbeddedVideoMetadataTests.swift */; };
+		812A579F434C4546A932F090 /* EmbeddedVideoMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F092 /* EmbeddedVideoMetadata.swift */; };
+		812A579F434C4546A932F091 /* EmbeddedVideoMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F092 /* EmbeddedVideoMetadata.swift */; };
 		A11E00000000000000000001 /* AppearanceMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11E00000000000000000003 /* AppearanceMode.swift */; };
 		A11E00000000000000000002 /* AppearanceModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11E00000000000000000004 /* AppearanceModeTests.swift */; };
 		D500000001 /* ICloudFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = E500000001 /* ICloudFile.swift */; };
@@ -143,6 +150,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		812A579F434C4546A932F09C /* EmbeddedVideoMetadataBackfill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/EmbeddedVideoMetadataBackfill.swift"; sourceTree = SOURCE_ROOT; };
+		812A579F434C4546A932F09A /* embedded-quicktime.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "../Tests/Fixtures/embedded-quicktime.mov"; sourceTree = SOURCE_ROOT; };
+		812A579F434C4546A932F098 /* embedded-keyed.mp4 */ = {isa = PBXFileReference; lastKnownFileType = video.mpeg4; path = "../Tests/Fixtures/embedded-keyed.mp4"; sourceTree = SOURCE_ROOT; };
+		812A579F434C4546A932F096 /* embedded-itunes.mp4 */ = {isa = PBXFileReference; lastKnownFileType = video.mpeg4; path = "../Tests/Fixtures/embedded-itunes.mp4"; sourceTree = SOURCE_ROOT; };
+		812A579F434C4546A932F094 /* EmbeddedVideoMetadataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Tests/Compatibility/EmbeddedVideoMetadataTests.swift"; sourceTree = SOURCE_ROOT; };
+		812A579F434C4546A932F092 /* EmbeddedVideoMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/EmbeddedVideoMetadata.swift"; sourceTree = SOURCE_ROOT; };
 		A11E00000000000000000003 /* AppearanceMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/AppearanceMode.swift"; sourceTree = SOURCE_ROOT; };
 		A11E00000000000000000004 /* AppearanceModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Tests/Compatibility/AppearanceModeTests.swift"; sourceTree = SOURCE_ROOT; };
 		E500000001 /* ICloudFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudFile.swift; sourceTree = "<group>"; };
@@ -360,10 +373,16 @@
 				4EA52B37A49624485F6A2C2F /* ShareStagingTests.swift */,
 				A1D175704165CC7EE976FA89 /* PersistenceIntegrationTests.swift */,
 				DEDCC77AD507D69BE7C4466F /* CloudProviderHTTPTests.swift */,
+				812A579F434C4546A932F092 /* EmbeddedVideoMetadata.swift */,
+				812A579F434C4546A932F09C /* EmbeddedVideoMetadataBackfill.swift */,
 				EA8764363557AF5DA12B065F /* ShareStagingStore.swift */,
 				D894A2B17FC6B7AAFEC4146E /* AnalysisRecovery.swift */,
 				8AB59D214811584D3E635E52 /* spaces.json */,
 				073B33B3DD3195CABB30C8C9 /* SharedSidecarTests.swift */,
+				812A579F434C4546A932F094 /* EmbeddedVideoMetadataTests.swift */,
+				812A579F434C4546A932F096 /* embedded-itunes.mp4 */,
+				812A579F434C4546A932F098 /* embedded-keyed.mp4 */,
+				812A579F434C4546A932F09A /* embedded-quicktime.mov */,
 				59351B7C5B6E086315D4C140 /* sidecar.json */,
 				8074F06F4F46B30358C45AD4 /* clip.mp4 */,
 				530816DD0B984CBED92577A9 /* SnapwellUITests.swift */,
@@ -681,6 +700,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				797BF4729CB7EC468297A82B /* spaces.json in Resources */,
+				812A579F434C4546A932F095 /* embedded-itunes.mp4 in Resources */,
+				812A579F434C4546A932F097 /* embedded-keyed.mp4 in Resources */,
+				812A579F434C4546A932F099 /* embedded-quicktime.mov in Resources */,
 				5E0B612B916F0987798C3CAD /* sidecar.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -711,6 +733,7 @@
 				8CC1DA5D2EB161CF45A1E211 /* ShareStagingTests.swift in Sources */,
 				3B0B5DE73713816DFB4A7C24 /* PersistenceIntegrationTests.swift in Sources */,
 				5046121C3F16993EBB7660FF /* CloudProviderHTTPTests.swift in Sources */,
+				812A579F434C4546A932F093 /* EmbeddedVideoMetadataTests.swift in Sources */,
 				A999417BFFC90A058E9DE065 /* SharedSidecarTests.swift in Sources */,
 				D500000011 /* IntegrationTestSupport.swift in Sources */,
 				D500000012 /* SyncServiceIntegrationTests.swift in Sources */,
@@ -742,6 +765,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				812A579F434C4546A932F091 /* EmbeddedVideoMetadata.swift in Sources */,
 				47A2103621CC89CB4DCFBB26 /* ShareStagingStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -755,6 +779,8 @@
 				573F54369E0144379E17765B /* LibraryShufflePreferences.swift in Sources */,
 				10F28BDD50DB4FC8B5375B4F /* GridColumnChooser.swift in Sources */,
 				533B86F8A8B549F88D71480E /* GridColumnPreferences.swift in Sources */,
+				812A579F434C4546A932F090 /* EmbeddedVideoMetadata.swift in Sources */,
+				812A579F434C4546A932F09B /* EmbeddedVideoMetadataBackfill.swift in Sources */,
 				260DE9E1F4286E54A7A7B113 /* ShareStagingStore.swift in Sources */,
 				4C52566AF14DBA31E43BE0B7 /* AnalysisRecovery.swift in Sources */,
 				8B15D014508B33FAC1833D9D /* AutomationFixtures.swift in Sources */,

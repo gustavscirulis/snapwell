@@ -13,6 +13,7 @@ struct PersistenceIntegrationTests {
         let url = root.appendingPathComponent("library.store")
         try withContext(at: url) { context in
             let item = MediaItem(id: "saved", mediaType: .video, filename: "saved.mp4", width: 1920, height: 1080, duration: 4.5)
+            item.embeddedVideoMetadata = ["keywords": ["leveling foot, threaded stud"]]
             item.sourceURL = "https://example.com/shared"
             let space = Space(id: "work", name: "Work", order: 2)
             space.customPrompt = "Find navigation"
@@ -36,6 +37,7 @@ struct PersistenceIntegrationTests {
             #expect(item.id == "saved")
             #expect(item.filename == "saved.mp4")
             #expect(item.mediaType == .video)
+            #expect(item.embeddedVideoMetadata == ["keywords": ["leveling foot, threaded stud"]])
             #expect(item.duration == 4.5)
             #expect(item.width == 1920 && item.height == 1080)
             #expect(item.sourceURL == "https://example.com/shared")

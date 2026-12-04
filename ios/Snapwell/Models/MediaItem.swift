@@ -23,6 +23,21 @@ class MediaItem {
 
     // Video
     var duration: Double?
+    private var embeddedVideoMetadataData: Data?
+
+    static var unscannedVideoMetadata: FetchDescriptor<MediaItem> {
+        FetchDescriptor(predicate: #Predicate { $0.embeddedVideoMetadataData == nil })
+    }
+
+    var embeddedVideoMetadata: EmbeddedVideoMetadata? {
+        get {
+            guard let embeddedVideoMetadataData else { return nil }
+            return try? JSONDecoder().decode(EmbeddedVideoMetadata.self, from: embeddedVideoMetadataData)
+        }
+        set {
+            embeddedVideoMetadataData = newValue.flatMap { try? JSONEncoder().encode($0) }
+        }
+    }
 
     // Import tracking
     var sourceId: String?

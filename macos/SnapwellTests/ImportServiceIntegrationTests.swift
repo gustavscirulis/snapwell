@@ -43,6 +43,36 @@ struct ImportServiceIntegrationTests {
 
     enum TestError: Error { case cannotCreatePNG }
 
+    @Test("Imported video tags are searchable before analysis and survive reanalysis")
+    @MainActor func importedVideoTagsSurviveAnalysis() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let source = try EmbeddedVideoMetadataTests.fixture("embedded-keyed")
+        let importer = ImportService(storage: storage, sidecarService: sidecarService)
+        try await importer.importSingleFile(source, into: context, spaceId: nil, analyze: false)
+        let item = try #require(context.fetch(FetchDescriptor<MediaItem>()).first)
+        let index = SearchIndexService()
+        index.buildIndex(items: [item])
+        #expect(item.analysisResult == nil)
+        #expect(index.search(query: "threaded stud").map(\.itemId) == [item.id])
+        let original = try #require(sidecarService.readSidecar(id: item.id)?.embeddedVideoMetadata)
+        #expect(original["description"] == ["  Replacement threaded foot for workbench  "])
+        #expect(try Data(contentsOf: storage.mediaURL(filename: item.filename)) == Data(contentsOf: source))
+
+        for color in ["orange", "purple"] {
+            let analyzer = StubAppleIntelligenceAnalyzer(
+                availability: .ready,
+                output: AppleIntelligenceOutput(imageContext: "A \(color) video", imageSummary: color, patterns: [])
+            )
+            let service = ImportService(storage: storage, sidecarService: sidecarService,
+                                        analysisService: AIAnalysisService(appleIntelligenceAnalyzer: analyzer),
+                                        providerOverride: .appleIntelligence)
+            #expect(await service.analyzeItem(item, context: context))
+            index.addToIndex(item: item)
+            #expect(index.search(query: "\(color) threaded stud").map(\.itemId) == [item.id])
+            #expect(sidecarService.readSidecar(id: item.id)?.embeddedVideoMetadata == original)
+        }
+    }
+
     @Test("Import creates MediaItem in SwiftData")
     @MainActor func importFileCreatesMediaItem() async throws {
         let pngURL = try createTestPNG()
