@@ -17,6 +17,59 @@ struct SyncServiceIntegrationTests {
         context = ModelContext(container)
     }
 
+    @Test("An unavailable folder preserves the local index and sync can retry", arguments: ["", "images", "metadata"])
+    @MainActor func syncPreservesIndexWhenFolderIsMissing(directory: String) async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let id = "library-recovery"
+        let spaceId = "recovery-space"
+        let space = SidecarSpace(
+            id: spaceId, name: "References", order: 0, createdAt: .now,
+            customPrompt: nil, useCustomPrompt: false
+        )
+        try IntegrationTestSupport.writeLegacySpacesJSON([space], to: tempRoot)
+        try IntegrationTestSupport.writeSidecarJSON(
+            IntegrationTestSupport.makeSidecar(id: id, spaceIds: [spaceId]), to: tempRoot
+        )
+        try IntegrationTestSupport.createDummyMedia(id: id, in: tempRoot)
+        let service = SyncService(isUsingiCloud: false)
+        #expect(await service.sync(rootURL: tempRoot, context: context) == 0)
+        #expect(try context.fetch(FetchDescriptor<MediaItem>()).first?.orderedSpaceIDs == [spaceId])
+
+        let folder = directory.isEmpty ? tempRoot : tempRoot.appendingPathComponent(directory)
+        let moved = folder.appendingPathExtension("unavailable")
+        defer { IntegrationTestSupport.cleanup(moved) }
+        try FileManager.default.moveItem(at: folder, to: moved)
+
+        // Even a readable spaces.json must not reconcile the index during a failed scan.
+        if !directory.isEmpty {
+            try IntegrationTestSupport.writeLegacySpacesJSON([], to: tempRoot)
+        }
+        let retryService = SyncService(isUsingiCloud: false)
+        #expect(await retryService.sync(rootURL: tempRoot, context: context) == nil)
+        #expect(try context.fetch(FetchDescriptor<MediaItem>()).first?.orderedSpaceIDs == [spaceId])
+        #expect(try context.fetchCount(FetchDescriptor<Space>()) == 1)
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+
+        try FileManager.default.moveItem(at: moved, to: folder)
+        try IntegrationTestSupport.writeLegacySpacesJSON([space], to: tempRoot)
+        #expect(await retryService.sync(rootURL: tempRoot, context: context) == 0)
+        #expect(try context.fetch(FetchDescriptor<MediaItem>()).map(\.id) == [id])
+        #expect(try context.fetchCount(FetchDescriptor<Space>()) == 1)
+    }
+
+    @Test("A new library can load before its first import, including a space-only library")
+    @MainActor func syncUninitializedMediaDirectories() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let root = tempRoot.appendingPathComponent("new-library")
+        let service = SyncService(isUsingiCloud: false)
+        #expect(await service.sync(rootURL: root, context: context) == 0)
+
+        let space = Space(id: "space-only", name: "References", order: 0)
+        SidecarWriteService.upsertSpace(space, rootURL: root)
+        #expect(await service.sync(rootURL: root, context: context) == 0)
+        #expect(try context.fetch(FetchDescriptor<Space>()).map(\.id) == [space.id])
+    }
+
 
     // MARK: - New Item Import
 

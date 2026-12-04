@@ -5,7 +5,6 @@ struct AllItemsTab<AddMenu: View>: View {
     let spaces: [Space]
     let gridWidth: CGFloat
     let isLoading: Bool
-    let error: String?
     let selectedItemId: String?
     let showOverlay: Bool
     @Binding var searchText: String
@@ -35,10 +34,6 @@ struct AllItemsTab<AddMenu: View>: View {
                 if isLoading {
                     ProgressView()
                         .tint(.snapMutedForeground)
-                } else if let error {
-                    ErrorStateView(message: error) {
-                        await onLoadContent()
-                    }
                 } else if items.isEmpty && !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                     SearchEmptyStateView()
                 } else if items.isEmpty {
