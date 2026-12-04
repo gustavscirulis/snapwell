@@ -10,7 +10,6 @@ struct MainView: View {
     @Query(sort: \Space.order) private var spaces: [Space]
     @State private var appState = AppState()
     @State private var isLoading = true
-    @State private var error: String?
     @State private var deleteError: String?
     @State private var hasAttemptedRescan = false
     @State private var syncService = SyncService()
@@ -192,7 +191,7 @@ struct MainView: View {
     }
 
     private var observedContent: some View {
-        mainContent
+        libraryContent
         .task {
             await loadContent()
         }
@@ -215,11 +214,11 @@ struct MainView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
-                if let rootURL = fileSystem.rootURL {
-                    if !AutomationEnvironment.isEnabled { ShareImportService.importPendingItems(to: rootURL) }
-                }
                 Task { await loadContent() }
             }
+        }
+        .onChange(of: fileSystem.rootURL) { _, _ in
+            Task { await loadContent() }
         }
         .onChange(of: appState.selectedTab) { _, newTab in
             if newTab == .search {
@@ -233,6 +232,26 @@ struct MainView: View {
                 appState.searchSpaceId = nil
             }
         }
+    }
+
+    private var libraryContent: some View {
+        Group {
+            if appState.isLibraryUnavailable {
+                ZStack {
+                    Color.snapBackground.ignoresSafeArea()
+                    ErrorStateView(
+                        title: "Snapwell can’t access your library",
+                        message: "Check that your Snapwell folder is available in Files, then try again.",
+                        retry: loadContent
+                    )
+                }
+            } else {
+                mainContent
+            }
+        }
+        #if SNAPWELL_AUTOMATION
+        .safeAreaInset(edge: .top) { automationControls }
+        #endif
     }
 
     @ViewBuilder
@@ -296,9 +315,6 @@ struct MainView: View {
                     .padding(.bottom, 70)
             }
         }
-        #if SNAPWELL_AUTOMATION
-        .safeAreaInset(edge: .top) { automationControls }
-        #endif
     }
 
     #if SNAPWELL_AUTOMATION
@@ -308,6 +324,22 @@ struct MainView: View {
             HStack {
                 Text("\(allItems.count)").accessibilityIdentifier("automation-count")
                 Text("\(allItems.filter { $0.analysisResult != nil }.count)").accessibilityIdentifier("automation-analyzed")
+                if AutomationEnvironment.argument("--snapwell-test-library-recovery") != nil {
+                    Button("Move library folder") {
+                        let root = AutomationEnvironment.rootURL
+                        let metadata = root.appendingPathComponent("metadata")
+                        let backup = root.appendingPathComponent("metadata.unavailable")
+                        let restoring = appState.isLibraryUnavailable
+                        do {
+                            try FileManager.default.moveItem(
+                                at: restoring ? backup : metadata,
+                                to: restoring ? metadata : backup
+                            )
+                        } catch {
+                            assertionFailure("Could not move fixture library folder: \(error)")
+                        }
+                    }.accessibilityIdentifier("automation-move-library")
+                }
                 Button("Import fixture") {
                     Task {
                         let root = AutomationEnvironment.rootURL
@@ -368,7 +400,6 @@ struct MainView: View {
             spaces: spaces,
             gridWidth: gridWidth,
             isLoading: isLoading,
-            error: error,
             selectedItemId: appState.selectedItemId,
             showOverlay: appState.showOverlay,
             searchText: $appState.searchText,
@@ -726,26 +757,31 @@ struct MainView: View {
 
     private func loadContent() async {
         let isInitialLoad = isLoading
-        error = nil
+        guard let rootURL = fileSystem.rootURL else {
+            appState.isLibraryUnavailable = true
+            return
+        }
+
+        let skipped = await syncService.sync(rootURL: rootURL, context: modelContext, importPendingShares: true)
+        guard rootURL == fileSystem.rootURL else { return }
+        guard let skipped else {
+            appState.isLibraryUnavailable = true
+            appState.showOverlay = false
+            handleOverlayClosed()
+            return
+        }
+        appState.isLibraryUnavailable = false
+        isLoading = false
+
+        if isInitialLoad {
+            MediaDeleteService.emptyOldTrash(rootURL: rootURL)
+        }
 
         let ownedIDs = analysisCoordinator.activeAndPendingIDs
         if let count = try? AnalysisRecovery.clearStaleFlags(in: modelContext, ownedIDs: ownedIDs), count > 0 {
             modelContext.saveOrLog()
             print("[Cleanup] Reset \(count) stale isAnalyzing flags")
         }
-
-        guard let rootURL = fileSystem.rootURL else {
-            self.error = "No access to Snapwell folder"
-            self.isLoading = false
-            return
-        }
-
-        if isInitialLoad {
-            MediaDeleteService.emptyOldTrash(rootURL: rootURL)
-        }
-
-        let skipped = await syncService.sync(rootURL: rootURL, context: modelContext)
-        isLoading = false
 
         searchService.buildIndex(items: allItems)
         searchService.buildEmbeddingsInBackground(items: allItems)
@@ -793,6 +829,7 @@ struct MainView: View {
         try? await Task.sleep(for: .milliseconds(500))
 
         guard !isLoading,
+              !appState.isLibraryUnavailable,
               appState.activeNudge == nil,
               appState.itemToDelete == nil,
               appState.shareItem == nil,

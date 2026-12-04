@@ -38,9 +38,10 @@ final class SnapwellUITests: XCTestCase {
         app.terminate()
     }
 
-    private func launch(_ fixture: String) {
+    private func launch(_ fixture: String, extraArguments: [String] = []) {
         app.launchArguments = ["--snapwell-test-id", UUID().uuidString, "--snapwell-fixture", fixture]
         if fixture == "shuffle" { app.launchArguments += ["--snapwell-shuffle-seed", "1"] }
+        app.launchArguments += extraArguments
         app.launch()
         app.activate()
         #if os(macOS)
@@ -104,6 +105,32 @@ final class SnapwellUITests: XCTestCase {
         waitForAnalysis(1)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'media-'")).firstMatch.waitForExistence(timeout: 10))
     }
+
+    #if os(iOS)
+    func testMissingLibraryShowsRecoveryAndRetriesAfterFolderReturns() {
+        launch("library", extraArguments: ["--snapwell-test-library-recovery", "1"])
+        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 10))
+        waitForCount(2)
+
+        let moveFolder = app.buttons["automation-move-library"]
+        moveFolder.tap()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+
+        let unavailable = app.staticTexts["Snapwell can’t access your library"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 10))
+        waitForCount(2)
+        let retry = app.buttons["Try Again"]
+        retry.tap()
+        XCTAssertTrue(unavailable.exists)
+
+        moveFolder.tap()
+        retry.tap()
+        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 10))
+        XCTAssertFalse(unavailable.exists)
+        waitForCount(2)
+    }
+    #endif
 
     func testEmptyLibraryCanImportVideo() {
         launch("empty")

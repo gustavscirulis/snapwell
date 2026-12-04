@@ -18,6 +18,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
+- [missing-library-recovery] Show a retry screen when the library folder is unavailable and preserve the local media and Space index until it can be read again.
 - [lazy-thumbnails] Load thumbnails as grid cells appear instead of prefetching the whole library on refresh.
 - [partial-share-recovery] Resume partial shared-media imports and wait for existing iCloud files to download before retrying.
 - [share-import-recovery] Keep shared images and videos recoverable when saving or importing is interrupted.

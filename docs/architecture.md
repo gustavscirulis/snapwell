@@ -87,6 +87,12 @@ refresh AI-managed icons; manual choices cancel pending suggestions and remain s
 
 ## Import and recovery guarantees
 
+iOS checks for its media and metadata directories before reconciling the local index or
+publishing staged imports. A missing or unreadable directory in an established library
+keeps media and Spaces indexed locally and shows a retry screen. A new library can start
+without these directories, including when it contains only Spaces. Import creates them
+when needed. Retry and returning to the foreground recheck the active library.
+
 `ShareStagingStore` publishes media before its sidecar; the extension reports save failures.
 `ShareImportService` retains the staged pair until the destination sidecar commits, preserves
 existing enriched sidecars and leaves conflicting media staged for recovery. Automation hosts

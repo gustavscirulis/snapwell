@@ -49,19 +49,8 @@ class FileSystemManager: ObservableObject {
                     self.isUsingiCloud = true
                     self.iCloudContainerActive = true
                 } else {
-                    // Local fallback — create directory structure and proceed
-                    let localRoot = self.localStorageURL
-                    let subdirs = [
-                        "images", "metadata", "thumbnails",
-                        ".trash/images", ".trash/metadata", ".trash/thumbnails"
-                    ]
-                    for sub in subdirs {
-                        try? fm.createDirectory(
-                            at: localRoot.appendingPathComponent(sub, isDirectory: true),
-                            withIntermediateDirectories: true
-                        )
-                    }
-                    self.rootURL = localRoot
+                    // The first import creates storage. Eager creation can hide a missing library.
+                    self.rootURL = self.localStorageURL
                     self.isUsingiCloud = false
                     self.iCloudContainerActive = false
                 }

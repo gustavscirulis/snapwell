@@ -40,6 +40,7 @@ final class AppState {
     }
 
     var selectedTab: AppTab = .all
+    var isLibraryUnavailable = false
     var detailHost: DetailHost?
     var selectedIndex: Int?
     var selectedItemId: String?

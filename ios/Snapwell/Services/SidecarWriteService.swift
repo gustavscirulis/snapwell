@@ -281,6 +281,7 @@ enum SidecarWriteService {
             spaces.sort { ($0["order"] as? Int ?? 0) < ($1["order"] as? Int ?? 0) }
             json["spaces"] = spaces
             let output = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
+            try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
             try output.write(to: url, options: .atomic)
             return true
         } catch {

@@ -110,6 +110,7 @@ struct PlaceholderView: View {
 }
 
 struct ErrorStateView: View {
+    let title: String
     let message: String
     let retry: () async -> Void
 
@@ -119,7 +120,7 @@ struct ErrorStateView: View {
                 .font(.system(size: 40, weight: .light))
                 .foregroundStyle(Color.snapMutedForeground)
 
-            Text("Something went wrong")
+            Text(title)
                 .font(.headline)
                 .foregroundStyle(Color.snapForeground)
 

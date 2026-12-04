@@ -169,8 +169,7 @@ struct SidecarSpacesFile: Codable, Sendable {
 
 // MARK: - SyncService
 
-/// Reads sidecar JSON files from the iCloud container and syncs them into SwiftData.
-/// Read-only — never writes to the filesystem (the Mac app is the writer).
+/// Reconciles the library's files with its local SwiftData index.
 @MainActor
 final class SyncService {
 
@@ -192,16 +191,34 @@ final class SyncService {
     }
 
     /// Full sync from disk to SwiftData. Call on app launch and when returning to foreground.
-    /// Returns the number of iCloud files that were still downloading (skipped).
+    /// Returns the number of pending iCloud files, or nil if the library cannot be read.
     @discardableResult
-    func sync(rootURL: URL, context: ModelContext) async -> Int {
+    func sync(rootURL: URL, context: ModelContext, importPendingShares: Bool = false) async -> Int? {
         let metadataDir = rootURL.appendingPathComponent("metadata")
         let imagesDir = rootURL.appendingPathComponent("images")
         let isUsingiCloud = isUsingiCloudOverride ?? FileSystemManager.shared?.isUsingiCloud ?? false
+        guard let hasMediaDirectories = mediaDirectoriesPresent(in: rootURL, context: context) else {
+            print("[SyncService] Library directories unavailable")
+            return nil
+        }
+
+        // Check before allowing a staged import or pending edit to recreate a missing directory.
+        if importPendingShares { ShareImportService.importPendingItems(to: rootURL) }
         SidecarWriteService.flushPending(rootURL: rootURL)
+
+        let metadataScan = ContainerScanner.scanMetadata(metadataDir, isUsingiCloud: isUsingiCloud)
+        let mediaScan = ContainerScanner.scanMedia(imagesDir, isUsingiCloud: isUsingiCloud)
+        if hasMediaDirectories || metadataScan != nil || mediaScan != nil {
+            guard metadataScan != nil, mediaScan != nil else {
+                print("[SyncService] Cannot read both metadata and media directories")
+                return nil
+            }
+        }
+        let metadataFiles = metadataScan ?? [:]
+        let mediaFiles = mediaScan ?? [:]
         var skipped = 0
 
-        // Phase 1: Import spaces
+        // Import spaces before reconciling media memberships.
         let spacesURL = rootURL.appendingPathComponent("spaces.json")
         let spacesState = ICloudFile.downloadState(of: spacesURL, isUsingiCloud: isUsingiCloud)
         if spacesState == .downloading {
@@ -213,22 +230,9 @@ final class SyncService {
             skipped += 1
         }
 
-        // Phase 2: Scan metadata and media once each. Placeholder names are
-        // canonicalized by the shared scanner used by macOS as well.
-        guard let metadataFiles = ContainerScanner.scanMetadata(
-            metadataDir,
-            isUsingiCloud: isUsingiCloud
-        ) else {
-            print("[SyncService] Cannot read metadata directory")
-            return skipped
-        }
-        let mediaFiles = ContainerScanner.scanMedia(
-            imagesDir,
-            isUsingiCloud: isUsingiCloud
-        ) ?? [:]
         print("[SyncService] Found \(metadataFiles.count) metadata files")
 
-        // Phase 3: Load existing items from SwiftData for diffing
+        // Load existing items from SwiftData for diffing.
         let existingItems = (try? context.fetch(FetchDescriptor<MediaItem>())) ?? []
         var existingById: [String: MediaItem] = [:]
         for item in existingItems {
@@ -316,7 +320,7 @@ final class SyncService {
             }
         }
 
-        // Phase 4: Remove items only when the sidecar is genuinely absent. A
+        // Remove items only when the sidecar is genuinely absent. A
         // present-but-pending placeholder must protect its SwiftData record.
         var removed = 0
         for (id, orphan) in existingById where metadataFiles[id] == nil {
@@ -331,6 +335,29 @@ final class SyncService {
         context.saveOrLog()
         print("[SyncService] Sync complete: \(imported) new, \(skipped) pending iCloud, \(removed) removed")
         return skipped
+    }
+
+    /// Returns false for a library that has not created its media directories yet.
+    /// A missing directory in an established library is a retryable failure.
+    private func mediaDirectoriesPresent(in rootURL: URL, context: ModelContext) -> Bool? {
+        let entries: Set<String>
+        do {
+            entries = Set(try FileManager.default.contentsOfDirectory(atPath: rootURL.path))
+        } catch {
+            let fileError = error as NSError
+            guard fileError.domain == NSCocoaErrorDomain,
+                  fileError.code == NSFileReadNoSuchFileError || fileError.code == NSFileNoSuchFileError else {
+                return nil
+            }
+            entries = []
+        }
+
+        if entries.contains("images"), entries.contains("metadata") { return true }
+        guard entries.isDisjoint(with: ["images", "metadata", ".images.icloud", ".metadata.icloud"]),
+              (try? context.fetchCount(FetchDescriptor<MediaItem>())) == 0 else { return nil }
+        if entries.isDisjoint(with: ["spaces.json", ".spaces.json.icloud"]),
+           (try? context.fetchCount(FetchDescriptor<Space>())) != 0 { return nil }
+        return false
     }
 
     // MARK: - Spaces
