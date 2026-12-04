@@ -298,21 +298,23 @@ struct KeySyncServiceTests {
         #expect(service.keySource == .none)
     }
 
-    @Test("Legacy unknown provider is rejected")
-    @MainActor func legacyUnknownProvider() async {
+    @Test("Legacy unsupported provider settings are discarded", arguments: ["invalid_provider", "none"])
+    @MainActor func legacyUnsupportedProvider(_ provider: String) {
         let defaults = UserDefaults.standard
         cleanupDefaults(defaults)
         cleanupKeychain()
         defer { cleanupDefaults(defaults); cleanupKeychain() }
 
         defaults.set("test-key-123", forKey: "settings_apiKey")
-        defaults.set("invalid_provider", forKey: "settings_provider")
+        defaults.set(provider, forKey: "settings_provider")
 
-        let service = KeySyncService.shared
-        service.checkForSettingsKeys()
+        // Check migration before startup independently selects a provider.
+        KeySyncService.shared.migrateLegacySettingsIfNeeded()
 
-        #expect(service.isUnlocked == false)
-        #expect(service.keySource == .none)
+        #expect(defaults.string(forKey: KeySyncService.providerDefaultsKey) == nil)
+        #expect(defaults.string(forKey: "settings_apiKey") == nil)
+        #expect(defaults.string(forKey: "settings_provider") == nil)
+        #expect(AIProvider.credentialProviders.allSatisfy { !KeychainService.exists(service: $0.keychainService) })
     }
 
     @Test("Legacy concrete model is preserved")
@@ -331,23 +333,6 @@ struct KeySyncServiceTests {
 
         #expect(service.isUnlocked == true)
         #expect(service.activeModel == "gpt-4o-mini")
-    }
-
-    @Test("Legacy provider 'none' does not unlock")
-    @MainActor func legacyNoneProvider() async {
-        let defaults = UserDefaults.standard
-        cleanupDefaults(defaults)
-        cleanupKeychain()
-        defer { cleanupDefaults(defaults); cleanupKeychain() }
-
-        defaults.set("test-key-123", forKey: "settings_apiKey")
-        defaults.set("none", forKey: "settings_provider")
-
-        let service = KeySyncService.shared
-        service.checkForSettingsKeys()
-
-        #expect(service.isUnlocked == false)
-        #expect(service.keySource == .none)
     }
 
     @Test("Legacy plaintext key is removed after migration")
