@@ -119,6 +119,12 @@ targets:
       - path: ../Tests/Compatibility
       - path: ../Tests/Fixtures/sidecar.json
         buildPhase: resources
+      - path: ../Tests/Fixtures/embedded-itunes.mp4
+        buildPhase: resources
+      - path: ../Tests/Fixtures/embedded-keyed.mp4
+        buildPhase: resources
+      - path: ../Tests/Fixtures/embedded-quicktime.mov
+        buildPhase: resources
       - path: ../Tests/Fixtures/spaces.json
         buildPhase: resources
     dependencies:

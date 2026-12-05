@@ -26,34 +26,22 @@ struct SpaceGuidanceResolverTests {
     }
 
     @Test("Falls back to all-space guidance only when no enabled space prompt exists")
-    func fallsBackToAllSpaceGuidanceOnlyWithoutSpacePrompts() {
-        let oldPrompt = UserDefaults.standard.string(forKey: "allSpacePrompt")
-        let oldUsePrompt = UserDefaults.standard.object(forKey: "useAllSpacePrompt")
-        defer {
-            if let oldPrompt {
-                UserDefaults.standard.set(oldPrompt, forKey: "allSpacePrompt")
-            } else {
-                UserDefaults.standard.removeObject(forKey: "allSpacePrompt")
-            }
-            if let oldUsePrompt {
-                UserDefaults.standard.set(oldUsePrompt, forKey: "useAllSpacePrompt")
-            } else {
-                UserDefaults.standard.removeObject(forKey: "useAllSpacePrompt")
-            }
-        }
-
-        UserDefaults.standard.set("Fallback guidance", forKey: "allSpacePrompt")
-        UserDefaults.standard.set(true, forKey: "useAllSpacePrompt")
+    func fallsBackToAllSpaceGuidanceOnlyWithoutSpacePrompts() throws {
+        let suiteName = "SpaceGuidanceResolverTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set("Fallback guidance", forKey: "allSpacePrompt")
+        defaults.set(true, forKey: "useAllSpacePrompt")
 
         let plainSpace = Space(id: "plain", name: "Plain", order: 0)
-        let fallbackResult = SpaceGuidanceResolver.resolve(for: [plainSpace])
+        let fallbackResult = SpaceGuidanceResolver.resolve(for: [plainSpace], defaults: defaults)
         #expect(fallbackResult.guidance == "Fallback guidance")
 
         let promptedSpace = Space(id: "prompted", name: "Prompted", order: 0)
         promptedSpace.customPrompt = "Space-specific guidance"
         promptedSpace.useCustomPrompt = true
 
-        let promptResult = SpaceGuidanceResolver.resolve(for: [promptedSpace])
+        let promptResult = SpaceGuidanceResolver.resolve(for: [promptedSpace], defaults: defaults)
         #expect(promptResult.guidance == "Space-specific guidance")
     }
 }

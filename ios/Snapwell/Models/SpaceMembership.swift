@@ -77,7 +77,7 @@ enum SpaceGuidanceResolver {
         resolve(for: item.orderedSpaces)
     }
 
-    static func resolve(for spaces: [Space]) -> (guidance: String?, spaceContext: String?) {
+    static func resolve(for spaces: [Space], defaults: UserDefaults = .standard) -> (guidance: String?, spaceContext: String?) {
         let orderedSpaces = spaces.membershipSorted()
 
         let prompts: [String] = orderedSpaces.compactMap { space -> String? in
@@ -89,9 +89,9 @@ enum SpaceGuidanceResolver {
 
         let guidance: String?
         if prompts.isEmpty {
-            let allGuidance = UserDefaults.standard.string(forKey: "allSpacePrompt")?
+            let allGuidance = defaults.string(forKey: "allSpacePrompt")?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            if UserDefaults.standard.bool(forKey: "useAllSpacePrompt"),
+            if defaults.bool(forKey: "useAllSpacePrompt"),
                let allGuidance,
                !allGuidance.isEmpty {
                 guidance = allGuidance

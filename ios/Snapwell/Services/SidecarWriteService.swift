@@ -28,7 +28,7 @@ enum SidecarWriteService {
         var spaces: [String: PendingSpaceEdit] = [:]
     }
 
-    private static let encoder: JSONEncoder = {
+    private nonisolated static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -84,6 +84,22 @@ enum SidecarWriteService {
         return ICloudFile.downloadState(of: url, isUsingiCloud: usesICloud(rootURL) || hasPlaceholder)
     }
 
+    nonisolated static func writeImportedSidecar(_ sidecar: SidecarMetadata, to url: URL) throws {
+        try encoder.encode(sidecar).write(to: url, options: .atomic)
+    }
+
+    static func writeEmbeddedVideoMetadata(
+        _ metadata: EmbeddedVideoMetadata, id: String, rootURL: URL, isUsingiCloud: Bool
+    ) -> EmbeddedVideoMetadata? {
+        let url = rootURL.appendingPathComponent("metadata/\(id).json")
+        do {
+            return try EmbeddedVideoMetadataBackfill.merge(metadata, id: id, at: url, isUsingiCloud: isUsingiCloud)
+        } catch {
+            print("[SidecarWrite] Failed to save embedded metadata for \(id): \(error)")
+            return nil
+        }
+    }
+
     private static func baseline(for item: MediaItem) -> SidecarMetadata {
         SidecarMetadata(
             id: item.id, type: item.mediaType.rawValue, width: item.width, height: item.height,
@@ -93,7 +109,8 @@ enum SidecarWriteService {
             patterns: item.analysisResult?.patterns.map {
                 SidecarPattern(name: $0.name, confidence: $0.confidence)
             },
-            sourceURL: item.sourceURL, analyzedAt: item.analysisResult?.analyzedAt
+            sourceURL: item.sourceURL, analyzedAt: item.analysisResult?.analyzedAt,
+            embeddedVideoMetadata: item.embeddedVideoMetadata
         )
     }
 

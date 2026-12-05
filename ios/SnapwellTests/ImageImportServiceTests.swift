@@ -1,4 +1,5 @@
 import Testing
+import SwiftData
 import UIKit
 import Foundation
 @testable import Snapwell
@@ -23,6 +24,39 @@ struct ImageImportServiceTests {
             UIColor.red.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         }
+    }
+
+    @Test("Imported video tags reach search through sync and survive analysis edits")
+    @MainActor func importedVideoTagsReachSearch() async throws {
+        let root = try makeTempRoot()
+        defer { cleanup(root) }
+        let source = try EmbeddedVideoMetadataTests.fixture("embedded-itunes")
+        let stagedVideo = root.appendingPathComponent("source.mp4")
+        try FileManager.default.copyItem(at: source, to: stagedVideo)
+        let result = await ImageImportService.importItems([.video(stagedVideo)], to: root)
+        #expect(result.successCount == 1)
+
+        let container = try TestContainer.create()
+        let context = ModelContext(container)
+        let sync = SyncService(isUsingiCloud: false)
+        #expect(await sync.sync(rootURL: root, context: context) == 0)
+        let item = try #require(context.fetch(FetchDescriptor<MediaItem>()).first)
+        let metadata = try #require(item.embeddedVideoMetadata)
+        #expect(metadata["description"] == ["  Replacement threaded foot for workbench  "])
+        #expect(item.analysisResult == nil)
+        let index = SearchIndexService()
+        index.buildIndex(items: [item])
+        #expect(index.search(query: "leveling foot").map(\.itemId) == [item.id])
+
+        item.analysisResult = AnalysisResult(imageContext: "A purple video", imageSummary: "Purple",
+                                             patterns: [], provider: "fixture", model: "fixture")
+        SidecarWriteService.writeAnalysis(for: item, rootURL: root)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let sidecarURL = root.appendingPathComponent("metadata/\(item.id).json")
+        let sidecar = try decoder.decode(SidecarMetadata.self, from: Data(contentsOf: sidecarURL))
+        #expect(sidecar.embeddedVideoMetadata == metadata)
+        #expect(sidecar.imageSummary == "Purple")
     }
 
     @Test("Single image import creates png and json files")

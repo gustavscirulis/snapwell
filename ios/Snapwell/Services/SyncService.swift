@@ -16,6 +16,7 @@ struct SidecarMetadata: Codable, Sendable {
     let patterns: [SidecarPattern]?
     let sourceURL: String?
     let analyzedAt: Date?
+    let embeddedVideoMetadata: EmbeddedVideoMetadata?
 
     init(
         id: String,
@@ -30,7 +31,8 @@ struct SidecarMetadata: Codable, Sendable {
         imageSummary: String?,
         patterns: [SidecarPattern]?,
         sourceURL: String?,
-        analyzedAt: Date?
+        analyzedAt: Date?,
+        embeddedVideoMetadata: EmbeddedVideoMetadata? = nil
     ) {
         self.id = id
         self.type = type
@@ -50,6 +52,7 @@ struct SidecarMetadata: Codable, Sendable {
         self.patterns = patterns
         self.sourceURL = sourceURL
         self.analyzedAt = analyzedAt
+        self.embeddedVideoMetadata = embeddedVideoMetadata
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -66,6 +69,7 @@ struct SidecarMetadata: Codable, Sendable {
         case patterns
         case sourceURL
         case analyzedAt
+        case embeddedVideoMetadata
     }
 
     init(from decoder: Decoder) throws {
@@ -89,6 +93,7 @@ struct SidecarMetadata: Codable, Sendable {
         patterns = try container.decodeIfPresent([SidecarPattern].self, forKey: .patterns)
         sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
         analyzedAt = try container.decodeIfPresent(Date.self, forKey: .analyzedAt)
+        embeddedVideoMetadata = try container.decodeIfPresent(EmbeddedVideoMetadata.self, forKey: .embeddedVideoMetadata)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -105,6 +110,7 @@ struct SidecarMetadata: Codable, Sendable {
         try container.encodeIfPresent(patterns, forKey: .patterns)
         try container.encodeIfPresent(sourceURL, forKey: .sourceURL)
         try container.encodeIfPresent(analyzedAt, forKey: .analyzedAt)
+        try container.encodeIfPresent(embeddedVideoMetadata, forKey: .embeddedVideoMetadata)
     }
 
     var normalizedSpaceIDs: [String] {
@@ -181,6 +187,7 @@ final class SyncService {
 
     private let isUsingiCloudOverride: Bool?
     private let downloadRequester: any DownloadRequesting
+    private let embeddedVideoMetadataBackfill = EmbeddedVideoMetadataBackfill()
 
     init(
         isUsingiCloud: Bool? = nil,
@@ -193,11 +200,17 @@ final class SyncService {
     /// Full sync from disk to SwiftData. Call on app launch and when returning to foreground.
     /// Returns the number of pending iCloud files, or nil if the library cannot be read.
     @discardableResult
-    func sync(rootURL: URL, context: ModelContext, importPendingShares: Bool = false) async -> Int? {
+    func sync(
+        rootURL: URL, context: ModelContext, importPendingShares: Bool = false,
+        searchService: SearchIndexService? = nil
+    ) async -> Int? {
         let metadataDir = rootURL.appendingPathComponent("metadata")
         let imagesDir = rootURL.appendingPathComponent("images")
-        let isUsingiCloud = isUsingiCloudOverride ?? FileSystemManager.shared?.isUsingiCloud ?? false
+        let fileSystem = FileSystemManager.shared
+        let followsActiveLibrary = fileSystem?.rootURL == rootURL
+        let isUsingiCloud = isUsingiCloudOverride ?? fileSystem?.isUsingiCloud ?? false
         guard let hasMediaDirectories = mediaDirectoriesPresent(in: rootURL, context: context) else {
+            embeddedVideoMetadataBackfill.cancel()
             print("[SyncService] Library directories unavailable")
             return nil
         }
@@ -210,6 +223,7 @@ final class SyncService {
         let mediaScan = ContainerScanner.scanMedia(imagesDir, isUsingiCloud: isUsingiCloud)
         if hasMediaDirectories || metadataScan != nil || mediaScan != nil {
             guard metadataScan != nil, mediaScan != nil else {
+                embeddedVideoMetadataBackfill.cancel()
                 print("[SyncService] Cannot read both metadata and media directories")
                 return nil
             }
@@ -291,6 +305,7 @@ final class SyncService {
                     duration: sidecar.duration
                 )
                 item.sourceURL = sidecar.sourceURL
+                item.embeddedVideoMetadata = sidecar.embeddedVideoMetadata
 
                 // Assign space
                 let resolvedSpaces = spaces(for: sidecar.normalizedSpaceIDs, in: context)
@@ -333,6 +348,17 @@ final class SyncService {
         }
 
         context.saveOrLog()
+        let isCurrent = { !followsActiveLibrary || fileSystem?.rootURL == rootURL }
+        if isCurrent() {
+            embeddedVideoMetadataBackfill.schedule(
+                rootURL: rootURL, context: context, isUsingiCloud: isUsingiCloud,
+                downloadRequester: downloadRequester, isCurrent: isCurrent,
+                write: { id, metadata in
+                    SidecarWriteService.writeEmbeddedVideoMetadata(metadata, id: id, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
+                },
+                onTagsAdded: { [weak searchService] item in searchService?.addToIndex(item: item) }
+            )
+        }
         print("[SyncService] Sync complete: \(imported) new, \(skipped) pending iCloud, \(removed) removed")
         return skipped
     }
@@ -433,6 +459,10 @@ final class SyncService {
         // Update source URL if it was added
         if item.sourceURL == nil, let sourceURL = sidecar.sourceURL {
             item.sourceURL = sourceURL
+        }
+
+        if let metadata = sidecar.embeddedVideoMetadata, item.embeddedVideoMetadata != metadata {
+            item.embeddedVideoMetadata = metadata
         }
 
         // Update analysis if the remote sidecar has newer or missing-locally analysis

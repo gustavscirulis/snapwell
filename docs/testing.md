@@ -101,6 +101,11 @@ controls bypass the system picker while calling real import services. UI asserti
 exercise real image/video import and analysis, grid, search, space creation/assignment, detail and deletion behavior, with stable accessibility IDs.
 The bundled `sidecar.json` and `spaces.json` are decoded and round-tripped by both native
 logic-test targets. App Store builds exclude the video fixture and automation controls.
+Embedded video search uses three synthetic black clips covering iTunes MP4 tags, keyed MP4
+metadata and QuickTime MOV user data. Native import checks and the core suite share these
+fixtures. The tests verify verbatim tag values and keyword matches before and after analysis,
+and verify that backfill skips completed scans and retries a placeholder or unreadable video
+after it becomes available.
 Generated image fixtures use explicit opaque RGBA pixels and correctly encoded PNG/JPEG
 files. A shared regression test decodes both formats and verifies dimensions, opacity and
 colors. Query iOS tab buttons by their accessible labels rather than requiring a `TabBar`

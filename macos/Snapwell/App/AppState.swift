@@ -186,6 +186,7 @@ struct DeletedItemInfo {
     var createdAt: Date = .now
     var sourceId: String? = nil
     var sourceURL: String? = nil
+    var embeddedVideoMetadata: EmbeddedVideoMetadata? = nil
 
     // Snapshot of analysis data — stored as plain values, NOT a reference to
     // the SwiftData @Model object, which becomes invalid after deletion.
@@ -216,6 +217,7 @@ struct DeletedItemInfo {
         snapshot.createdAt = item.createdAt
         snapshot.sourceId = item.sourceId
         snapshot.sourceURL = item.sourceURL
+        snapshot.embeddedVideoMetadata = item.embeddedVideoMetadata
         return snapshot
     }
 }

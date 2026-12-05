@@ -34,7 +34,7 @@ enum VideoFrameExtractor {
     }
 
     /// Get video dimensions and duration
-    static func getVideoInfo(from url: URL) async throws -> (width: Int, height: Int, duration: Double) {
+    static func getVideoInfo(from url: URL) async throws -> (width: Int, height: Int, duration: Double, embeddedMetadata: EmbeddedVideoMetadata?) {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration)
         let tracks = try await asset.loadTracks(withMediaType: .video)
@@ -50,7 +50,8 @@ enum VideoFrameExtractor {
         return (
             width: Int(abs(transformedSize.width)),
             height: Int(abs(transformedSize.height)),
-            duration: CMTimeGetSeconds(duration)
+            duration: CMTimeGetSeconds(duration),
+            embeddedMetadata: try? await EmbeddedVideoMetadataReader.read(from: asset)
         )
     }
 

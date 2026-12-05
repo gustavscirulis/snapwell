@@ -26,6 +26,8 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### Both
 
+- [embedded-video-search] Find videos by their embedded title, description, keywords, comment, artist, album and genre, even with AI analysis disabled. Existing videos are scanned in the background.
+
 - [system-aware-appearance] Follow each device's light or dark appearance by default, with device-local System, Light and Dark choices in Settings.
 - [apple-intelligence-analysis] Analyze images and sampled video frames on-device with Apple Intelligence on eligible OS 27 devices. New configurations select it automatically when supported, while existing and iCloud-synced provider choices stay unchanged.
 - [fullscreen-hero-motion] Open and close fullscreen media with a smooth eased transition, keeping the image and its crop synchronized on iOS.

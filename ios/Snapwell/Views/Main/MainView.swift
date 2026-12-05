@@ -762,7 +762,9 @@ struct MainView: View {
             return
         }
 
-        let skipped = await syncService.sync(rootURL: rootURL, context: modelContext, importPendingShares: true)
+        let skipped = await syncService.sync(
+            rootURL: rootURL, context: modelContext, importPendingShares: true, searchService: searchService
+        )
         guard rootURL == fileSystem.rootURL else { return }
         guard let skipped else {
             appState.isLibraryUnavailable = true

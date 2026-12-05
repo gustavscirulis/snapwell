@@ -16,6 +16,7 @@ struct SidecarMetadata: Codable, Sendable {
     let patterns: [SidecarPattern]?
     let sourceURL: String?
     let analyzedAt: Date?
+    let embeddedVideoMetadata: EmbeddedVideoMetadata?
 
     init(
         id: String,
@@ -30,7 +31,8 @@ struct SidecarMetadata: Codable, Sendable {
         imageSummary: String?,
         patterns: [SidecarPattern]?,
         sourceURL: String?,
-        analyzedAt: Date?
+        analyzedAt: Date?,
+        embeddedVideoMetadata: EmbeddedVideoMetadata? = nil
     ) {
         self.id = id
         self.type = type
@@ -50,6 +52,7 @@ struct SidecarMetadata: Codable, Sendable {
         self.patterns = patterns
         self.sourceURL = sourceURL
         self.analyzedAt = analyzedAt
+        self.embeddedVideoMetadata = embeddedVideoMetadata
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -66,6 +69,7 @@ struct SidecarMetadata: Codable, Sendable {
         case patterns
         case sourceURL
         case analyzedAt
+        case embeddedVideoMetadata
     }
 
     init(from decoder: Decoder) throws {
@@ -89,6 +93,7 @@ struct SidecarMetadata: Codable, Sendable {
         patterns = try container.decodeIfPresent([SidecarPattern].self, forKey: .patterns)
         sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
         analyzedAt = try container.decodeIfPresent(Date.self, forKey: .analyzedAt)
+        embeddedVideoMetadata = try container.decodeIfPresent(EmbeddedVideoMetadata.self, forKey: .embeddedVideoMetadata)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -105,6 +110,7 @@ struct SidecarMetadata: Codable, Sendable {
         try container.encodeIfPresent(patterns, forKey: .patterns)
         try container.encodeIfPresent(sourceURL, forKey: .sourceURL)
         try container.encodeIfPresent(analyzedAt, forKey: .analyzedAt)
+        try container.encodeIfPresent(embeddedVideoMetadata, forKey: .embeddedVideoMetadata)
     }
 
     var normalizedSpaceIDs: [String] {
@@ -199,7 +205,12 @@ final class MetadataSidecarService: Sendable {
     // MARK: - Item Sidecars
 
     func writeSidecar(for item: MediaItem) {
-        let storage = self.storage
+        let url = storage.metadataDir.appendingPathComponent("\(item.id).json")
+        var embeddedMetadata = item.embeddedVideoMetadata
+        if item.isVideo, embeddedMetadata == nil,
+           ICloudFile.downloadState(of: url, isUsingiCloud: storage.isUsingiCloud) == .downloaded {
+            embeddedMetadata = readSidecar(id: item.id)?.embeddedVideoMetadata
+        }
         let sidecar = SidecarMetadata(
             id: item.id,
             type: item.mediaType.rawValue,
@@ -212,10 +223,10 @@ final class MetadataSidecarService: Sendable {
             imageSummary: item.analysisResult?.imageSummary,
             patterns: item.analysisResult?.patterns.map { SidecarPattern(name: $0.name, confidence: $0.confidence) },
             sourceURL: item.sourceURL,
-            analyzedAt: item.analysisResult?.analyzedAt
+            analyzedAt: item.analysisResult?.analyzedAt,
+            embeddedVideoMetadata: embeddedMetadata
         )
 
-        let url = storage.metadataDir.appendingPathComponent("\(item.id).json")
         do {
             let data = try Self.encoder.encode(sidecar)
             try data.write(to: url, options: .atomic)
@@ -228,6 +239,16 @@ final class MetadataSidecarService: Sendable {
         let url = storage.metadataDir.appendingPathComponent("\(id).json")
         guard let data = try? Data(contentsOf: url) else { return nil }
         return try? Self.decoder.decode(SidecarMetadata.self, from: data)
+    }
+
+    func writeEmbeddedVideoMetadata(_ metadata: EmbeddedVideoMetadata, id: String) -> EmbeddedVideoMetadata? {
+        let url = storage.metadataDir.appendingPathComponent("\(id).json")
+        do {
+            return try EmbeddedVideoMetadataBackfill.merge(metadata, id: id, at: url, isUsingiCloud: storage.isUsingiCloud)
+        } catch {
+            print("[MetadataSidecar] Failed to save embedded metadata for \(id): \(error)")
+            return nil
+        }
     }
 
     func deleteSidecar(id: String) {
