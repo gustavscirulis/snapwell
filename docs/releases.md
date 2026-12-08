@@ -95,7 +95,11 @@ requires a suitable replacement key; team-key roles cannot be edited after creat
 2. Remove `--dry-run` to update the authoritative version/build settings and create
    `releases/macos/1.0.8/release.json` and `en-US.txt`. iOS is prepared independently.
 3. The working agent drafts **2–4 concise • bullets** in that notes file from the selected
-   changelog entries. Combine related improvements; omit implementation details. Never
+   changelog entries. Lead each platform’s What’s New notes with its biggest user-facing
+   feature, then order the remaining bullets by user impact. For macOS 1.1.1, custom
+   sidebar icons for Spaces would come first.
+
+   Combine related improvements; omit implementation details. Never
    ask a release subprocess to invent marketing copy. The default locale uses the existing English primary locale returned by Apple;
    use `--locale` for another existing English localization.
 4. Review and commit the prepared release. `./dev.sh release publish --platform macos --version 1.0.8 --dry-run`
