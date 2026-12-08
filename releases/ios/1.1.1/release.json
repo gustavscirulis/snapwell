@@ -1,5 +1,6 @@
 {
   "build": 17,
+  "build_id": "b518a363-b5ab-40bd-85e2-cc96c7a0a251",
   "changes": [
     {
       "id": "missing-library-recovery",
@@ -15,7 +16,12 @@
     }
   ],
   "locale": "en-US",
+  "notes_sha256": "1eadf05ec0c598bd19c9f82664a5bcfb83717f744d9edbf1ed6edfd1e5c0b920",
   "platform": "ios",
-  "status": "prepared",
-  "version": "1.1.1"
+  "source_commit": "6273c17a8974d7283bfb4755df86273cf1619155",
+  "status": "submitted",
+  "submission_id": "79b77f4f-a43b-40d3-bd33-6155b593149e",
+  "submitted_at": "2026-12-08T15:45:29.483617+00:00",
+  "version": "1.1.1",
+  "version_id": "ce694f0b-6be6-4f75-9734-b076fb950b28"
 }
