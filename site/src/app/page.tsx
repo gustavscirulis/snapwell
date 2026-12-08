@@ -16,7 +16,7 @@ const steps = [
   },
   {
     title: "Find it by describing it",
-    body: "Search for an object, a layout, a mood. Nothing to tag, nothing to file, nothing to remember.",
+    body: "Search for an object, a layout, or a mood. Find videos by their embedded titles, keywords, or credits, too.",
   },
 ];
 

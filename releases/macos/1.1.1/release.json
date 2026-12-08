@@ -1,0 +1,21 @@
+{
+  "build": 18,
+  "changes": [
+    {
+      "id": "space-icons",
+      "text": "Choose SF Symbol icons from a curated grid for Spaces in the sidebar, with automatic title-based AI suggestions and reliable local fallbacks."
+    },
+    {
+      "id": "embedded-video-search",
+      "text": "Find videos by their embedded title, description, keywords, comment, artist, album and genre, even with AI analysis disabled. Existing videos are scanned in the background."
+    },
+    {
+      "id": "system-aware-appearance",
+      "text": "Follow each device's light or dark appearance by default, with device-local System, Light and Dark choices in Settings."
+    }
+  ],
+  "locale": "en-US",
+  "platform": "macos",
+  "status": "prepared",
+  "version": "1.1.1"
+}
