@@ -1,0 +1,3 @@
+• Find videos by their embedded titles, keywords, or credits, even with AI analysis turned off.
+• Give each Space a sidebar icon. Pick one yourself or use a suggestion based on the Space name.
+• Follow your Mac’s light or dark appearance, or pick a mode in Settings.
