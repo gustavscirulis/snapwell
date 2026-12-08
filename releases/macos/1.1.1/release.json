@@ -1,5 +1,6 @@
 {
   "build": 18,
+  "build_id": "0af1a954-1d19-4004-afe0-4a93743d97df",
   "changes": [
     {
       "id": "space-icons",
@@ -15,7 +16,12 @@
     }
   ],
   "locale": "en-US",
+  "notes_sha256": "7aed98762dcb2681a2200a1806a70d60df30bae663758af45781eced67d25cde",
   "platform": "macos",
-  "status": "prepared",
-  "version": "1.1.1"
+  "source_commit": "6273c17a8974d7283bfb4755df86273cf1619155",
+  "status": "submitted",
+  "submission_id": "1c2fc4de-8a77-4325-befc-1be35636fbc8",
+  "submitted_at": "2026-12-08T15:43:06.542248+00:00",
+  "version": "1.1.1",
+  "version_id": "6c37c92e-1afc-4602-96a7-02b76ed163b5"
 }
