@@ -11,16 +11,23 @@ import AppKit
 final class SyncWatcher {
     private var metadataSource: DispatchSourceFileSystemObject?
     private var mediaSource: DispatchSourceFileSystemObject?
+    private var thumbnailSource: DispatchSourceFileSystemObject?
     private var spacesSource: DispatchSourceFileSystemObject?
     private var metadataFD: Int32 = -1
     private var mediaFD: Int32 = -1
     private var spacesFD: Int32 = -1
     private var debounceTask: Task<Void, Never>?
     private var spacesDebounceTask: Task<Void, Never>?
+    private var thumbnailDebounceTask: Task<Void, Never>?
     private var pendingRetryTask: Task<Void, Never>?
+    private var originalDownloadTask: Task<Void, Never>?
     private var pendingRetryAttempt = 0
     private var knownSidecarIds: [String: Date] = [:]
     private var pendingSidecarIds = Set<String>()
+    private var awaitingMediaIds = Set<String>()
+    private var pendingThumbnailDownloads = false
+    private var availableThumbnailIds = Set<String>()
+    private var thumbnailScanGeneration = 0
     private var context: ModelContext?
     private let embeddedVideoMetadataBackfill = EmbeddedVideoMetadataBackfill()
     /// When true, ignore file-system events (we caused them ourselves).
@@ -80,6 +87,16 @@ final class SyncWatcher {
 
         updateKnownSidecars(Self.currentSidecarIdsWithDatesFromDisk(storage: storage))
 
+        let downloads = NotificationCenter.default.notifications(named: .originalDownloaded, object: storage)
+        originalDownloadTask = Task { [weak self] in
+            for await notification in downloads {
+                if let id = notification.userInfo?["itemId"] as? String {
+                    self?.awaitingMediaIds.insert(id)
+                }
+                self?.scheduleSync()
+            }
+        }
+
         // Watch metadata/ directory — use main queue so event handler is
         // already on the main thread, avoiding cross-isolation captures.
         metadataFD = open(storage.metadataDir.path, O_EVTONLY)
@@ -122,6 +139,23 @@ final class SyncWatcher {
             mediaSource = source
         }
 
+        // A thumbnail can arrive after its sidecar and original.
+        if storage.isUsingiCloud {
+            let fd = open(storage.thumbnailDir.path, O_EVTONLY)
+            if fd >= 0 {
+                let source = DispatchSource.makeFileSystemObjectSource(
+                    fileDescriptor: fd, eventMask: .write, queue: .main
+                )
+                source.setEventHandler { [weak self] in
+                    Task { @MainActor in self?.scheduleThumbnailSync() }
+                }
+                source.setCancelHandler { close(fd) }
+                source.resume()
+                thumbnailSource = source
+            }
+            scheduleThumbnailSync()
+        }
+
         // Watch base directory for spaces.json changes
         spacesFD = open(storage.baseURL.path, O_EVTONLY)
         if spacesFD >= 0 {
@@ -154,13 +188,20 @@ final class SyncWatcher {
         mediaSource?.cancel()
         mediaSource = nil
         mediaFD = -1
+        thumbnailSource?.cancel()
+        thumbnailSource = nil
         spacesSource?.cancel()
         spacesSource = nil
         spacesFD = -1
         debounceTask?.cancel()
         spacesDebounceTask?.cancel()
+        thumbnailDebounceTask?.cancel()
+        thumbnailDebounceTask = nil
+        thumbnailScanGeneration += 1
         pendingRetryTask?.cancel()
         pendingRetryTask = nil
+        originalDownloadTask?.cancel()
+        originalDownloadTask = nil
         context = nil
     }
 
@@ -171,7 +212,9 @@ final class SyncWatcher {
             storage: storage,
             downloadRequester: downloadRequester
         )
+        async let thumbnails: Void = syncThumbnails()
         await syncSpaces()          // Spaces FIRST so items can resolve space IDs
+        await thumbnails
         await syncMetadataAsync()
     }
 
@@ -184,7 +227,9 @@ final class SyncWatcher {
             storage: storage,
             downloadRequester: downloadRequester
         )
+        async let thumbnails: Void = syncThumbnails()
         await syncSpaces()
+        await thumbnails
         await syncMetadata()
     }
 
@@ -210,9 +255,39 @@ final class SyncWatcher {
         }
     }
 
-    private func requestDownloads(_ urls: [URL]) {
-        for url in Set(urls) {
+    private func scheduleThumbnailSync() {
+        thumbnailDebounceTask?.cancel()
+        thumbnailDebounceTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(1.5)) }
+            catch { return }
+            await self?.syncThumbnails()
+        }
+    }
+
+    private func syncThumbnails() async {
+        thumbnailScanGeneration += 1
+        let generation = thumbnailScanGeneration
+        let scan = await iCloudDownloadManager.shared.prefetchThumbnails(
+            storage: storage, downloadRequester: downloadRequester
+        )
+        guard !Task.isCancelled, context != nil, generation == thumbnailScanGeneration else { return }
+        if let scan {
+            let newlyAvailable = scan.availableIDs.subtracting(availableThumbnailIds)
+            availableThumbnailIds = scan.availableIDs
+            pendingThumbnailDownloads = scan.hasPending
+            if !newlyAvailable.isEmpty {
+                NotificationCenter.default.post(name: .thumbnailsRegenerated, object: newlyAvailable)
+            }
+        }
+        updatePendingRetry()
+    }
+
+    private func requestDownloads(for changes: GatheredChanges) {
+        for url in Set(changes.metadataDownloadURLs) {
             downloadRequester.requestDownload(for: url)
+        }
+        if storage.keepsOriginalsDownloaded {
+            downloadRequester.enqueueDownloads(changes.mediaDownloadURLs, kind: .original)
         }
     }
 
@@ -220,11 +295,15 @@ final class SyncWatcher {
         knownSidecarIds = currentDates.filter { !pendingSidecarIds.contains($0.key) }
     }
 
-    private func finishSync(currentDates: [String: Date], pendingIds: Set<String>) {
-        pendingSidecarIds = pendingIds
-        updateKnownSidecars(currentDates)
+    private func finishSync(_ changes: GatheredChanges) {
+        pendingSidecarIds = changes.pendingIds
+        awaitingMediaIds = changes.awaitingMediaIds
+        updateKnownSidecars(changes.currentDates)
+        updatePendingRetry()
+    }
 
-        if pendingIds.isEmpty {
+    private func updatePendingRetry() {
+        if !pendingThumbnailDownloads && !hasPendingMetadataOrOriginals {
             pendingRetryTask?.cancel()
             pendingRetryTask = nil
             pendingRetryAttempt = 0
@@ -233,8 +312,13 @@ final class SyncWatcher {
         }
     }
 
+    private var hasPendingMetadataOrOriginals: Bool {
+        !pendingSidecarIds.isEmpty || (storage.keepsOriginalsDownloaded && !awaitingMediaIds.isEmpty)
+    }
+
     private func schedulePendingRetryIfNeeded() {
-        guard !pendingSidecarIds.isEmpty, pendingRetryTask == nil, context != nil else { return }
+        guard pendingThumbnailDownloads || hasPendingMetadataOrOriginals,
+              pendingRetryTask == nil, context != nil else { return }
         let delays: [Duration] = [.seconds(5), .seconds(10), .seconds(20), .seconds(30)]
         let delay = delays[min(pendingRetryAttempt, delays.count - 1)]
         pendingRetryAttempt += 1
@@ -247,7 +331,8 @@ final class SyncWatcher {
                 self.schedulePendingRetryIfNeeded()
                 return
             }
-            await self.syncMetadata()
+            if self.pendingThumbnailDownloads { await self.syncThumbnails() }
+            if self.hasPendingMetadataOrOriginals { await self.syncMetadata() }
         }
     }
 
@@ -260,7 +345,9 @@ final class SyncWatcher {
         let deletedIds: Set<String>
         let currentDates: [String: Date]
         let pendingIds: Set<String>
-        let downloadURLs: [URL]
+        let awaitingMediaIds: Set<String>
+        let metadataDownloadURLs: [URL]
+        let mediaDownloadURLs: [URL]
     }
 
     /// Shared Phase 1: Gather all file-derived changes on a background thread.
@@ -274,6 +361,7 @@ final class SyncWatcher {
         let storage = self.storage
         let sidecarService = self.sidecarService
         let persistedIds = persistedItemIds()
+        let previouslyAwaitedMedia = awaitingMediaIds
 
         return await Task.detached(priority: .userInitiated) {
             let scannedMetadata = ContainerScanner.scanMetadata(
@@ -288,13 +376,20 @@ final class SyncWatcher {
             let currentDates = metadataFiles.mapValues(\.modDate)
             let currentIds = Set(currentDates.keys)
             let knownIds = Set(knownDates.keys)
-            let newIds = currentIds.subtracting(knownIds)
+            // An online-only item is already in the library. Revisit it when its
+            // original becomes available, without polling or fetching it for sync.
+            var awaitingMediaIds = previouslyAwaitedMedia
+            if scannedMetadata != nil {
+                awaitingMediaIds.formIntersection(currentIds)
+            }
+            let arrivedMediaIds = awaitingMediaIds.filter { mediaFiles[$0]?.state == .downloaded }
+            let newIds = currentIds.subtracting(knownIds).union(arrivedMediaIds)
             var pendingIds = Set<String>()
-            var downloadURLs: [URL] = []
+            var metadataDownloadURLs: [URL] = []
 
             // Detect modified sidecars (existing IDs whose mod date changed)
             var modifiedIds: Set<String> = []
-            for id in currentIds.intersection(knownIds) {
+            for id in currentIds.intersection(knownIds).subtracting(newIds) {
                 if let currentDate = currentDates[id],
                    let knownDate = knownDates[id],
                    currentDate > knownDate {
@@ -308,15 +403,12 @@ final class SyncWatcher {
                 guard let metadataFile = metadataFiles[id] else { continue }
                 guard metadataFile.state == .downloaded else {
                     pendingIds.insert(id)
-                    downloadURLs.append(metadataFile.url)
+                    metadataDownloadURLs.append(metadataFile.url)
                     continue
                 }
-                guard let mediaFile = mediaFiles[id] else {
+                guard let mediaFile = mediaFiles[id], mediaFile.state != .notPresent else {
                     pendingIds.insert(id)
                     continue
-                }
-                if mediaFile.state == .downloading {
-                    downloadURLs.append(mediaFile.url)
                 }
                 guard let data = Self.gatherSidecarData(
                     id: id,
@@ -326,9 +418,14 @@ final class SyncWatcher {
                 ) else {
                     if storage.isUsingiCloud {
                         pendingIds.insert(id)
-                        downloadURLs.append(metadataFile.url)
+                        metadataDownloadURLs.append(metadataFile.url)
                     }
                     continue
+                }
+                if mediaFile.state == .downloading {
+                    awaitingMediaIds.insert(id)
+                } else {
+                    awaitingMediaIds.remove(id)
                 }
                 newItems.append(data)
             }
@@ -337,7 +434,7 @@ final class SyncWatcher {
             for id in modifiedIds {
                 guard metadataFiles[id]?.state == .downloaded else {
                     pendingIds.insert(id)
-                    if let url = metadataFiles[id]?.url { downloadURLs.append(url) }
+                    if let url = metadataFiles[id]?.url { metadataDownloadURLs.append(url) }
                     continue
                 }
                 if let sidecar = sidecarService.readSidecar(id: id) {
@@ -362,18 +459,23 @@ final class SyncWatcher {
             return GatheredChanges(
                 newItems: newItems, updates: updates,
                 deletedIds: deletedIds, currentDates: currentDates,
-                pendingIds: pendingIds, downloadURLs: downloadURLs
+                pendingIds: pendingIds, awaitingMediaIds: awaitingMediaIds,
+                metadataDownloadURLs: metadataDownloadURLs,
+                mediaDownloadURLs: awaitingMediaIds.compactMap { id in
+                    guard let file = mediaFiles[id], file.state == .downloading else { return nil }
+                    return file.url
+                }
             )
         }.value
     }
 
     /// Initial sync on launch — gathers then applies in batches with yielding.
     private func syncMetadataAsync() async {
-        guard context != nil else { return }
+        guard let context else { return }
 
         let changes = await gatherChangesFromDisk()
-        requestDownloads(changes.downloadURLs)
-        var pendingIds = changes.pendingIds
+        guard !Task.isCancelled, self.context === context else { return }
+        requestDownloads(for: changes)
 
         // Apply to SwiftData on main actor, in batches
         if !changes.newItems.isEmpty {
@@ -381,10 +483,9 @@ final class SyncWatcher {
             var count = 0
             for data in changes.newItems {
                 let result = applyImport(data)
-                if !result.fullyApplied { pendingIds.insert(data.id) }
                 if result.inserted { count += 1 }
                 if count % 20 == 0 {
-                    context?.saveOrLog()
+                    context.saveOrLog()
                     await Task.yield()
                 }
             }
@@ -399,8 +500,8 @@ final class SyncWatcher {
             removeItemFromContext(id: id)
         }
 
-        context?.saveOrLog()
-        finishSync(currentDates: changes.currentDates, pendingIds: pendingIds)
+        context.saveOrLog()
+        finishSync(changes)
     }
 
     /// Ongoing sync — triggered by DispatchSource after debounce.
@@ -408,15 +509,13 @@ final class SyncWatcher {
         guard let context else { return }
 
         let changes = await gatherChangesFromDisk()
-        requestDownloads(changes.downloadURLs)
-        var pendingIds = changes.pendingIds
+        guard !Task.isCancelled, self.context === context else { return }
+        requestDownloads(for: changes)
 
         var unanalyzedIds: [String] = []
         for data in changes.newItems {
             let result = applyImport(data)
-            if !result.fullyApplied { pendingIds.insert(data.id) }
-            if result.inserted,
-               data.sidecar.imageContext == nil || (data.sidecar.imageContext?.isEmpty ?? true) {
+            if result.needsAnalysis, result.inserted || awaitingMediaIds.contains(data.id) {
                 unanalyzedIds.append(data.id)
             }
         }
@@ -437,7 +536,7 @@ final class SyncWatcher {
             onNewUnanalyzedItems?(unanalyzedIds)
         }
 
-        finishSync(currentDates: changes.currentDates, pendingIds: pendingIds)
+        finishSync(changes)
         scheduleEmbeddedVideoMetadataBackfill(context: context)
     }
 
@@ -445,6 +544,7 @@ final class SyncWatcher {
         embeddedVideoMetadataBackfill.schedule(
             rootURL: storage.baseURL, context: context, isUsingiCloud: storage.isUsingiCloud,
             downloadRequester: downloadRequester,
+            downloadOriginals: false,
             isCurrent: { [weak self] in self?.context === context },
             write: { [sidecarService] id, metadata in
                 sidecarService.writeEmbeddedVideoMetadata(metadata, id: id)
@@ -457,12 +557,12 @@ final class SyncWatcher {
 
     /// Apply pre-gathered sidecar data to SwiftData. No file I/O — only model operations.
     private struct ImportResult {
-        let fullyApplied: Bool
         let inserted: Bool
+        let needsAnalysis: Bool
     }
 
     private func applyImport(_ data: SidecarImportData) -> ImportResult {
-        guard let context else { return ImportResult(fullyApplied: false, inserted: false) }
+        guard let context else { return ImportResult(inserted: false, needsAnalysis: false) }
 
         let dataId = data.id
         let descriptor = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == dataId })
@@ -471,12 +571,11 @@ final class SyncWatcher {
             if data.mediaState == .downloaded, data.needsThumbnail {
                 generateThumbnail(for: data)
             }
-            return ImportResult(fullyApplied: data.mediaState == .downloaded, inserted: false)
-        }
-
-        guard data.mediaState != .notPresent else {
-            print("[SyncWatcher] Media file not found for \(data.id), skipping")
-            return ImportResult(fullyApplied: false, inserted: false)
+            return ImportResult(
+                inserted: false,
+                needsAnalysis: data.mediaState == .downloaded
+                    && existingItem.analysisResult == nil && existingItem.analysisError == nil
+            )
         }
 
         let item = MediaItem(
@@ -513,7 +612,10 @@ final class SyncWatcher {
         }
 
         print("[SyncWatcher] Imported \(data.id) from iCloud")
-        return ImportResult(fullyApplied: data.mediaState == .downloaded, inserted: true)
+        return ImportResult(
+            inserted: true,
+            needsAnalysis: data.mediaState == .downloaded && item.analysisResult == nil
+        )
     }
 
     private func generateThumbnail(for data: SidecarImportData) {
@@ -521,16 +623,18 @@ final class SyncWatcher {
         let mediaType = data.mediaType
         let id = data.id
         Task.detached { [storage] in
+            let mediaURL = storage.mediaURL(filename: filename)
+            let thumbnailURL: URL?
             if mediaType == .video {
-                if let posterFrame = try? await VideoFrameExtractor.extractPosterFrame(from: storage.mediaURL(filename: filename)) {
-                    _ = try? ThumbnailService.generateThumbnail(from: posterFrame, id: id, storage: storage)
-                }
+                guard let posterFrame = try? await VideoFrameExtractor.extractPosterFrame(from: mediaURL) else { return }
+                thumbnailURL = try? ThumbnailService.generateThumbnail(from: posterFrame, id: id, storage: storage)
             } else {
-                _ = try? await ThumbnailService.generateThumbnail(
-                    from: storage.mediaURL(filename: filename),
-                    id: id,
-                    storage: storage
-                )
+                thumbnailURL = try? await ThumbnailService.generateThumbnail(from: mediaURL, id: id, storage: storage)
+            }
+            if thumbnailURL != nil {
+                await MainActor.run {
+                    NotificationCenter.default.post(name: .thumbnailsRegenerated, object: Set([id]))
+                }
             }
         }
     }
@@ -704,7 +808,7 @@ final class SyncWatcher {
     // MARK: - Background File I/O Helpers (nonisolated)
 
     /// Gather all file-derived data for a single sidecar on a background thread.
-    /// Reads JSON, checks media file existence, triggers iCloud downloads. No SwiftData access.
+    /// Reads JSON and checks thumbnail availability. No SwiftData access.
     private nonisolated static func gatherSidecarData(
         id: String,
         mediaFile: ScannedFile,
@@ -716,7 +820,8 @@ final class SyncWatcher {
         let mediaType: MediaType = sidecar.type == "video" ? .video : .image
         let filename = mediaFile.url.lastPathComponent
 
-        let needsThumbnail = !storage.thumbnailExists(id: id)
+        let thumbnailURL = storage.thumbnailURL(id: id)
+        let needsThumbnail = ICloudFile.downloadState(of: thumbnailURL, isUsingiCloud: storage.isUsingiCloud) == .notPresent
 
         return SidecarImportData(
             id: id,

@@ -3,6 +3,7 @@ import AppKit
 enum ThumbnailLoadState: Sendable {
     case loaded(NSImage)
     case downloading
+    case onlineOnly
     case unavailable
 }
 
@@ -12,8 +13,15 @@ final class ImageCacheService: @unchecked Sendable {
     static let shared = ImageCacheService()
 
     private let cache = NSCache<NSString, NSImage>()
+    private let storage: MediaStorageService
+    private let downloadRequester: any DownloadRequesting
 
-    private init() {
+    init(
+        storage: MediaStorageService = .shared,
+        downloadRequester: any DownloadRequesting = DownloadRequester.shared
+    ) {
+        self.storage = storage
+        self.downloadRequester = downloadRequester
         cache.countLimit = 1500
         cache.totalCostLimit = 200 * 1024 * 1024 // 200 MB
     }
@@ -35,28 +43,49 @@ final class ImageCacheService: @unchecked Sendable {
         cache.removeAllObjects()
     }
 
-    /// Load a thumbnail for an item, checking cache first, then disk.
-    /// Caches the result for future reads. Runs disk I/O on a background thread.
-    /// When no pre-generated thumbnail exists, generates and persists one from the
-    /// original file to avoid caching full-resolution images in memory.
-    func loadThumbnail(id: String, filename: String) async -> NSImage? {
-        if case .loaded(let image) = await loadThumbnailState(id: id, filename: filename) {
+    /// Speculative previews for adjacent items only use media already on disk.
+    func loadLocalThumbnail(id: String, filename: String) async -> NSImage? {
+        if case .loaded(let image) = await loadThumbnailState(id: id, filename: filename, requestCloudThumbnail: false) {
             return image
         }
         return nil
     }
 
-    /// Loads the shared thumbnail first. When either the thumbnail or original
-    /// is an iCloud placeholder, requests it and reports a transient state so
-    /// grid cells can keep waiting instead of presenting a permanent failure.
-    func loadThumbnailState(id: String, filename: String) async -> ThumbnailLoadState {
+    /// A focused detail view can keep waiting for a thumbnail already in iCloud.
+    func waitForThumbnail(
+        id: String,
+        filename: String,
+        timeout: Duration = .seconds(120),
+        pollInterval: Duration = .milliseconds(500)
+    ) async -> ThumbnailLoadState {
+        let deadline = ContinuousClock.now + timeout
+        while !Task.isCancelled {
+            let state = await loadThumbnailState(id: id, filename: filename, allowOriginalFallback: false, foreground: true)
+            let remaining = deadline - ContinuousClock.now
+            guard case .downloading = state, remaining > .zero else { return state }
+            do {
+                try await Task.sleep(for: min(pollInterval, remaining))
+            } catch {
+                break
+            }
+        }
+        return .unavailable
+    }
+
+    /// Fetches the shared thumbnail if needed. Previewing a grid or adjacent
+    /// item only uses the original when it is already on disk.
+    func loadThumbnailState(
+        id: String,
+        filename: String,
+        allowOriginalFallback: Bool = true,
+        requestCloudThumbnail: Bool = true,
+        foreground: Bool = false
+    ) async -> ThumbnailLoadState {
         if let cached = image(forKey: id) {
             return .loaded(cached)
         }
 
-        let result: ThumbnailLoadState = await Task.detached(priority: .utility) {
-            let storage = MediaStorageService.shared
-            let requester = DownloadRequester.shared
+        let result: ThumbnailLoadState = await Task.detached(priority: .utility) { [storage, downloadRequester] in
             let thumbnailURL = storage.thumbnailURL(id: id)
 
             switch ICloudFile.downloadState(of: thumbnailURL, isUsingiCloud: storage.isUsingiCloud) {
@@ -65,24 +94,36 @@ final class ImageCacheService: @unchecked Sendable {
                     return .loaded(thumbnail.removingThumbnailFocusPadding())
                 }
             case .downloading:
-                requester.requestDownload(for: thumbnailURL)
+                if requestCloudThumbnail {
+                    if foreground {
+                        downloadRequester.requestDownload(for: thumbnailURL)
+                    } else {
+                        downloadRequester.enqueueDownloads([thumbnailURL], kind: .thumbnail)
+                    }
+                }
                 return .downloading
             case .notPresent:
                 break
             }
 
+            guard allowOriginalFallback else { return .unavailable }
             let mediaURL = storage.mediaURL(filename: filename)
-            switch ICloudFile.downloadState(of: mediaURL, isUsingiCloud: storage.isUsingiCloud) {
+            switch storage.mediaDownloadState(filename: filename) {
             case .downloading:
-                requester.requestDownload(for: mediaURL)
-                return .downloading
+                return .onlineOnly
             case .notPresent:
                 return .unavailable
             case .downloaded:
                 break
             }
 
-            guard let original = NSImage(contentsOf: mediaURL) else { return .unavailable }
+            let original: NSImage?
+            if SupportedMedia.isVideo(mediaURL.pathExtension) {
+                original = try? await VideoFrameExtractor.extractPosterFrame(from: mediaURL)
+            } else {
+                original = NSImage(contentsOf: mediaURL)
+            }
+            guard let original else { return .unavailable }
 
             if let _ = try? ThumbnailService.generateThumbnail(from: original, id: id, storage: storage) {
                 if let thumbnail = NSImage(contentsOf: thumbnailURL) {

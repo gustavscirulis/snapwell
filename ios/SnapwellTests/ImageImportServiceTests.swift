@@ -59,7 +59,7 @@ struct ImageImportServiceTests {
         #expect(sidecar.imageSummary == "Purple")
     }
 
-    @Test("Single image import creates png and json files")
+    @Test("Single image import publishes its original, shared JPEG and sidecar")
     func singleImageImport() async throws {
         let root = try makeTempRoot()
         defer { cleanup(root) }
@@ -79,6 +79,9 @@ struct ImageImportServiceTests {
         #expect(jsonFiles.count == 1)
         #expect(imageFiles[0].pathExtension == "png")
         #expect(jsonFiles[0].pathExtension == "json")
+        let id = imageFiles[0].deletingPathExtension().lastPathComponent
+        let thumbnail = try Data(contentsOf: root.appendingPathComponent("thumbnails/\(id).jpg"))
+        #expect(UIImage(data: thumbnail) != nil)
     }
 
     @Test("Sidecar JSON contains correct dimensions")
@@ -183,11 +186,7 @@ struct ImageImportServiceTests {
     @MainActor func mixedImportKeepsOrder() async throws {
         let root = try makeTempRoot()
         defer { cleanup(root) }
-        let fixture = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("site/public/video.mp4")
+        let fixture = try EmbeddedVideoMetadataTests.fixture("embedded-itunes")
         let stagedVideo = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(UUID().uuidString).mp4")
         try FileManager.default.copyItem(at: fixture, to: stagedVideo)

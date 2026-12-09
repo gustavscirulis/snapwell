@@ -6,11 +6,13 @@ struct MainView: View {
     @EnvironmentObject var keySyncService: KeySyncService
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(ICloudDownloadPreferences.keepFilesKey) private var keepFilesLocal = false
     @Query(sort: \MediaItem.createdAt, order: .reverse) private var allItems: [MediaItem]
     @Query(sort: \Space.order) private var spaces: [Space]
     @State private var appState = AppState()
     @State private var isLoading = true
     @State private var deleteError: String?
+    @State private var shareError: String?
     @State private var hasAttemptedRescan = false
     @State private var syncService = SyncService()
     @State private var searchService = SearchIndexService()
@@ -188,6 +190,14 @@ struct MainView: View {
         } message: {
             Text(deleteError ?? "The media file could not be moved to Trash.")
         }
+        .alert("Couldn’t share item", isPresented: Binding(
+            get: { shareError != nil },
+            set: { if !$0 { shareError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(shareError ?? "")
+        }
     }
 
     private var observedContent: some View {
@@ -218,6 +228,9 @@ struct MainView: View {
             }
         }
         .onChange(of: fileSystem.rootURL) { _, _ in
+            Task { await loadContent() }
+        }
+        .onChange(of: keepFilesLocal) { _, _ in
             Task { await loadContent() }
         }
         .onChange(of: appState.selectedTab) { _, newTab in
@@ -677,6 +690,26 @@ struct MainView: View {
 
     private func handleShareItem(_ item: MediaItem) {
         guard let url = item.mediaURL else { return }
+        let monitor = iCloudDownloadMonitor.shared
+        guard monitor.isDownloaded(url) else {
+            if keepFilesLocal {
+                Task {
+                    await monitor.waitForDownload(of: url)
+                    if monitor.isDownloaded(url) {
+                        shareLocalItem(at: url)
+                    } else {
+                        shareError = "Couldn’t download the original from iCloud."
+                    }
+                }
+            } else {
+                shareError = "Open the online-only item in fullscreen before sharing."
+            }
+            return
+        }
+        shareLocalItem(at: url)
+    }
+
+    private func shareLocalItem(at url: URL) {
         let tempDir = FileManager.default.temporaryDirectory
         let tempURL = tempDir.appendingPathComponent(url.lastPathComponent)
         try? FileManager.default.removeItem(at: tempURL)
@@ -684,7 +717,7 @@ struct MainView: View {
             try FileManager.default.copyItem(at: url, to: tempURL)
             appState.shareItem = tempURL
         } catch {
-            appState.shareItem = url
+            shareError = "Couldn’t prepare the original for sharing."
         }
     }
 
@@ -855,8 +888,15 @@ struct MainView: View {
     }
 
     private func handleRetryAnalysis(_ item: MediaItem) {
+        if fileSystem.isUsingiCloud, !keepFilesLocal, let url = item.mediaURL,
+           !iCloudDownloadMonitor.shared.isDownloaded(url) {
+            analysisCoordinator.analysisAlert = AnalysisAlertState(
+                title: "Couldn’t analyze media",
+                message: "Open the online-only item in fullscreen before running analysis."
+            )
+            return
+        }
         item.analysisError = nil
-        item.analysisResult = nil
         modelContext.saveOrLog()
         analysisCoordinator.analyzeItems([item], allItems: allItems)
     }

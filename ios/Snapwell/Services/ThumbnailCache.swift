@@ -2,6 +2,10 @@ import UIKit
 import ImageIO
 import AVFoundation
 
+extension Notification.Name {
+    static let libraryThumbnailsAvailable = Notification.Name("libraryThumbnailsAvailable")
+}
+
 /// Actor-based concurrency limiter to replace DispatchSemaphore in async contexts.
 private actor ConcurrencyLimiter {
     private let maxConcurrent: Int
@@ -74,7 +78,8 @@ class ThumbnailCache {
         }
 
         // Check disk cache
-        let itemId = url.deletingPathExtension().lastPathComponent
+        let filename = url.deletingPathExtension().lastPathComponent
+        let itemId = url.deletingLastPathComponent().lastPathComponent == "thumbnails" ? "\(filename)-preview" : filename
         if let diskImage = loadFromDisk(id: itemId, targetPixelWidth: targetPixelWidth) {
             let cost = Int(diskImage.size.width * diskImage.size.height * 4)
             cache.setObject(diskImage, forKey: key, cost: cost)
@@ -82,10 +87,7 @@ class ThumbnailCache {
         }
 
         let monitor = iCloudDownloadMonitor.shared
-        if !monitor.isDownloaded(url) {
-            monitor.requestDownload(for: url)
-            return (nil, false)
-        }
+        guard monitor.isDownloaded(url) else { return (nil, false) }
 
         // A cell scrolled off-screen has already had its task cancelled; decoding anyway would
         // occupy one of the four slots for work nobody will display.
@@ -119,17 +121,27 @@ class ThumbnailCache {
         return (image, false)
     }
 
-    /// Wait for a file to download from iCloud, then load it.
-    /// Returns nil only if the timeout expires and the file still can't be loaded.
-    func loadImageWhenReady(for url: URL, timeout: TimeInterval = 120, targetPixelWidth: CGFloat = 0) async -> (image: UIImage?, wasCached: Bool) {
-        let result = await loadImage(for: url, targetPixelWidth: targetPixelWidth)
-        if result.image != nil {
-            return result
+    /// Fetch synced JPEGs when requested. An original can only supply a preview if already local.
+    func loadPreview(
+        thumbnail: URL?, localOriginal: URL?, targetPixelWidth: CGFloat,
+        wait: Duration? = nil, foreground: Bool = false
+    ) async -> UIImage? {
+        if let thumbnail {
+            if let cached = await loadImage(for: thumbnail, targetPixelWidth: targetPixelWidth).image { return cached }
         }
-
-        await iCloudDownloadMonitor.shared.waitForDownload(of: url, timeout: timeout)
-        let retryResult = await loadImage(for: url, targetPixelWidth: targetPixelWidth)
-        return retryResult
+        if let localOriginal,
+           let local = await loadImage(for: localOriginal, targetPixelWidth: targetPixelWidth).image {
+            return local
+        }
+        if let thumbnail, let wait, !Task.isCancelled,
+           iCloudDownloadMonitor.shared.state(of: thumbnail) == .downloading {
+                await iCloudDownloadMonitor.shared.waitForDownload(
+                    of: thumbnail, timeout: wait, kind: .thumbnail, foreground: foreground
+                )
+                if Task.isCancelled { return nil }
+                if let downloaded = await loadImage(for: thumbnail, targetPixelWidth: targetPixelWidth).image { return downloaded }
+        }
+        return nil
     }
 
     func clear() {

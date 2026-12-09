@@ -46,4 +46,21 @@ struct GridDragExportPayloadTests {
         #expect(payload.fileURLs == [storage.mediaURL(filename: "b.png")])
         #expect(payload.internalString == "snapwell:b")
     }
+
+    @Test("An online-only item can be dragged within Snapwell without exporting its original")
+    func onlineOnlyDragUsesInternalIDs() throws {
+        let root = try IntegrationTestSupport.makeTempRoot()
+        defer { IntegrationTestSupport.cleanup(root) }
+        let storage = MediaStorageService(baseURL: root, isUsingiCloud: true, keepFilesLocal: { false })
+        let item = MediaItem(id: "online", mediaType: .image, filename: "online.png", width: 100, height: 100)
+        try IntegrationTestSupport.writeMediaPlaceholder(id: item.id, ext: "png", to: root)
+
+        let payload = GridDragExportPayload(
+            draggedItem: item, effectiveIds: [item.id], orderedItems: [item], storage: storage
+        )
+
+        #expect(payload.orderedIds == ["online"])
+        #expect(payload.internalString == "snapwell:online")
+        #expect(payload.fileURLs.isEmpty)
+    }
 }

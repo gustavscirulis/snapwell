@@ -24,7 +24,7 @@ enum DataCleanupService {
 
         for video in videos {
             let url = storage.mediaURL(filename: video.filename)
-            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            guard storage.mediaDownloadState(filename: video.filename) == .downloaded else { continue }
 
             if let posterFrame = try? await VideoFrameExtractor.extractPosterFrame(from: url),
                let pixelSize = posterFrame.pixelSize,

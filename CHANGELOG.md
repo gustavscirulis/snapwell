@@ -18,6 +18,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
+- [synced-import-previews] Publish shared thumbnails for imported photos and shared media.
 - [missing-library-recovery] Show a retry screen when the library folder is unavailable and preserve the local media and Space index until it can be read again.
 - [lazy-thumbnails] Load thumbnails as grid cells appear instead of prefetching the whole library on refresh.
 - [partial-share-recovery] Resume partial shared-media imports and wait for existing iCloud files to download before retrying.
@@ -26,6 +27,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### Both
 
+- [icloud-detail-preview] Fetch thumbnails across the library and prioritize fullscreen downloads, with a preview and Retry while waiting. With Keep files downloaded off, fullscreen fetches originals on demand.
 - [embedded-video-search] Find videos by their embedded title, description, keywords, comment, artist, album and genre, even with AI analysis disabled. Existing videos are scanned in the background.
 
 - [system-aware-appearance] Follow each device's light or dark appearance by default, with device-local System, Light and Dark choices in Settings.

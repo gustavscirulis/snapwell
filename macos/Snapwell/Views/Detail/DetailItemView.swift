@@ -150,7 +150,7 @@ struct DetailItemView: View {
     /// Full-res bitmap that finished loading mid-hero. Held until the flight lands — see
     /// `loadFullResImageFor`.
     @State private var pendingFullResImage: NSImage?
-    @State private var isLoadingFullRes = false
+    @State private var mediaLoadStatus = MediaLoadStatus.idle
     @State private var swipeOffset: CGFloat = 0
     @State private var isNavigating = false
     @State private var adjacentImages: [String: NSImage] = [:]
@@ -285,7 +285,6 @@ struct DetailItemView: View {
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: heroAtDestination ? 16 : 12))
-                        .overlay(alignment: .bottomTrailing) { loadingIndicator }
                         .onTapGesture { triggerClose() }
                         .opacity(phase == .closingCentered && !heroAtDestination ? 0 : 1)
                     }
@@ -337,6 +336,18 @@ struct DetailItemView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .closeDetail)) { _ in
             triggerClose()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .thumbnailsRegenerated)) { notification in
+            guard image == nil, videoPlayer == nil, !phase.isClosing,
+                  let ids = notification.object as? Set<String>, ids.contains(currentItem.id)
+            else { return }
+            let item = currentItem
+            Task {
+                guard let preview = await ImageCacheService.shared.loadLocalThumbnail(id: item.id, filename: item.filename),
+                      currentItem.id == item.id, !phase.isClosing, image == nil, videoPlayer == nil
+                else { return }
+                image = preview
+            }
         }
         .onChange(of: orderingGeneration) {
             guard !phase.isClosing,
@@ -442,7 +453,7 @@ struct DetailItemView: View {
     /// The visible grid bitmap stays fixed for the flight; full resolution waits for handoff.
     private func openHero() async {
         let openingID = currentItem.id
-        loadTask = Task { await loadCurrentItem() }
+        startLoadingCurrentItem()
         preloadAdjacentImages()
         withAnimation(SnapSpring.hero(reduced: reduceMotion)) {
             heroAtDestination = true
@@ -490,13 +501,18 @@ struct DetailItemView: View {
                             reduceMotion: reduceMotion,
                             onTap: { triggerClose() }
                         )
+                    } else {
+                        mediaPlaceholder
+                            .frame(width: imageFrame.width, height: imageFrame.height)
                     }
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if !currentItem.isVideo { loadingIndicator }
                 }
                 .onDrag { makeDragProvider() } preview: { dragPreview }
                 .contextMenu { detailContextMenu(frame: imageFrame) }
+                .overlay(alignment: image == nil && videoPlayer == nil ? .center : .bottomTrailing) {
+                    if phase == .settled, !isNavigating {
+                        mediaStatusView
+                    }
+                }
 
                 DetailMetadataSection(
                     item: currentItem,
@@ -567,6 +583,7 @@ struct DetailItemView: View {
         metadataStage = hasConsumedMetadataReveal ? .fileInfo : .hidden
         scrollOffset = 0
         pendingFullResImage = nil
+        mediaLoadStatus = .idle
         isZoomed = false
         zoomScale = 1.0
         zoomPanDelta = .zero
@@ -640,29 +657,24 @@ struct DetailItemView: View {
                     .overlay {
                         VideoControlsOverlay(player: player)
                     }
+            } else if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: frame.width, height: frame.height)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
             } else {
-                // Placeholder while loading
-                if let image {
-                    Image(nsImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: frame.width, height: frame.height)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                }
+                mediaPlaceholder
             }
         }
         .frame(width: frame.width, height: frame.height)
-        .overlay(alignment: .bottomTrailing) {
-            loadingIndicator
-        }
     }
 
     // MARK: - Video Player Management
 
-    private func startVideoPlayer(for item: MediaItem) {
+    private func startVideoPlayer(url: URL) {
         cleanupVideo()
-        let url = MediaStorageService.shared.mediaURL(filename: item.filename)
         let player = AVPlayer(url: url)
         player.isMuted = !appState.videoAudioEnabled
         videoPlayer = player
@@ -677,7 +689,6 @@ struct DetailItemView: View {
         }
 
         player.play()
-        isLoadingFullRes = false
     }
 
     private func cleanupVideo() {
@@ -759,10 +770,7 @@ struct DetailItemView: View {
         onCurrentItemChanged?(items[newIndex].id)
         appState.detailItem = items[newIndex].id
 
-        loadTask?.cancel()
-        loadTask = Task {
-            await loadCurrentItem()
-        }
+        startLoadingCurrentItem()
 
         preloadAdjacentImages()
         isNavigating = false
@@ -770,32 +778,65 @@ struct DetailItemView: View {
 
     // MARK: - Item Loading
 
-    private func loadCurrentItem() async {
+    private func startLoadingCurrentItem(retry: Bool = false) {
+        loadTask?.cancel()
+        loadTask = Task { await loadCurrentItem(retry: retry) }
+    }
+
+    private func loadCurrentItem(retry: Bool) async {
         let item = currentItem
         guard !Task.isCancelled else { return }
 
-        if item.isVideo {
-            isLoadingFullRes = true
-            if image == nil {
-                await loadThumbnailFor(item)
-            }
+        let storage = MediaStorageService.shared
+        let downloading = storage.mediaDownloadState(filename: item.filename) == .downloading
+        let downloads = DownloadRequester.shared
+        if downloading { downloads.beginForegroundTransfer() }
+        defer { if downloading { downloads.endForegroundTransfer() } }
+        mediaLoadStatus = downloading ? .downloading : .idle
+        var previewTask: Task<Void, Never>?
+        defer { previewTask?.cancel() }
+        if downloading, image == nil {
+            // Let the smaller preview start first. A slow preview can keep loading
+            // alongside the original after this short wait.
+            let preview = await ImageCacheService.shared.waitForThumbnail(
+                id: item.id, filename: item.filename, timeout: .milliseconds(300), pollInterval: .milliseconds(100)
+            )
             guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
-            startVideoPlayer(for: item)
-        } else {
-            if image == nil {
-                await loadThumbnailFor(item)
-            }
-            guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
-            let mediaURL = MediaStorageService.shared.mediaURL(filename: item.filename)
-            if !FileManager.default.fileExists(atPath: mediaURL.path) {
-                isLoadingFullRes = true
-            }
-            await loadFullResImageFor(item)
-            guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
-            withAnimation(.easeOut(duration: 0.2)) {
-                isLoadingFullRes = false
+            switch preview {
+            case .loaded(let thumbnail):
+                image = thumbnail
+            case .downloading:
+                previewTask = Task { await loadPreview(for: item) }
+            case .onlineOnly, .unavailable:
+                break
             }
         }
+
+        let slowStatusTask = downloading ? Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(10)) }
+            catch { return }
+            guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
+            mediaLoadStatus = .downloadDelayed
+        } : nil
+        let mediaURL = await storage.localMediaURL(
+            filename: item.filename,
+            access: .fullscreen,
+            retry: retry
+        )
+        slowStatusTask?.cancel()
+        guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
+        guard let mediaURL else {
+            mediaLoadStatus = downloading ? .downloadUnavailable : .unavailable
+            return
+        }
+        mediaLoadStatus = .idle
+        if item.isVideo {
+            startVideoPlayer(url: mediaURL)
+            return
+        }
+        let loaded = await loadFullResImageFor(item, at: mediaURL)
+        guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
+        mediaLoadStatus = loaded ? .idle : .unavailable
     }
 
     // MARK: - Adjacent Images
@@ -836,7 +877,7 @@ struct DetailItemView: View {
             if ImageCacheService.shared.image(forKey: adjItem.id) != nil { continue }
 
             Task {
-                if let loaded = await ImageCacheService.shared.loadThumbnail(id: adjItem.id, filename: adjItem.filename) {
+                if let loaded = await ImageCacheService.shared.loadLocalThumbnail(id: adjItem.id, filename: adjItem.filename) {
                     guard !Task.isCancelled,
                           abs((items.firstIndex(where: { $0.id == adjItem.id }) ?? -100) - currentIndex) <= 1
                     else { return }
@@ -846,33 +887,45 @@ struct DetailItemView: View {
         }
     }
 
-    // MARK: - Loading Indicator
+    // MARK: - Media Status
+
+    private enum MediaLoadStatus {
+        case idle, downloading, downloadDelayed, downloadUnavailable, unavailable
+    }
+
+    private var mediaPlaceholder: some View {
+        RoundedRectangle(cornerRadius: 16)
+            .fill(Color.snapMuted)
+    }
 
     @ViewBuilder
-    private var loadingIndicator: some View {
-        if isLoadingFullRes {
-            let base = ProgressView()
-                .controlSize(.small)
-                .padding(8)
-
-            #if compiler(>=6.3)
-            if #available(macOS 26, *) {
-                base
-                    .glassEffect(.regular, in: .rect(cornerRadius: 8))
-                    .padding(8)
-                    .transition(.opacity)
-            } else {
-                base
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                    .padding(8)
-                    .transition(.opacity)
+    private var mediaStatusView: some View {
+        if mediaLoadStatus != .idle {
+            HStack(spacing: 10) {
+                switch mediaLoadStatus {
+                case .idle:
+                    EmptyView()
+                case .downloading:
+                    Label("Downloading from iCloud…", systemImage: "icloud.and.arrow.down")
+                case .downloadDelayed:
+                    Label("Still downloading from iCloud…", systemImage: "icloud.and.arrow.down")
+                case .downloadUnavailable:
+                    Label("Couldn’t download the original", systemImage: "icloud")
+                case .unavailable:
+                    Label("Couldn’t open the original", systemImage: "exclamationmark.circle")
+                }
+                if mediaLoadStatus != .downloading {
+                    Button("Retry") { startLoadingCurrentItem(retry: true) }
+                        .controlSize(.small)
+                }
             }
-            #else
-            base
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                .padding(8)
-                .transition(.opacity)
-            #endif
+            .font(.callout)
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .padding(12)
         }
     }
 
@@ -1001,29 +1054,25 @@ struct DetailItemView: View {
 
     // MARK: - Image Loading
 
-    private func loadThumbnailFor(_ item: MediaItem) async {
-        if let loaded = await ImageCacheService.shared.loadThumbnail(id: item.id, filename: item.filename) {
-            guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
-            self.image = loaded
-        }
+    private func loadPreview(for item: MediaItem) async {
+        guard case .loaded(let preview) = await ImageCacheService.shared.waitForThumbnail(id: item.id, filename: item.filename),
+              !Task.isCancelled, currentItem.id == item.id, !phase.isClosing, image == nil, videoPlayer == nil
+        else { return }
+        image = preview
     }
 
-    private func loadFullResImageFor(_ item: MediaItem) async {
-        guard !item.isVideo else { return }
-        let filename = item.filename
+    private func loadFullResImageFor(_ item: MediaItem, at url: URL) async -> Bool {
         let loaded: NSImage? = await Task.detached(priority: .utility) {
-            return NSImage(contentsOf: MediaStorageService.shared.mediaURL(filename: filename))
+            NSImage(contentsOf: url)
         }.value
-        if let loaded, !Task.isCancelled, items[currentIndex].id == item.id {
-            // Swapping a many-megapixel bitmap in while the hero flight is still running forces
-            // a re-raster mid-flight and visibly hitches it. Decode in parallel as before, but
-            // hold the swap until the animation lands.
-            if phase == .settled {
-                self.image = loaded
-            } else if phase == .opening {
-                self.pendingFullResImage = loaded
-            }
+        guard let loaded, !Task.isCancelled, currentItem.id == item.id else { return false }
+        // Hold the original until the flight lands to avoid a mid-animation re-raster.
+        if phase == .settled {
+            image = loaded
+        } else if phase == .opening {
+            pendingFullResImage = loaded
         }
+        return true
     }
 
     // MARK: - Context Menu
@@ -1060,8 +1109,13 @@ struct DetailItemView: View {
     // MARK: - Drag to Export
 
     private func makeDragProvider() -> NSItemProvider {
+        let storage = MediaStorageService.shared
+        let filename = currentItem.filename
+        guard !storage.isUsingiCloud || storage.mediaDownloadState(filename: filename) == .downloaded else {
+            return NSItemProvider()
+        }
         appState.isDraggingFromApp = true
-        let url = MediaStorageService.shared.mediaURL(filename: currentItem.filename)
+        let url = storage.mediaURL(filename: filename)
         let provider = NSItemProvider(contentsOf: url) ?? NSItemProvider()
         if let name = currentItem.analysisResult?.patterns.first?.name {
             let ext = url.pathExtension

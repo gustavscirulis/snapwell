@@ -187,14 +187,20 @@ final class SyncService {
 
     private let isUsingiCloudOverride: Bool?
     private let downloadRequester: any DownloadRequesting
+    private let keepsOriginals: () -> Bool
     private let embeddedVideoMetadataBackfill = EmbeddedVideoMetadataBackfill()
+    private var previewBackfillTask: Task<Void, Never>?
+    private var previewRoot: URL?
+    private var availableThumbnailIds = Set<String>()
 
     init(
         isUsingiCloud: Bool? = nil,
-        downloadRequester: any DownloadRequesting = DownloadRequester.shared
+        downloadRequester: any DownloadRequesting = DownloadRequester.shared,
+        keepsOriginals: @escaping () -> Bool = { ICloudDownloadPreferences.keepsOriginals }
     ) {
         isUsingiCloudOverride = isUsingiCloud
         self.downloadRequester = downloadRequester
+        self.keepsOriginals = keepsOriginals
     }
 
     /// Full sync from disk to SwiftData. Call on app launch and when returning to foreground.
@@ -231,6 +237,15 @@ final class SyncService {
         let metadataFiles = metadataScan ?? [:]
         let mediaFiles = mediaScan ?? [:]
         var skipped = 0
+        let thumbnailsDir = rootURL.appendingPathComponent("thumbnails")
+        let keepOriginals = keepsOriginals()
+        var originals: [URL] = []
+        let thumbnails = ContainerScanner.scanThumbnails(thumbnailsDir) ?? [:]
+        if isUsingiCloud {
+            let pending = thumbnails.values.filter { $0.state == .downloading }.map(\.url)
+            downloadRequester.enqueueDownloads(pending, kind: .thumbnail)
+            skipped += pending.count
+        }
 
         // Import spaces before reconciling media memberships.
         let spacesURL = rootURL.appendingPathComponent("spaces.json")
@@ -281,8 +296,8 @@ final class SyncService {
                 if isUsingiCloud { skipped += 1 }
                 continue
             }
-            if mediaFile.state == .downloading {
-                downloadRequester.requestDownload(for: mediaFile.url)
+            if keepOriginals, mediaFile.state == .downloading {
+                originals.append(mediaFile.url)
                 skipped += 1
             }
             let mediaFilename = mediaFile.url.lastPathComponent
@@ -348,11 +363,18 @@ final class SyncService {
         }
 
         context.saveOrLog()
+        downloadRequester.enqueueDownloads(originals, kind: .original)
         let isCurrent = { !followsActiveLibrary || fileSystem?.rootURL == rootURL }
         if isCurrent() {
+            updateThumbnails(
+                rootURL: rootURL, thumbnailDirectory: thumbnailsDir, thumbnails: thumbnails,
+                localMedia: mediaFiles.values.filter {
+                    $0.state == .downloaded && metadataFiles[$0.id]?.state == .downloaded
+                }, isUsingiCloud: isUsingiCloud
+            )
             embeddedVideoMetadataBackfill.schedule(
                 rootURL: rootURL, context: context, isUsingiCloud: isUsingiCloud,
-                downloadRequester: downloadRequester, isCurrent: isCurrent,
+                downloadRequester: downloadRequester, downloadOriginals: false, isCurrent: isCurrent,
                 write: { id, metadata in
                     SidecarWriteService.writeEmbeddedVideoMetadata(metadata, id: id, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
                 },
@@ -361,6 +383,48 @@ final class SyncService {
         }
         print("[SyncService] Sync complete: \(imported) new, \(skipped) pending iCloud, \(removed) removed")
         return skipped
+    }
+
+    private func updateThumbnails(
+        rootURL: URL, thumbnailDirectory: URL, thumbnails: [String: ScannedFile],
+        localMedia: [ScannedFile], isUsingiCloud: Bool
+    ) {
+        if previewRoot != rootURL {
+            previewBackfillTask?.cancel()
+            previewBackfillTask = nil
+            previewRoot = rootURL
+            availableThumbnailIds = []
+        }
+        let available = Set(thumbnails.values.filter { $0.state == .downloaded }.map(\.id))
+        let arrived = available.subtracting(availableThumbnailIds)
+        availableThumbnailIds = available
+        if !arrived.isEmpty {
+            NotificationCenter.default.post(name: .libraryThumbnailsAvailable, object: arrived)
+        }
+        guard previewBackfillTask == nil else { return }
+        let missing = localMedia.filter { thumbnails[$0.id] == nil }
+        guard !missing.isEmpty else { return }
+        previewBackfillTask = Task { [weak self] in
+            let work = Task.detached(priority: .utility) {
+                var published = Set<String>()
+                for media in missing {
+                    if Task.isCancelled { break }
+                    guard ICloudFile.downloadState(of: media.url, isUsingiCloud: isUsingiCloud) == .downloaded
+                    else { continue }
+                    let thumbnail = thumbnailDirectory.appendingPathComponent("\(media.id).jpg")
+                    try? SharedThumbnailWriter.writeIfMissing(from: media.url, to: thumbnail, isUsingiCloud: isUsingiCloud)
+                    if FileManager.default.fileExists(atPath: thumbnail.path) { published.insert(media.id) }
+                }
+                return published
+            }
+            let published = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            guard !Task.isCancelled, let self else { return }
+            previewBackfillTask = nil
+            availableThumbnailIds.formUnion(published)
+            if !published.isEmpty {
+                NotificationCenter.default.post(name: .libraryThumbnailsAvailable, object: published)
+            }
+        }
     }
 
     /// Returns false for a library that has not created its media directories yet.

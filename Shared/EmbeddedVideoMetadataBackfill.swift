@@ -23,6 +23,7 @@ final class EmbeddedVideoMetadataBackfill {
         context: ModelContext,
         isUsingiCloud: Bool,
         downloadRequester: any DownloadRequesting,
+        downloadOriginals: Bool = true,
         isCurrent: @escaping @MainActor () -> Bool = { true },
         write: @escaping @MainActor (String, EmbeddedVideoMetadata) -> EmbeddedVideoMetadata?,
         onTagsAdded: @escaping @MainActor (MediaItem) -> Void
@@ -51,7 +52,8 @@ final class EmbeddedVideoMetadataBackfill {
                     let sidecarURL = sidecars.appendingPathComponent("\(id).json")
                     guard let metadata = await Self.read(
                         id: id, mediaURL: mediaURL, sidecarURL: sidecarURL,
-                        isUsingiCloud: isUsingiCloud, downloadRequester: downloadRequester
+                        isUsingiCloud: isUsingiCloud, downloadRequester: downloadRequester,
+                        downloadOriginals: downloadOriginals
                     ) else { continue }
                     if Task.isCancelled || !isCurrent() { break }
 
@@ -74,22 +76,25 @@ final class EmbeddedVideoMetadataBackfill {
 
     nonisolated private static func read(
         id: String, mediaURL: URL, sidecarURL: URL,
-        isUsingiCloud: Bool, downloadRequester: any DownloadRequesting
+        isUsingiCloud: Bool, downloadRequester: any DownloadRequesting, downloadOriginals: Bool
     ) async -> EmbeddedVideoMetadata? {
         guard isDownloaded(sidecarURL, isUsingiCloud: isUsingiCloud, downloadRequester: downloadRequester) else { return nil }
         guard let json = try? sidecar(at: sidecarURL, id: id) else { return nil }
         if let tags = json["embeddedVideoMetadata"] as? EmbeddedVideoMetadata { return tags }
-        guard isDownloaded(mediaURL, isUsingiCloud: isUsingiCloud, downloadRequester: downloadRequester),
+        guard isDownloaded(
+            mediaURL, isUsingiCloud: isUsingiCloud,
+            downloadRequester: downloadOriginals ? downloadRequester : nil
+        ),
               (try? mediaURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
         return try? await EmbeddedVideoMetadataReader.read(from: AVURLAsset(url: mediaURL))
     }
 
     nonisolated private static func isDownloaded(
-        _ url: URL, isUsingiCloud: Bool, downloadRequester: any DownloadRequesting
+        _ url: URL, isUsingiCloud: Bool, downloadRequester: (any DownloadRequesting)?
     ) -> Bool {
         switch ICloudFile.downloadState(of: url, isUsingiCloud: isUsingiCloud) {
         case .downloaded: return true
-        case .downloading: downloadRequester.requestDownload(for: url)
+        case .downloading: downloadRequester?.requestDownload(for: url)
         case .notPresent: break
         }
         return false

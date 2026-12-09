@@ -105,22 +105,23 @@ struct SyncServiceIntegrationTests {
         #expect(items.isEmpty)
     }
 
-    @Test("Media placeholder imports with its real extension and requests download")
-    @MainActor func syncImportsMediaPlaceholder() async throws {
+    @Test("Sync downloads previews and respects the original retention setting", arguments: [false, true])
+    @MainActor func syncImportsMediaPlaceholder(keepOriginals: Bool) async throws {
         let sidecar = IntegrationTestSupport.makeSidecar(id: "placeholder-media")
         try IntegrationTestSupport.writeSidecarJSON(sidecar, to: tempRoot)
         try IntegrationTestSupport.writeMediaPlaceholder(id: "placeholder-media", ext: "webp", to: tempRoot)
+        let thumbnail = tempRoot.appendingPathComponent("thumbnails/offscreen.jpg")
+        try Data().write(to: ICloudFile.placeholderURL(for: thumbnail))
         let spy = SpyDownloadRequester()
 
-        let service = SyncService(isUsingiCloud: true, downloadRequester: spy)
+        let service = SyncService(isUsingiCloud: true, downloadRequester: spy, keepsOriginals: { keepOriginals })
         let skipped = await service.sync(rootURL: tempRoot, context: context)
 
         let item = try #require(try context.fetch(FetchDescriptor<MediaItem>()).first)
         #expect(item.filename == "placeholder-media.webp")
-        #expect(skipped == 1)
-        #expect(spy.requestedURLs.contains(
-            tempRoot.appendingPathComponent("images/placeholder-media.webp").standardizedFileURL
-        ))
+        #expect(skipped == (keepOriginals ? 2 : 1))
+        let original = tempRoot.appendingPathComponent("images/placeholder-media.webp").standardizedFileURL
+        #expect(spy.requestedURLs == (keepOriginals ? [thumbnail.standardizedFileURL, original] : [thumbnail.standardizedFileURL]))
     }
 
     @Test("Sidecar placeholder is requested and imports after materialization")

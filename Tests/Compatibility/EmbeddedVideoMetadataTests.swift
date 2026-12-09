@@ -68,9 +68,10 @@ struct EmbeddedVideoMetadataTests {
         #expect(index.search(query: "orange threaded stud").isEmpty)
     }
 
-    @Test("Backfill searches old videos, records empty scans, and retries unavailable files")
+    @Test("Backfill searches old videos and requests originals according to download policy",
+          arguments: [true, false])
     @MainActor
-    func backfillsUnscannedVideos() async throws {
+    func backfillsUnscannedVideos(downloadOriginals: Bool) async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? files.removeItem(at: root) }
@@ -117,7 +118,8 @@ struct EmbeddedVideoMetadataTests {
 
         let backfill = EmbeddedVideoMetadataBackfill()
         let index = SearchIndexService()
-        let requester = DownloadRequester(request: { _ in })
+        let requests = AsyncStream<URL>.makeStream()
+        let requester = DownloadRequester(request: { requests.continuation.yield($0) })
         #if os(macOS)
         let sidecarService = MetadataSidecarService(storage: MediaStorageService(baseURL: root, isUsingiCloud: true))
         #endif
@@ -125,6 +127,7 @@ struct EmbeddedVideoMetadataTests {
         func scan() async {
             await backfill.schedule(
                 rootURL: root, context: context, isUsingiCloud: true, downloadRequester: requester,
+                downloadOriginals: downloadOriginals,
                 write: { id, metadata in
                     #if os(macOS)
                     return sidecarService.writeEmbeddedVideoMetadata(metadata, id: id)
@@ -140,6 +143,12 @@ struct EmbeddedVideoMetadataTests {
         }
 
         await scan()
+        requests.continuation.finish()
+        var downloadRequests = requests.stream.makeAsyncIterator()
+        let expectedRequest = downloadOriginals ? pendingURL.standardizedFileURL : nil
+        #expect(await downloadRequests.next() == expectedRequest)
+        #expect(await downloadRequests.next() == nil)
+
         #expect(tagged.analysisResult == nil)
         #expect(index.search(query: "threaded stud").map(\.itemId) == [tagged.id])
         #expect(untagged.embeddedVideoMetadata == [:])

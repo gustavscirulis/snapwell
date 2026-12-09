@@ -46,10 +46,12 @@ enum LocalToiCloudMigrationService {
 
             do {
                 try Task.checkCancellation()
-                if fm.fileExists(atPath: iCloudMetadata.appendingPathComponent(".\(id).json.icloud").path) {
+                let remoteSidecar = iCloudMetadata.appendingPathComponent("\(id).json")
+                let remoteState = ICloudFile.downloadState(of: remoteSidecar, isUsingiCloud: true)
+                if remoteState == .downloading {
                     return false // Wait for the remote sidecar before resolving conflicts.
                 }
-                if fm.fileExists(atPath: iCloudMetadata.appendingPathComponent("\(id).json").path) {
+                if remoteState == .downloaded {
                     try mergeItemSidecar(localJSON: jsonURL, iCloudMetadataDir: iCloudMetadata, id: id)
                 }
                 try copyItemToiCloud(
@@ -97,25 +99,35 @@ enum LocalToiCloudMigrationService {
         let mediaFilename = "\(id).\(ext)"
         let srcMedia = localImages.appendingPathComponent(mediaFilename)
         let dstMedia = iCloudImages.appendingPathComponent(mediaFilename)
-        if !fm.fileExists(atPath: dstMedia.path) {
+        let dstJSON = iCloudMetadata.appendingPathComponent("\(id).json")
+        switch ICloudFile.downloadState(of: dstMedia, isUsingiCloud: true) {
+        case .notPresent:
             try fm.copyItem(at: srcMedia, to: dstMedia)
-        } else {
+        case .downloading:
+            // A confirmed destination ID can stay online. Preserve the local source if
+            // the destination has only an original and its identity is unresolved.
+            guard ICloudFile.downloadState(of: dstJSON, isUsingiCloud: true) == .downloaded else {
+                throw CocoaError(.fileReadNoSuchFile)
+            }
+        case .downloaded:
             // Existing IDs may be legitimate duplicates, but not unreadable placeholders/directories.
             let values = try dstMedia.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey])
             guard values.isRegularFile == true, values.isReadable == true else {
                 throw CocoaError(.fileReadNoPermission)
             }
         }
-        let dstJSON = iCloudMetadata.appendingPathComponent("\(id).json")
-        if !fm.fileExists(atPath: dstJSON.path) {
-            try fm.copyItem(at: localJSON, to: dstJSON)
-        }
-
-        // Copy thumbnail
         let srcThumb = localThumbnails.appendingPathComponent("\(id).jpg")
         let dstThumb = iCloudThumbnails.appendingPathComponent("\(id).jpg")
-        if fm.fileExists(atPath: srcThumb.path) && !fm.fileExists(atPath: dstThumb.path) {
-            try fm.copyItem(at: srcThumb, to: dstThumb)
+        if ICloudFile.downloadState(of: dstThumb, isUsingiCloud: true) == .notPresent {
+            if fm.fileExists(atPath: srcThumb.path) {
+                try fm.copyItem(at: srcThumb, to: dstThumb)
+            } else {
+                try SharedThumbnailWriter.writeIfMissing(from: srcMedia, to: dstThumb, isUsingiCloud: false)
+            }
+        }
+
+        if !fm.fileExists(atPath: dstJSON.path) {
+            try fm.copyItem(at: localJSON, to: dstJSON)
         }
     }
 

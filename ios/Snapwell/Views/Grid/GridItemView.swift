@@ -235,6 +235,10 @@ struct GridItemView: View {
         .task {
             await loadThumbnail()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryThumbnailsAvailable)) { notification in
+            guard thumbnail == nil, let ids = notification.object as? Set<String>, ids.contains(item.id) else { return }
+            Task { await loadThumbnail() }
+        }
         .onChange(of: isSelected) { wasSelected, isNowSelected in
             // Retry thumbnail load after returning from full-screen overlay
             // if the iCloud file has since downloaded
@@ -291,31 +295,13 @@ struct GridItemView: View {
     }
 
     private func loadThumbnail() async {
-        let cache = ThumbnailCache.shared
-        let thumbURL = item.thumbnailURL
-        let mediaURL = item.mediaURL
-        let pixelWidth = targetPixelWidth
-        let loaded = await withTaskGroup(of: UIImage?.self, returning: UIImage?.self) { group in
-            if let thumbURL {
-                group.addTask {
-                    await cache.loadImageWhenReady(for: thumbURL, timeout: 180, targetPixelWidth: pixelWidth).image
-                }
-            }
-            if let mediaURL {
-                group.addTask {
-                    await cache.loadImageWhenReady(for: mediaURL, timeout: 180, targetPixelWidth: pixelWidth).image
-                }
-            }
-            while let image = await group.next() {
-                if let image {
-                    group.cancelAll()
-                    return image
-                }
-            }
-            return nil
-        }
+        let loaded = await ThumbnailCache.shared.loadPreview(
+            thumbnail: item.thumbnailURL, localOriginal: item.mediaURL,
+            targetPixelWidth: targetPixelWidth, wait: .seconds(120)
+        )
         guard !Task.isCancelled else { return }
         if let loaded {
+            loadFailed = false
             withAnimation(.easeIn(duration: 0.25)) { thumbnail = loaded }
         } else {
             loadFailed = true
