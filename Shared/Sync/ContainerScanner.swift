@@ -15,6 +15,10 @@ enum ContainerScanner {
         scan(directory, requiredExtension: "json", isUsingiCloud: isUsingiCloud)
     }
 
+    static func scanThumbnails(_ directory: URL) -> [String: ScannedFile]? {
+        scan(directory, requiredExtension: "jpg", isUsingiCloud: true)
+    }
+
     /// Scans once and preserves the real media extension instead of deriving it
     /// from the sidecar's broad image/video type. Nil when the directory is unreadable.
     static func scanMedia(_ directory: URL, isUsingiCloud: Bool) -> [String: ScannedFile]? {

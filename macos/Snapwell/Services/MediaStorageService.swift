@@ -2,13 +2,20 @@ import Foundation
 import AppKit
 
 final class MediaStorageService: Sendable {
-    enum TrashError: LocalizedError {
+    enum OriginalAccess {
+        case fullscreen
+        case other
+    }
+
+    enum TrashError: LocalizedError, Equatable {
         case downloading
+        case onlineOnlyOriginal
         case missingFiles
 
         var errorDescription: String? {
             switch self {
             case .downloading: "The item is still downloading from iCloud. Try again shortly."
+            case .onlineOnlyOriginal: "Open the online-only item in fullscreen before moving it to Trash."
             case .missingFiles: "The item's files could not be found. Refresh and try again."
             }
         }
@@ -24,12 +31,19 @@ final class MediaStorageService: Sendable {
     let trashMetadataDir: URL
     let trashThumbnailDir: URL
     let isUsingiCloud: Bool
+    private let keepFilesLocal: @Sendable () -> Bool
+    var keepsOriginalsDownloaded: Bool { keepFilesLocal() }
 
     /// Create a storage service pointing at a custom base directory.
     /// Used by tests to isolate file operations in temp directories.
-    init(baseURL: URL, isUsingiCloud: Bool = false) {
+    init(
+        baseURL: URL,
+        isUsingiCloud: Bool = false,
+        keepFilesLocal: @escaping @Sendable () -> Bool = { ICloudDownloadPreferences.keepsOriginals }
+    ) {
         self.baseURL = baseURL
         self.isUsingiCloud = isUsingiCloud
+        self.keepFilesLocal = keepFilesLocal
         mediaDir = baseURL.appendingPathComponent("images", isDirectory: true)
         metadataDir = baseURL.appendingPathComponent("metadata", isDirectory: true)
         thumbnailDir = baseURL.appendingPathComponent("thumbnails", isDirectory: true)
@@ -85,6 +99,55 @@ final class MediaStorageService: Sendable {
         mediaDir.appendingPathComponent(filename)
     }
 
+    func mediaDownloadState(filename: String) -> DownloadState {
+        ICloudFile.downloadState(of: mediaURL(filename: filename), isUsingiCloud: isUsingiCloud)
+    }
+
+    /// Fetch an original for an action that needs the file itself.
+    func localMediaURL(
+        filename: String,
+        access: OriginalAccess = .other,
+        timeout: Duration = .seconds(120),
+        retry: Bool = false,
+        downloadRequester: any DownloadRequesting = DownloadRequester.shared
+    ) async -> URL? {
+        guard !Task.isCancelled else { return nil }
+        let url = mediaURL(filename: filename)
+        switch mediaDownloadState(filename: filename) {
+        case .downloaded: return url
+        case .notPresent: return nil
+        case .downloading:
+            guard access == .fullscreen || keepsOriginalsDownloaded else { return nil }
+            if access == .fullscreen {
+                if retry, let requester = downloadRequester as? DownloadRequester {
+                    requester.requestDownload(for: url, force: true)
+                } else {
+                    downloadRequester.requestDownload(for: url)
+                }
+            } else {
+                downloadRequester.enqueueDownloads([url], kind: .original)
+            }
+        }
+
+        let deadline = ContinuousClock.now + timeout
+        while !Task.isCancelled {
+            if mediaDownloadState(filename: filename) == .downloaded {
+                NotificationCenter.default.post(
+                    name: .originalDownloaded, object: self,
+                    userInfo: ["itemId": url.deletingPathExtension().lastPathComponent]
+                )
+                return url
+            }
+            guard ContinuousClock.now < deadline else { return nil }
+            do {
+                try await Task.sleep(for: .milliseconds(500))
+            } catch {
+                return nil
+            }
+        }
+        return nil
+    }
+
     func thumbnailURL(id: String) -> URL {
         thumbnailDir.appendingPathComponent("\(id).jpg")
     }
@@ -116,7 +179,12 @@ final class MediaStorageService: Sendable {
             metadataDir.appendingPathComponent("\(id).json"),
             thumbnailDir.appendingPathComponent("\(id).jpg")
         ]
-        for source in sources where fm.fileExists(atPath: ICloudFile.placeholderURL(for: source).path) {
+        if mediaDownloadState(filename: filename) == .downloading {
+            guard keepsOriginalsDownloaded else { throw TrashError.onlineOnlyOriginal }
+            DownloadRequester.shared.enqueueDownloads([sources[0]], kind: .original)
+            throw TrashError.downloading
+        }
+        for source in sources.dropFirst() where fm.fileExists(atPath: ICloudFile.placeholderURL(for: source).path) {
             DownloadRequester.shared.requestDownload(for: source)
             throw TrashError.downloading
         }
@@ -212,4 +280,8 @@ final class MediaStorageService: Sendable {
             }
         }
     }
+}
+
+extension Notification.Name {
+    static let originalDownloaded = Notification.Name("originalDownloaded")
 }

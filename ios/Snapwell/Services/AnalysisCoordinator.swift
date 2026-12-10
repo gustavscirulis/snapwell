@@ -162,6 +162,12 @@ final class AnalysisCoordinator {
     func analyzeItems(_ items: [MediaItem], allItems _: [MediaItem]) {
         guard let configuration = currentConfiguration() else { return }
         guard let modelContext else { return }
+        let items = items.filter { item in
+            guard mediaAvailabilityChecker == nil, fileSystem?.isUsingiCloud == true,
+                  !ICloudDownloadPreferences.keepsOriginals else { return true }
+            guard let url = item.mediaURL else { return false }
+            return iCloudDownloadMonitor.shared.isDownloaded(url)
+        }
         guard !items.isEmpty else {
             print("[Analysis] No items to analyze")
             return
@@ -508,8 +514,8 @@ final class AnalysisCoordinator {
         }
 
         let monitor = iCloudDownloadMonitor.shared
-        if !monitor.isDownloaded(url) {
-            await monitor.waitForDownload(of: url, timeout: 180)
+        if !monitor.isDownloaded(url), ICloudDownloadPreferences.keepsOriginals {
+            await monitor.waitForDownload(of: url, timeout: .seconds(180))
         }
         try Task.checkCancellation()
 

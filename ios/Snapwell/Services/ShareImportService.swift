@@ -1,4 +1,39 @@
 import Foundation
+import AVFoundation
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Publish the same shared JPEG beside media created on iOS and macOS.
+enum SharedThumbnailWriter {
+    static func writeIfMissing(from source: URL, to destination: URL, isUsingiCloud: Bool) throws {
+        guard ICloudFile.downloadState(of: destination, isUsingiCloud: isUsingiCloud) == .notPresent,
+              let image = previewImage(at: source) else { return }
+        let data = NSMutableData()
+        guard let encoder = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        CGImageDestinationAddImage(encoder, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(encoder) else { throw CocoaError(.fileWriteUnknown) }
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try (data as Data).write(to: destination, options: .atomic)
+    }
+
+    private static func previewImage(at url: URL) -> CGImage? {
+        if ["mp4", "mov", "m4v", "avi", "webm"].contains(url.pathExtension.lowercased()) {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 800, height: 800)
+            return (try? generator.copyCGImage(at: .zero, actualTime: nil))
+                ?? (try? generator.copyCGImage(at: CMTime(seconds: 0.5, preferredTimescale: 600), actualTime: nil))
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 800,
+        ] as CFDictionary)
+    }
+}
 
 /// Publishes media saved by the Share Extension from the App Group staging area
 /// into the iCloud container so they sync to the Mac app for analysis.
@@ -62,13 +97,18 @@ enum ShareImportService {
             let srcMedia = pendingImages.appendingPathComponent(mediaFilename)
             let dstImage = imagesDir.appendingPathComponent(mediaFilename)
             let dstMetadata = metadataDir.appendingPathComponent(jsonURL.lastPathComponent)
+            let receipt = pendingImages.appendingPathComponent(".\(mediaFilename).published")
+            let destinationPath = Data(dstImage.standardizedFileURL.path.utf8)
 
             do {
                 // A published file may be evicted. Wait for it rather than replacing it.
                 let mediaState = ICloudFile.downloadState(of: dstImage, isUsingiCloud: true)
                 let metadataState = ICloudFile.downloadState(of: dstMetadata, isUsingiCloud: true)
-                if mediaState == .downloading || metadataState == .downloading {
-                    if mediaState == .downloading { DownloadRequester.shared.requestDownload(for: dstImage) }
+                let publishedHere = (try? Data(contentsOf: receipt)) == destinationPath
+                if (mediaState == .downloading && !publishedHere) || metadataState == .downloading {
+                    if mediaState == .downloading, ICloudDownloadPreferences.keepsOriginals {
+                        DownloadRequester.shared.enqueueDownloads([dstImage], kind: .original)
+                    }
                     if metadataState == .downloading { DownloadRequester.shared.requestDownload(for: dstMetadata) }
                     continue
                 }
@@ -86,6 +126,15 @@ enum ShareImportService {
                     }
                     try fm.copyItem(at: srcMedia, to: temporaryMedia)
                     try fm.moveItem(at: temporaryMedia, to: dstImage)
+                    // A retry can finish metadata after iCloud evicts this particular original.
+                    try destinationPath.write(to: receipt, options: .atomic)
+                }
+
+                let thumbnail = rootURL.appendingPathComponent("thumbnails/\(id).jpg")
+                if fm.fileExists(atPath: srcMedia.path) {
+                    try SharedThumbnailWriter.writeIfMissing(from: srcMedia, to: thumbnail, isUsingiCloud: true)
+                } else if mediaState == .downloaded {
+                    try SharedThumbnailWriter.writeIfMissing(from: dstImage, to: thumbnail, isUsingiCloud: true)
                 }
 
                 if metadataState == .notPresent {
@@ -104,6 +153,9 @@ enum ShareImportService {
                 // Retire the commit marker last so interrupted cleanup can also be retried.
                 if fm.fileExists(atPath: srcMedia.path) {
                     try fm.removeItem(at: srcMedia)
+                }
+                if fm.fileExists(atPath: receipt.path) {
+                    try fm.removeItem(at: receipt)
                 }
                 try fm.removeItem(at: jsonURL)
             } catch {

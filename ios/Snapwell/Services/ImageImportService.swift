@@ -142,13 +142,16 @@ enum ImageImportService {
 
                 let imageURL = imagesDir.appendingPathComponent("\(id).png")
                 let metadataURL = metadataDir.appendingPathComponent("\(id).json")
+                let thumbnailURL = rootURL.appendingPathComponent("thumbnails/\(id).jpg")
 
                 do {
                     try pngData.write(to: imageURL, options: .atomic)
+                    try SharedThumbnailWriter.writeIfMissing(from: imageURL, to: thumbnailURL, isUsingiCloud: true)
                 } catch {
                     #if DEBUG
                     print("[ImageImport] Failed to write image \(id): \(error)")
                     #endif
+                    try? fm.removeItem(at: imageURL)
                     return false
                 }
 
@@ -175,6 +178,7 @@ enum ImageImportService {
                     #endif
                     // Clean up the image file since metadata failed
                     try? fm.removeItem(at: imageURL)
+                    try? fm.removeItem(at: thumbnailURL)
                     return false
                 }
 

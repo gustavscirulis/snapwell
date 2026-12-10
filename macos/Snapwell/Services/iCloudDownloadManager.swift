@@ -25,7 +25,7 @@ final class iCloudDownloadManager {
         downloadedFiles = 0
 
         let storage = MediaStorageService.shared
-        let dirs = [storage.mediaDir, storage.thumbnailDir, storage.metadataDir]
+        let dirs = [storage.thumbnailDir, storage.metadataDir, storage.mediaDir]
         let files = [storage.baseURL.appendingPathComponent("spaces.json")]
 
         let evictedURLs = findEvictedFiles(in: dirs, including: files)
@@ -36,10 +36,13 @@ final class iCloudDownloadManager {
             return
         }
 
-        let fm = FileManager.default
-        for url in evictedURLs {
-            try? fm.startDownloadingUbiquitousItem(at: url)
-        }
+        let requester = DownloadRequester.shared
+        let thumbnails = evictedURLs.filter { $0.deletingLastPathComponent().path == storage.thumbnailDir.path }
+        let originals = evictedURLs.filter { $0.deletingLastPathComponent().path == storage.mediaDir.path }
+        let index = Set(evictedURLs).subtracting(thumbnails).subtracting(originals)
+        for url in index { requester.requestDownload(for: url) }
+        requester.enqueueDownloads(thumbnails, kind: .thumbnail)
+        requester.enqueueDownloads(originals, kind: .original)
 
         // Poll until all downloads complete
         pollTask?.cancel()
@@ -96,6 +99,31 @@ final class iCloudDownloadManager {
         if ICloudFile.downloadState(of: spacesURL, isUsingiCloud: true) == .downloading {
             downloadRequester.requestDownload(for: spacesURL)
         }
+    }
+
+    /// Submit library thumbnails without waiting for transfers or decoding images.
+    nonisolated func prefetchThumbnails(
+        storage: MediaStorageService,
+        downloadRequester: any DownloadRequesting
+    ) async -> (availableIDs: Set<String>, hasPending: Bool)? {
+        guard storage.isUsingiCloud else { return nil }
+        return await Task.detached(priority: .utility) { () -> (availableIDs: Set<String>, hasPending: Bool)? in
+            guard let thumbnails = ContainerScanner.scanThumbnails(storage.thumbnailDir) else { return nil }
+            var availableIDs = Set<String>()
+            var pending: [URL] = []
+            for thumbnail in thumbnails.values {
+                switch thumbnail.state {
+                case .downloaded:
+                    availableIDs.insert(thumbnail.id)
+                case .downloading:
+                    pending.append(thumbnail.url)
+                case .notPresent:
+                    break
+                }
+            }
+            downloadRequester.enqueueDownloads(pending, kind: .thumbnail)
+            return (availableIDs, !pending.isEmpty)
+        }.value
     }
 
     // MARK: - Private

@@ -5,11 +5,13 @@ import Foundation
 enum MediaDeleteService {
     enum DeleteError: LocalizedError {
         case downloading
+        case onlineOnlyOriginal
         case missingFiles
 
         var errorDescription: String? {
             switch self {
             case .downloading: "The item is still downloading from iCloud. Try deleting it again shortly."
+            case .onlineOnlyOriginal: "Open the online-only item in fullscreen before moving it to Trash."
             case .missingFiles: "The item's files could not be found. Refresh the library and try again."
             }
         }
@@ -32,7 +34,12 @@ enum MediaDeleteService {
             metadataDir.appendingPathComponent("\(id).json"),
             thumbnailsDir.appendingPathComponent("\(id).jpg")
         ]
-        for source in sources where fm.fileExists(atPath: ICloudFile.placeholderURL(for: source).path) {
+        if ICloudFile.downloadState(of: sources[0], isUsingiCloud: true) == .downloading {
+            guard ICloudDownloadPreferences.keepsOriginals else { throw DeleteError.onlineOnlyOriginal }
+            DownloadRequester.shared.enqueueDownloads([sources[0]], kind: .original)
+            throw DeleteError.downloading
+        }
+        for source in sources.dropFirst() where fm.fileExists(atPath: ICloudFile.placeholderURL(for: source).path) {
             DownloadRequester.shared.requestDownload(for: source)
             throw DeleteError.downloading
         }

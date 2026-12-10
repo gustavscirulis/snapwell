@@ -130,8 +130,22 @@ accept missing or newer remote analysis, preserve newer or equal local analysis,
 search when analysis changes. Keyword indexing and background embeddings start before automatic
 analysis; incremental updates and deletions take precedence over an in-flight embedding snapshot.
 
-iOS lazy grid cells request thumbnails as they appear. Content refresh does not prefetch the
-whole library; thumbnail caching, downsampling and the decode concurrency limit remain in place.
+iCloud sync on Mac and iOS fetches metadata, spaces and synced thumbnails across the library.
+**Keep files downloaded** is a device-local setting. Background sync requests originals
+only while it is on. Fullscreen can fetch an online-only original on either platform.
+Sharing, analysis and Trash use local originals when the setting is off. Internal Mac
+drags can still organize online-only items.
+
+The shared download queue submits background thumbnails ahead of originals and limits
+background requests in flight. Opening an online-only item fullscreen pauses new library
+download submissions until its original is ready or the viewer stops waiting. Its
+thumbnail gets up to 300 ms to load first. iCloud controls transfers it has already
+accepted. The viewer keeps the preview, shows download status and offers Retry. Adjacent
+previews use local files. The original replaces its preview after the opening animation.
+
+iOS Photos imports and share handoff publish a shared JPEG before the metadata sidecar.
+Both platforms can fill a missing preview from a local original. iOS still decodes grid
+thumbnails lazily, with memory and disk caching, downsampling and bounded decode concurrency.
 
 ## Grid column preferences
 

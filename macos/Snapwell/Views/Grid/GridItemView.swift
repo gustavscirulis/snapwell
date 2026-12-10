@@ -31,6 +31,7 @@ struct GridItemView: View, Equatable {
     @State private var thumbnail: NSImage?
     @State private var loadFailed = false
     @State private var isDownloading = false
+    @State private var isOnlineOnly = false
     @State private var globalFrame: CGRect = .zero
     @State private var detailFrame: CGRect = .zero
     @State private var isOpeningDetailSource = false
@@ -118,6 +119,7 @@ struct GridItemView: View, Equatable {
         if item.isAnalyzing { parts.append("Analyzing") }
         if item.analysisError != nil { parts.append("Analysis failed") }
         if isDownloading { parts.append("Downloading preview") }
+        if isOnlineOnly { parts.append("Original in iCloud") }
         if loadFailed { parts.append("Preview unavailable, click to retry") }
         return parts.joined(separator: ", ")
     }
@@ -198,7 +200,7 @@ struct GridItemView: View, Equatable {
                                         .controlSize(.small)
                                         .foregroundStyle(Color.snapMutedForeground)
                                 }
-                        } else if loadFailed {
+                        } else if loadFailed || isOnlineOnly {
                             Rectangle()
                                 .fill(Color.snapMuted)
                                 .frame(width: width, height: height)
@@ -206,7 +208,7 @@ struct GridItemView: View, Equatable {
                                     VStack(spacing: 8) {
                                         Image(systemName: "icloud.and.arrow.down")
                                             .font(.body)
-                                        Text("Click to retry")
+                                        Text(isOnlineOnly ? "Open to download" : "Click to retry")
                                             .font(.caption2)
                                     }
                                     .foregroundStyle(Color.snapMutedForeground)
@@ -389,7 +391,9 @@ struct GridItemView: View, Equatable {
                     )
                     hoverTask = Task {
                         try? await Task.sleep(for: .milliseconds(200))
-                        guard !Task.isCancelled else { return }
+                        let storage = MediaStorageService.shared
+                        guard !Task.isCancelled,
+                              storage.mediaDownloadState(filename: item.filename) == .downloaded else { return }
                         // Only arm the suppress flag when actually creating a new preview —
                         // re-entering an already-previewing item won't spawn a new layer.
                         if videoPreview.activeItemId != item.id {
@@ -397,7 +401,7 @@ struct GridItemView: View, Equatable {
                         }
                         videoPreview.startPreview(
                             itemId: item.id,
-                            url: MediaStorageService.shared.mediaURL(filename: item.filename),
+                            url: storage.mediaURL(filename: item.filename),
                             frame: globalFrame,
                             patternNames: item.analysisResult?.patterns.prefix(5).map(\.name) ?? [],
                             isAnalyzing: item.isAnalyzing,
@@ -491,10 +495,14 @@ struct GridItemView: View, Equatable {
             hoverTask?.cancel()
             if usesFloatingHoverOverlay { videoPreview.stopPreview() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .thumbnailsRegenerated)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .thumbnailsRegenerated)) { notification in
+            if let ids = notification.object as? Set<String> {
+                guard ids.contains(item.id), thumbnail == nil, !isDownloading else { return }
+            }
             thumbnail = nil
             loadFailed = false
             isDownloading = false
+            isOnlineOnly = false
             Task { await loadThumbnail() }
         }
     }
@@ -587,7 +595,10 @@ struct GridItemView: View, Equatable {
     }
 
     private func loadThumbnail() async {
-        switch await ImageCacheService.shared.loadThumbnailState(id: item.id, filename: item.filename) {
+        let state = await ImageCacheService.shared.loadThumbnailState(id: item.id, filename: item.filename)
+        guard !Task.isCancelled else { return }
+        isOnlineOnly = false
+        switch state {
         case .loaded(let loaded):
             thumbnail = loaded
             isDownloading = false
@@ -598,6 +609,10 @@ struct GridItemView: View, Equatable {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             await loadThumbnail()
+        case .onlineOnly:
+            isDownloading = false
+            loadFailed = false
+            isOnlineOnly = true
         case .unavailable:
             isDownloading = false
             loadFailed = true
@@ -711,9 +726,11 @@ struct GridDragExportPayload {
             effectiveIds.contains(item.id) && !item.isDeleted
         }
         let exportItems = selectedItems.isEmpty ? [draggedItem] : selectedItems
+        let allOriginalsAvailable = !storage.isUsingiCloud || storage.keepsOriginalsDownloaded
+            || exportItems.allSatisfy { storage.mediaDownloadState(filename: $0.filename) == .downloaded }
 
         self.orderedIds = exportItems.map(\.id)
-        self.fileURLs = exportItems.map { storage.mediaURL(filename: $0.filename) }
+        self.fileURLs = allOriginalsAvailable ? exportItems.map { storage.mediaURL(filename: $0.filename) } : []
         self.internalString = "snapwell:" + orderedIds.joined(separator: ",")
     }
 }
@@ -756,6 +773,7 @@ private final class GridDragSourceView: NSView, NSDraggingSource {
     private var monitor: Any?
     private var mouseDownPoint: NSPoint?
     private var dragStarted = false
+    private var isInternalDrag = false
 
     init(
         payloadProvider: @escaping () -> GridDragExportPayload,
@@ -853,18 +871,21 @@ private final class GridDragSourceView: NSView, NSDraggingSource {
 
     private func beginDrag(with event: NSEvent) {
         let payload = payloadProvider()
-        guard !payload.fileURLs.isEmpty else { return }
-
+        isInternalDrag = payload.fileURLs.isEmpty
         let previewImage = previewImageProvider()
-        let draggingItems = payload.fileURLs.enumerated().map { index, url in
+        let dragURLs: [URL?] = isInternalDrag ? [nil] : payload.fileURLs.map(Optional.some)
+        let draggingItems = dragURLs.enumerated().map { index, url in
             let pasteboardItem = NSPasteboardItem()
-            pasteboardItem.setString(url.absoluteString, forType: .fileURL)
+            if let url { pasteboardItem.setString(url.absoluteString, forType: .fileURL) }
             if index == 0 {
                 pasteboardItem.setString(payload.internalString, forType: .string)
             }
 
             let draggingItem = NSDraggingItem(pasteboardWriter: pasteboardItem)
-            let image = previewImage ?? NSWorkspace.shared.icon(forFile: url.path)
+            let image = previewImage
+                ?? url.map { NSWorkspace.shared.icon(forFile: $0.path) }
+                ?? NSImage(systemSymbolName: "photo", accessibilityDescription: nil)
+                ?? NSImage(size: CGSize(width: 64, height: 64))
             draggingItem.setDraggingFrame(draggingFrame(for: image, index: index), contents: image)
             return draggingItem
         }
@@ -896,7 +917,7 @@ private final class GridDragSourceView: NSView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        .copy
+        isInternalDrag && context == .outsideApplication ? [] : .copy
     }
 
     func ignoreModifierKeys(for session: NSDraggingSession) -> Bool {
@@ -905,6 +926,7 @@ private final class GridDragSourceView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         mouseDownPoint = nil
+        isInternalDrag = false
         dragStarted = false
         onDragEnded()
     }

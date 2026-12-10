@@ -206,10 +206,9 @@ struct FullScreenImageOverlay: View {
     @State private var preparedHeroSourceID: ObjectIdentifier?
     @State private var preparedHeroTallness: CGFloat = 0
     @State private var pendingFullResImage: UIImage?
-    @State private var isLoadingFullRes = false
+    @State private var mediaLoadStatus = MediaLoadStatus.idle
     @State private var player: AVPlayer?
     @State private var loadTask: Task<Void, Never>?
-    @State private var videoTask: Task<Void, Never>?
 
     // Swipe navigation
     @State private var swipeOffset: CGFloat = 0
@@ -547,8 +546,7 @@ struct FullScreenImageOverlay: View {
         .frame(width: screenSize.width, height: screenSize.height, alignment: .topLeading)
         .onAppear {
             impactFeedback.prepare()
-            loadFullImage()
-            prepareVideoIfNeeded()
+            startLoadingCurrentItem()
             preloadAdjacentImages()
             onCurrentItemChanged?(item.id)
             prepareHeroImage(for: finalFrame.size)
@@ -583,13 +581,11 @@ struct FullScreenImageOverlay: View {
             currentIndex = index
             detailGridTarget = nil
             onCurrentItemChanged?(item.id)
-            prepareVideoIfNeeded()
             preloadAdjacentImages()
         }
         .onDisappear {
             closeFlightTask?.cancel()
             loadTask?.cancel()
-            videoTask?.cancel()
             player?.pause()
         }
         .onChange(of: closeRequestID) { oldValue, newValue in
@@ -675,10 +671,6 @@ struct FullScreenImageOverlay: View {
                             Rectangle()
                                 .fill(Color.snapMediaPlaceholder)
                                 .frame(width: finalFrame.width, height: finalFrame.height)
-                                .overlay {
-                                    ProgressView()
-                                        .tint(.white.opacity(0.3))
-                                }
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: zoomedCornerRadius))
@@ -688,6 +680,9 @@ struct FullScreenImageOverlay: View {
                     .offset(effectiveZoomPanOffset)
                 }
                 .frame(width: screen.width, height: finalFrame.height)
+                .overlay(alignment: displayImage == nil && player == nil ? .center : .bottom) {
+                    if phase == .settled, !isNavigating, !isDeleting { mediaStatusView }
+                }
 
                 DetailMetadataSection(
                     item: item,
@@ -745,7 +740,7 @@ struct FullScreenImageOverlay: View {
 
     /// Copy file to temp directory so share sheet shows "Send a Copy" only (no iCloud collaboration).
     private func prepareShareItem() {
-        guard let url = item.mediaURL else { return }
+        guard let url = item.mediaURL, iCloudDownloadMonitor.shared.isDownloaded(url) else { return }
         let tempDir = FileManager.default.temporaryDirectory
         let tempURL = tempDir.appendingPathComponent(url.lastPathComponent)
         try? FileManager.default.removeItem(at: tempURL)
@@ -1032,7 +1027,7 @@ struct FullScreenImageOverlay: View {
         let direction: CGFloat = newIndex > currentIndex ? -1 : 1
 
         player?.pause()
-        videoTask?.cancel()
+        loadTask?.cancel()
         player = nil
         impactFeedback.impactOccurred()
 
@@ -1060,10 +1055,7 @@ struct FullScreenImageOverlay: View {
 
             revealTask?.cancel()
 
-            loadTask?.cancel()
-            loadTask = Task {
-                await loadCurrentItem()
-            }
+            startLoadingCurrentItem()
             preloadAdjacentImages()
             isNavigating = false
         }
@@ -1119,7 +1111,7 @@ struct FullScreenImageOverlay: View {
                 withAnimation(DeleteAnimation.shrinkFade) { isDeleting = false }
                 return
             }
-            videoTask?.cancel()
+            loadTask?.cancel()
             pendingFullResImage = nil
             items.remove(at: deletedIndex)
 
@@ -1152,8 +1144,7 @@ struct FullScreenImageOverlay: View {
             try? await Task.sleep(for: .milliseconds(200))
             startMetadataReveal()
 
-            loadTask?.cancel()
-            loadTask = Task { await loadCurrentItem() }
+            startLoadingCurrentItem()
             preloadAdjacentImages()
 
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -1169,7 +1160,6 @@ struct FullScreenImageOverlay: View {
         metadataStage = 0
         revealTask?.cancel()
         player?.pause()
-        videoTask?.cancel()
         loadTask?.cancel()
         impactFeedback.impactOccurred()
 
@@ -1264,60 +1254,111 @@ struct FullScreenImageOverlay: View {
         }
     }
 
-    private func loadFullImage() {
-        guard let url = item.mediaURL, !item.isVideo else {
-            isLoadingFullRes = false
+    private enum MediaLoadStatus {
+        case idle, downloading, delayed, unavailable
+    }
+
+    @ViewBuilder
+    private var mediaStatusView: some View {
+        if mediaLoadStatus != .idle {
+            HStack(spacing: 10) {
+                switch mediaLoadStatus {
+                case .idle: EmptyView()
+                case .downloading: Label("Downloading from iCloud…", systemImage: "icloud.and.arrow.down")
+                case .delayed: Label("Still downloading from iCloud…", systemImage: "icloud.and.arrow.down")
+                case .unavailable: Label("Couldn’t open the original", systemImage: "icloud")
+                }
+                if mediaLoadStatus != .downloading {
+                    Button("Retry") { startLoadingCurrentItem(retry: true) }
+                        .buttonStyle(.bordered)
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.primary)
+            .padding(8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .padding(12)
+        }
+    }
+
+    private func startLoadingCurrentItem(retry: Bool = false) {
+        loadTask?.cancel()
+        loadTask = Task { await loadCurrentItem(retry: retry) }
+    }
+
+    private func loadCurrentItem(retry: Bool) async {
+        let currentItem = item
+        guard let url = currentItem.mediaURL else { mediaLoadStatus = .unavailable; return }
+        let monitor = iCloudDownloadMonitor.shared
+        let downloads = DownloadRequester.shared
+        let downloading = monitor.state(of: url) == .downloading
+        mediaLoadStatus = downloading ? .downloading : .idle
+        if downloading { downloads.beginForegroundTransfer() }
+        defer { if downloading { downloads.endForegroundTransfer() } }
+
+        let thumbnail = currentItem.thumbnailURL
+        var previewTask: Task<Void, Never>?
+        defer { previewTask?.cancel() }
+        if downloading, image == nil, let thumbnail {
+            let width = screenSize.width * UIScreen.main.scale
+            let cache = ThumbnailCache.shared
+            let preview = await cache.loadPreview(
+                thumbnail: thumbnail, localOriginal: nil, targetPixelWidth: width,
+                wait: .milliseconds(300), foreground: true
+            )
+            guard canFinishLoad(for: currentItem.id) else { return }
+            if let preview {
+                image = preview
+            } else if monitor.state(of: thumbnail) == .downloading {
+                previewTask = Task { @MainActor in
+                    let preview = await cache.loadPreview(
+                        thumbnail: thumbnail, localOriginal: nil, targetPixelWidth: width,
+                        wait: .seconds(120), foreground: true
+                    )
+                    if canFinishLoad(for: currentItem.id), image == nil, player == nil {
+                        image = preview
+                    }
+                }
+            }
+        }
+
+        let delayedStatus = downloading ? Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(10)) }
+            catch { return }
+            if canFinishLoad(for: currentItem.id) { mediaLoadStatus = .delayed }
+        } : nil
+        if downloading {
+            await monitor.waitForDownload(of: url, foreground: true, retry: retry)
+        }
+        delayedStatus?.cancel()
+        guard canFinishLoad(for: currentItem.id) else { return }
+        guard monitor.isDownloaded(url) else { mediaLoadStatus = .unavailable; return }
+        mediaLoadStatus = .idle
+
+        if downloading, let thumbnail {
+            Task.detached(priority: .utility) {
+                try? SharedThumbnailWriter.writeIfMissing(from: url, to: thumbnail, isUsingiCloud: true)
+            }
+        }
+        if currentItem.isVideo {
+            let newPlayer = AVPlayer(url: url)
+            player = newPlayer
+            newPlayer.play()
             return
         }
-        isLoadingFullRes = true
-        let expectedID = item.id
-        loadTask = Task {
-            let loaded = await ThumbnailCache.shared.loadImage(for: url).image
-            guard !Task.isCancelled, !items.isEmpty, item.id == expectedID else { return }
-            if phase == .settled {
-                image = loaded
-            } else if phase == .opening {
-                pendingFullResImage = loaded
-            }
-            isLoadingFullRes = false
+
+        let original = await ThumbnailCache.shared.loadImage(for: url).image
+        guard canFinishLoad(for: currentItem.id) else { return }
+        guard let original else { mediaLoadStatus = .unavailable; return }
+        if phase == .settled {
+            image = original
+        } else if phase == .opening {
+            pendingFullResImage = original
         }
     }
 
-    private func loadCurrentItem() async {
-        let currentItem = item
-
-        if currentItem.isVideo {
-            prepareVideoIfNeeded()
-        } else {
-            guard let url = currentItem.mediaURL else {
-                isLoadingFullRes = false
-                return
-            }
-            isLoadingFullRes = true
-            let loaded = await ThumbnailCache.shared.loadImage(for: url).image
-            if !Task.isCancelled {
-                image = loaded
-                isLoadingFullRes = false
-            }
-        }
-    }
-
-    private func prepareVideoIfNeeded() {
-        guard item.isVideo, let url = item.mediaURL else { return }
-        let expectedID = item.id
-        videoTask?.cancel()
-        videoTask = Task {
-            let monitor = iCloudDownloadMonitor.shared
-            if !monitor.isDownloaded(url) {
-                await monitor.waitForDownload(of: url, timeout: 60)
-            }
-            guard !Task.isCancelled,
-                  item.id == expectedID,
-                  monitor.isDownloaded(url) else { return }
-            let newPlayer = AVPlayer(url: url)
-            self.player = newPlayer
-            newPlayer.play()
-        }
+    private func canFinishLoad(for id: String) -> Bool {
+        !Task.isCancelled && !isClosing && items.indices.contains(currentIndex) && item.id == id
     }
 
     // MARK: - Adjacent Images
@@ -1336,39 +1377,14 @@ struct FullScreenImageOverlay: View {
             let adjItem = items[idx]
             if adjacentImages[adjItem.id] != nil { continue }
 
-            let preferredURL = adjItem.thumbnailURL ?? adjItem.mediaURL
-            let fallbackURL = adjItem.mediaURL
+            let thumbnail = adjItem.thumbnailURL
+            let localOriginal = adjItem.mediaURL
             let expectedID = adjItem.id
             let pixelWidth = screenSize.width * UIScreen.main.scale
             Task {
-                guard let preferredURL else { return }
-                let cache = ThumbnailCache.shared
-                var preview = await cache.loadImage(
-                    for: preferredURL, targetPixelWidth: pixelWidth
-                ).image
-                if preview == nil {
-                    preview = await withTaskGroup(of: UIImage?.self, returning: UIImage?.self) { group in
-                        group.addTask {
-                            await cache.loadImageWhenReady(
-                                for: preferredURL, timeout: 30, targetPixelWidth: pixelWidth
-                            ).image
-                        }
-                        if let fallbackURL, fallbackURL != preferredURL {
-                            group.addTask {
-                                await cache.loadImageWhenReady(
-                                    for: fallbackURL, timeout: 30, targetPixelWidth: pixelWidth
-                                ).image
-                            }
-                        }
-                        while let result = await group.next() {
-                            if let result {
-                                group.cancelAll()
-                                return result
-                            }
-                        }
-                        return nil
-                    }
-                }
+                let preview = await ThumbnailCache.shared.loadPreview(
+                    thumbnail: thumbnail, localOriginal: localOriginal, targetPixelWidth: pixelWidth
+                )
                 guard !Task.isCancelled,
                       let preview,
                       items.indices.contains(currentIndex),

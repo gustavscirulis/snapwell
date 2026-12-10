@@ -64,8 +64,7 @@ class MediaItem {
     /// Resolve thumbnail URL from FileSystemManager directories.
     @MainActor
     var thumbnailURL: URL? {
-        guard !isVideo else { return nil }
-        return FileSystemManager.shared?.thumbnailsDir?.appendingPathComponent("\(id).jpg")
+        FileSystemManager.shared?.thumbnailsDir?.appendingPathComponent("\(id).jpg")
     }
 
     init(id: String = UUID().uuidString, mediaType: MediaType, filename: String, width: Int, height: Int, createdAt: Date = .now, duration: Double? = nil) {

@@ -182,6 +182,44 @@ struct OllamaClientTests {
         #expect(service.preferredModel(from: models, for: .ollama)?.id == "gemma3:4b")
     }
 
+    @Test("Automatic analysis skips online-only originals and continues with downloaded items")
+    @MainActor func automaticAnalysisSkipsOnlineOnlyMedia() async throws {
+        let tempRoot = try IntegrationTestSupport.makeTempRoot()
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let storage = MediaStorageService(baseURL: tempRoot, isUsingiCloud: true)
+        let context = ModelContext(try TestContainer.create())
+        let onlineOnly = MediaItem(id: "cloud", mediaType: .image, filename: "cloud.png", width: 2, height: 2)
+        let pendingSync = MediaItem(id: "pending", mediaType: .image, filename: "pending.png", width: 2, height: 2)
+        let downloaded = MediaItem(id: "local", mediaType: .image, filename: "local.png", width: 2, height: 2)
+        context.insert(onlineOnly)
+        context.insert(pendingSync)
+        context.insert(downloaded)
+        try context.save()
+        try IntegrationTestSupport.writeMediaPlaceholder(id: onlineOnly.id, ext: "png", to: tempRoot)
+        try storage.saveMedia(data: Self.testPNGData(), filename: downloaded.filename)
+
+        let client = makeClient { request in
+            Self.response(
+                for: request,
+                body: #"{"message":{"content":"{\"imageContext\":\"A test image\",\"imageSummary\":\"Test Image\",\"patterns\":[]}"}}"#
+            )
+        }
+        let service = ImportService(
+            storage: storage,
+            sidecarService: MetadataSidecarService(storage: storage),
+            analysisService: AIAnalysisService(ollamaClient: client),
+            providerOverride: .ollama, modelOverride: "gemma3:4b"
+        )
+
+        await service.analyzeUnanalyzedItems(from: [onlineOnly, pendingSync, downloaded], context: context)
+
+        #expect(onlineOnly.analysisResult == nil)
+        #expect(onlineOnly.analysisError == nil)
+        #expect(pendingSync.analysisResult == nil)
+        #expect(pendingSync.analysisError == nil)
+        #expect(downloaded.analysisResult?.provider == "ollama")
+    }
+
     @Test("A failed item stops the batch and a successful retry resumes untouched items")
     @MainActor func retryResumesQueue() async throws {
         let tempRoot = try IntegrationTestSupport.makeTempRoot()

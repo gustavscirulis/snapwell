@@ -751,11 +751,14 @@ struct ContentView: View {
 
         syncWatcher.beginLocalChange()
         var trashed: [DeletedItemInfo] = []
+        var onlineOnlyCount = 0
         for item in items {
             do {
                 try MediaStorageService.shared.moveToTrash(filename: item.filename, id: item.id)
                 trashed.append(DeletedItemInfo.snapshot(of: item))
                 modelContext.delete(item)
+            } catch MediaStorageService.TrashError.onlineOnlyOriginal {
+                onlineOnlyCount += 1
             } catch {
                 print("[Delete] Failed to trash \(item.id): \(error)")
             }
@@ -775,7 +778,9 @@ struct ContentView: View {
         if trashedCount > 0 {
             appState.showToast("Moved \(trashedCount) item\(trashedCount == 1 ? "" : "s") to trash")
         }
-        if trashedCount < items.count {
+        if onlineOnlyCount > 0 {
+            appState.showToast("Open online-only items in fullscreen before moving them to Trash")
+        } else if trashedCount < items.count {
             appState.showToast("Failed to trash \(items.count - trashedCount) item\(items.count - trashedCount == 1 ? "" : "s")")
         }
     }
@@ -1147,7 +1152,10 @@ struct ContentView: View {
 
         for item in reanalyzeItems {
             Task {
-                await importService.analyzeItem(item, context: modelContext)
+                await importService.analyzeItem(
+                    item, context: modelContext,
+                    downloadIfNeeded: MediaStorageService.shared.keepsOriginalsDownloaded
+                )
             }
         }
     }
@@ -1174,32 +1182,55 @@ struct ContentView: View {
     }
 
     private func shareItems(_ ids: Set<String>, sourceFrame: CGRect) {
-        guard let tempURLs = prepareShareURLs(for: ids), !tempURLs.isEmpty else { return }
-        showPicker(items: tempURLs, sourceFrame: sourceFrame)
+        let window = NSApp.keyWindow
+        Task {
+            let tempURLs = await prepareShareURLs(for: ids)
+            guard !tempURLs.isEmpty, NSApp.keyWindow === window else { return }
+            showPicker(items: tempURLs, sourceFrame: sourceFrame)
+        }
     }
 
     private func shareItems(_ ids: Set<String>, anchorView: NSView) {
-        guard let tempURLs = prepareShareURLs(for: ids), !tempURLs.isEmpty else { return }
-        let picker = NSSharingServicePicker(items: tempURLs)
-        picker.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .maxY)
+        Task {
+            let tempURLs = await prepareShareURLs(for: ids)
+            guard !tempURLs.isEmpty, anchorView.window?.isKeyWindow == true else { return }
+            let picker = NSSharingServicePicker(items: tempURLs)
+            picker.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .maxY)
+        }
     }
 
-    private func prepareShareURLs(for ids: Set<String>) -> [URL]? {
-        let urls = allItems
-            .filter { ids.contains($0.id) }
-            .map { MediaStorageService.shared.mediaURL(filename: $0.filename) }
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
-        guard !urls.isEmpty else { return nil }
+    private func prepareShareURLs(for ids: Set<String>) async -> [URL] {
+        let filenames = allItems.filter { ids.contains($0.id) }.map(\.filename)
+        let storage = MediaStorageService.shared
+        if storage.isUsingiCloud, !storage.keepsOriginalsDownloaded,
+           filenames.contains(where: { storage.mediaDownloadState(filename: $0) == .downloading }) {
+            appState.showToast("Open online-only items in fullscreen before sharing")
+            return []
+        }
+        let urls = await withTaskGroup(of: (Int, URL?).self) { group in
+            for (index, filename) in filenames.enumerated() {
+                group.addTask { (index, await storage.localMediaURL(filename: filename)) }
+            }
+            var results = [URL?](repeating: nil, count: filenames.count)
+            for await (index, url) in group {
+                results[index] = url
+            }
+            return results.compactMap { $0 }
+        }
+        guard !urls.isEmpty else { return [] }
 
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("SnapwellShare")
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        let tempURLs = urls.compactMap { url -> URL? in
+        return urls.compactMap { url -> URL? in
             let dest = tempDir.appendingPathComponent(url.lastPathComponent)
             try? FileManager.default.removeItem(at: dest)
-            try? FileManager.default.copyItem(at: url, to: dest)
-            return dest
+            do {
+                try FileManager.default.copyItem(at: url, to: dest)
+                return dest
+            } catch {
+                return nil
+            }
         }
-        return tempURLs.isEmpty ? nil : tempURLs
     }
 
     private func showPicker(items: [URL], sourceFrame: CGRect) {

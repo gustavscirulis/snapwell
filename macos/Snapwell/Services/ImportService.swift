@@ -189,7 +189,7 @@ final class ImportService {
     }
 
     @discardableResult
-    func analyzeItem(_ item: MediaItem, context: ModelContext) async -> Bool {
+    func analyzeItem(_ item: MediaItem, context: ModelContext, downloadIfNeeded: Bool = false) async -> Bool {
         // Prevent duplicate analysis (e.g. SyncWatcher detecting our own sidecar write)
         guard !item.isAnalyzing else {
             print("[Analysis] Skipping \(item.id) — already analyzing")
@@ -213,6 +213,20 @@ final class ImportService {
             }
         }
 
+        if storage.isUsingiCloud, storage.mediaDownloadState(filename: item.filename) != .downloaded {
+            guard downloadIfNeeded else { return true }
+            guard storage.keepsOriginalsDownloaded else {
+                analysisAlertError = "Open the online-only item in fullscreen before running analysis."
+                return false
+            }
+            guard await storage.localMediaURL(filename: item.filename) != nil else {
+                if !Task.isCancelled, !item.isDeleted {
+                    analysisAlertError = "Couldn't download the original from iCloud."
+                }
+                return false
+            }
+        }
+
         let storedModel = modelOverride
             ?? UserDefaults.standard.string(forKey: "\(provider.rawValue)Model")
             ?? ModelDiscoveryService.autoModelValue
@@ -226,6 +240,7 @@ final class ImportService {
         } else {
             model = storedModel
         }
+        guard !Task.isCancelled, !item.isAnalyzing, !item.isDeleted else { return true }
         print("[Analysis] Starting analysis with \(provider.rawValue)/\(model) for \(item.id)")
 
         item.isAnalyzing = true
@@ -308,7 +323,10 @@ final class ImportService {
     }
 
     func analyzeUnanalyzedItems(from items: [MediaItem], context: ModelContext) async {
-        let unanalyzed = items.filter { $0.analysisResult == nil && $0.analysisError == nil && !$0.isAnalyzing }
+        let unanalyzed = items.filter {
+            $0.analysisResult == nil && $0.analysisError == nil && !$0.isAnalyzing
+                && (!storage.isUsingiCloud || storage.mediaDownloadState(filename: $0.filename) == .downloaded)
+        }
         guard !unanalyzed.isEmpty else { return }
 
         print("[Analysis] Batch analyzing \(unanalyzed.count) unanalyzed items")
@@ -327,13 +345,7 @@ final class ImportService {
         context: ModelContext
     ) async {
         for item in items {
-            item.analysisError = nil
-            item.analysisResult = nil
-        }
-        context.saveOrLog()
-
-        for item in items {
-            guard await analyzeItem(item, context: context) else { return }
+            guard await analyzeItem(item, context: context, downloadIfNeeded: true) else { return }
         }
 
         await analyzeUnanalyzedItems(from: allItems, context: context)

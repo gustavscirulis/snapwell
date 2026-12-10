@@ -30,7 +30,9 @@ enum ICloudFile {
         }
 
         if fileManager.fileExists(atPath: url.path) {
-            let values = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+            var freshURL = url
+            freshURL.removeAllCachedResourceValues()
+            let values = try? freshURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
             if let status = values?.ubiquitousItemDownloadingStatus, status != .current {
                 return .downloading
             }

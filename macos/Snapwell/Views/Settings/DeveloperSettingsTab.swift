@@ -124,6 +124,11 @@ struct DeveloperSettingsTab: View {
         let storage = MediaStorageService.shared
 
         for item in items {
+            if storage.isUsingiCloud, !storage.keepsOriginalsDownloaded,
+               storage.mediaDownloadState(filename: item.filename) != .downloaded {
+                regeneratedCount += 1
+                continue
+            }
             let sourceURL = storage.mediaURL(filename: item.filename)
 
             do {

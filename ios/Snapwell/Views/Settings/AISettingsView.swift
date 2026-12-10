@@ -7,6 +7,7 @@ struct AISettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode = AppearanceMode.system.rawValue
+    @AppStorage(ICloudDownloadPreferences.keepFilesKey) private var keepFilesLocal = false
 
     @State private var apiKeyInput = ""
     @State private var hasKey = false
@@ -80,6 +81,12 @@ struct AISettingsView: View {
 
                     GridColumnChooser(preferences: appState.gridColumns)
                     LibraryShuffleToggle(preferences: appState.libraryShuffle)
+                }
+
+                if fileSystem.isUsingiCloud {
+                    Section("iCloud") {
+                        Toggle("Keep files downloaded", isOn: $keepFilesLocal)
+                    }
                 }
 
                 Section {

@@ -3,7 +3,7 @@ import SwiftData
 
 struct StorageSettingsTab: View {
     @Query private var allItems: [MediaItem]
-    @AppStorage("keepFilesLocal") private var keepFilesLocal: Bool = false
+    @AppStorage(ICloudDownloadPreferences.keepFilesKey) private var keepFilesLocal: Bool = false
 
     var body: some View {
         Form {

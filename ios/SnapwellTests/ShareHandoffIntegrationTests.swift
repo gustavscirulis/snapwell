@@ -7,6 +7,42 @@ import SwiftData
 
 @Suite("Share handoff", .tags(.integration, .filesystem))
 struct ShareHandoffIntegrationTests {
+    @Test("Shared photos publish a JPEG thumbnail with the sidecar")
+    func sharePublishesThumbnail() throws {
+        try withRoots { pending, library in
+            let media = try AutomationFixtures.imageData(red: 215, green: 70, blue: 30).png
+            try ShareStagingStore.stage(media: media, sidecar: sidecar(), id: "shared", mediaExtension: "png", in: pending)
+            ShareImportService.importPendingItems(from: pending, to: library)
+            let preview = try Data(contentsOf: library.appendingPathComponent("thumbnails/shared.jpg"))
+            #expect(preview.starts(with: [0xff, 0xd8]))
+            #expect(try Data(contentsOf: library.appendingPathComponent("images/shared.png")) == media)
+        }
+    }
+
+    @Test("An interrupted share can publish its preview and sidecar while the copied original is online-only")
+    func interruptedShareFinishesWithoutDownloadingOriginal() throws {
+        try withRoots { pending, library in
+            let media = try AutomationFixtures.imageData(red: 215, green: 70, blue: 30).png
+            try ShareStagingStore.stage(media: media, sidecar: sidecar(), id: "shared", mediaExtension: "png", in: pending)
+            let metadata = library.appendingPathComponent("metadata/shared.json")
+            try FileManager.default.createDirectory(at: metadata, withIntermediateDirectories: true)
+            ShareImportService.importPendingItems(from: pending, to: library)
+
+            let original = library.appendingPathComponent("images/shared.png")
+            let thumbnail = library.appendingPathComponent("thumbnails/shared.jpg")
+            try FileManager.default.removeItem(at: original)
+            try FileManager.default.removeItem(at: metadata)
+            try FileManager.default.removeItem(at: thumbnail)
+            try Data().write(to: ICloudFile.placeholderURL(for: original))
+            ShareImportService.importPendingItems(from: pending, to: library)
+
+            #expect(try Data(contentsOf: metadata) == sidecar())
+            #expect(try Data(contentsOf: thumbnail).starts(with: [0xff, 0xd8]))
+            #expect(ICloudFile.downloadState(of: original, isUsingiCloud: true) == .downloading)
+            #expect(!FileManager.default.fileExists(atPath: pending.appendingPathComponent("metadata/shared.json").path))
+        }
+    }
+
     @Test("Staged image and video reach the library unchanged and import only once", arguments: ["image", "video"])
     func importShare(type: String) throws {
         try withRoots { pending, library in
