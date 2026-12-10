@@ -4,11 +4,9 @@ import UIKit
 struct DetailMetadataSection: View {
     let item: MediaItem
     let compact: Bool
-    let stage: Int
     let onRetryAnalysis: () -> Void
     var onSearchPattern: ((String) -> Void)?
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -40,10 +38,8 @@ struct DetailMetadataSection: View {
                         .foregroundStyle(.secondary)
                 }
                 .font(.subheadline)
-                .stageReveal(stage: stage, threshold: 1, reduceMotion: reduceMotion)
             } else if item.analysisError != nil {
                 AnalysisFailureView(onRetry: onRetryAnalysis)
-                    .stageReveal(stage: stage, threshold: 1, reduceMotion: reduceMotion)
             } else if let description {
                 Text(description)
                     .font(.subheadline)
@@ -51,7 +47,6 @@ struct DetailMetadataSection: View {
                     .lineSpacing(4)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                    .stageReveal(stage: stage, threshold: 1, reduceMotion: reduceMotion)
             }
 
             if let patterns = item.analysisResult?.patterns, !patterns.isEmpty {
@@ -71,16 +66,8 @@ struct DetailMetadataSection: View {
 
     private func patternFlow(_ patterns: [PatternTag]) -> some View {
         FlowLayout(spacing: 8) {
-            ForEach(Array(patterns.enumerated()), id: \.element.name) { index, pattern in
+            ForEach(patterns, id: \.name) { pattern in
                 patternButton(pattern)
-                    .opacity(stage >= 2 ? 1 : 0)
-                    .offset(y: reduceMotion || stage >= 2 ? 0 : MetadataReveal.slideDistance)
-                    .animation(
-                        reduceMotion
-                            ? .easeOut(duration: 0.15)
-                            : SnapSpring.resolvedMetadata.delay(Double(index) * MetadataReveal.tagStagger),
-                        value: stage
-                    )
             }
         }
     }
@@ -131,7 +118,6 @@ struct DetailMetadataSection: View {
                 .padding(.vertical, 13)
             }
         }
-        .stageReveal(stage: stage, threshold: 3, reduceMotion: reduceMotion)
     }
 
     private var description: String? {
