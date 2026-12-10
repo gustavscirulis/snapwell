@@ -1,0 +1,23 @@
+{
+  "build": 18,
+  "build_id": "f624760d-69b0-49a4-b53f-41b08fe6cc86",
+  "changes": [
+    {
+      "id": "synced-import-previews",
+      "text": "Publish shared thumbnails for imported photos and shared media."
+    },
+    {
+      "id": "icloud-detail-preview",
+      "text": "Fetch thumbnails across the library and prioritize fullscreen downloads, with a preview and Retry while waiting. With Keep files downloaded off, fullscreen fetches originals on demand."
+    }
+  ],
+  "locale": "en-US",
+  "notes_sha256": "e7758199fceec7e0807cf4e32ce3850cf2eb5c3f92805ae10a88f605ea176318",
+  "platform": "ios",
+  "source_commit": "0a78849d7df64c537736935cb5940c3ab216f58a",
+  "status": "submitted",
+  "submission_id": "834bbd47-1bbb-41fe-9edb-548c543b8cb2",
+  "submitted_at": "2026-12-10T06:21:46.135934+00:00",
+  "version": "1.1.2",
+  "version_id": "1ebd2b64-3ef0-43aa-baa7-d824725126c9"
+}

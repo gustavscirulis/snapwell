@@ -1,0 +1,19 @@
+{
+  "build": 19,
+  "build_id": "9a9ff43b-7adc-41bf-bf84-b562a798f54c",
+  "changes": [
+    {
+      "id": "icloud-detail-preview",
+      "text": "Fetch thumbnails across the library and prioritize fullscreen downloads, with a preview and Retry while waiting. With Keep files downloaded off, fullscreen fetches originals on demand."
+    }
+  ],
+  "locale": "en-US",
+  "notes_sha256": "ecfb2f9ab3fa09f76c196d3d420697ca72f565b956e738dcc18afc8f39c5ac41",
+  "platform": "macos",
+  "source_commit": "4c97c5d818d71a99068dbca1bdbe6281dfbbd96b",
+  "status": "submitted",
+  "submission_id": "130a8cc1-5d48-4015-bf13-da1681218f99",
+  "submitted_at": "2026-12-10T07:56:13.409482+00:00",
+  "version": "1.1.2",
+  "version_id": "95fe123b-f2fa-4235-932b-a03b71ce8d65"
+}
