@@ -28,6 +28,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### Both
 
+- [fullscreen-metadata-scroll] Scroll to fullscreen metadata without a staggered reveal animation.
 - [icloud-detail-preview] Fetch thumbnails across the library and prioritize fullscreen downloads, with a preview and Retry while waiting. With Keep files downloaded off, fullscreen fetches originals on demand.
 - [embedded-video-search] Find videos by their embedded title, description, keywords, comment, artist, album and genre, even with AI analysis disabled. Existing videos are scanned in the background.
 

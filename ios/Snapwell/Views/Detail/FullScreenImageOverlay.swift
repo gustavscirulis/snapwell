@@ -9,7 +9,7 @@ import AVKit
  *          hero image eases from sourceRect → finalFrame
  *
  * SETTLED (after hero completes)
- *          Image centered; details peek in when there is room
+ *          Image centered with details below the viewport
  *          Swipe horizontal to navigate, drag down to dismiss
  *          Pinch/double-tap to zoom
  *
@@ -21,19 +21,7 @@ import AVKit
  * CLOSE (when grid cell not visible)
  *    0ms   media shrinks in place and fades
  *  ~200ms  overlay removed
- *
- * METADATA REVEAL
- *    After hero animation completes, details appear in order:
- *    narrative → patterns → file info.
  * ───────────────────────────────────────────────────────── */
-
-enum MetadataReveal {
-    static let narrativeDelay:   Duration = .milliseconds(100)
-    static let patternsDelay:    Duration = .milliseconds(300)
-    static let tagStagger:       Double   = 0.05
-    static let recordDelay:      Duration = .milliseconds(600)
-    static let slideDistance:    CGFloat  = 8
-}
 
 private enum DetailTransitionPhase {
     case opening, settled, closingToGrid, closingCentered
@@ -131,16 +119,9 @@ private enum DeleteAnimation {
     static let commitDelay: Duration = .milliseconds(250)
 }
 
-// MARK: - Stage Reveal Modifier
+// MARK: - Scroll Tracking
 
-extension View {
-    func stageReveal(stage: Int, threshold: Int, reduceMotion: Bool) -> some View {
-        self
-            .opacity(stage >= threshold ? 1 : 0)
-            .offset(y: reduceMotion || stage >= threshold ? 0 : 4)
-            .animation(SnapSpring.resolvedMetadata, value: stage)
-    }
-
+private extension View {
     @ViewBuilder
     func detailScrollTracking(contentOffset: Binding<CGFloat>) -> some View {
         if #available(iOS 18.0, *) {
@@ -219,10 +200,7 @@ struct FullScreenImageOverlay: View {
     // Dismiss gesture
     @State private var dismissOffset: CGFloat = 0
 
-    // Metadata reveal (scroll up to show)
     @State private var contentOffset: CGFloat = 0
-    @State private var metadataStage: Int = 0
-    @State private var revealTask: Task<Void, Never>?
 
     // Zoom state (owned here to avoid gesture conflicts with child views)
     @State private var isZoomed = false
@@ -566,7 +544,6 @@ struct FullScreenImageOverlay: View {
                     phase = .settled
                 }
                 onHeroSettledChanged?(true)
-                startMetadataReveal()
                 applyPendingFullResolution(for: item.id)
             }
         }
@@ -687,7 +664,6 @@ struct FullScreenImageOverlay: View {
                 DetailMetadataSection(
                     item: item,
                     compact: compactMetadata,
-                    stage: metadataStage,
                     onRetryAnalysis: { onRetryAnalysis?(item) },
                     onSearchPattern: { pattern in searchAndClose(pattern: pattern) }
                 )
@@ -778,29 +754,6 @@ struct FullScreenImageOverlay: View {
 
     private var metadataDismissOpacity: Double {
         1.0 - min(dismissVisualProgress * 1.35, 1.0)
-    }
-
-    // MARK: - Metadata Reveal
-
-    private func startMetadataReveal() {
-        revealTask?.cancel()
-        if UIAccessibility.isReduceMotionEnabled {
-            withAnimation(.easeOut(duration: 0.15)) { metadataStage = 3 }
-            return
-        }
-        revealTask = Task { @MainActor in
-            try? await Task.sleep(for: MetadataReveal.narrativeDelay)
-            guard !Task.isCancelled, heroComplete else { return }
-            withAnimation(SnapSpring.resolvedMetadata) { metadataStage = 1 }
-
-            try? await Task.sleep(for: MetadataReveal.patternsDelay - MetadataReveal.narrativeDelay)
-            guard !Task.isCancelled, heroComplete else { return }
-            withAnimation(SnapSpring.resolvedMetadata) { metadataStage = 2 }
-
-            try? await Task.sleep(for: MetadataReveal.recordDelay - MetadataReveal.patternsDelay)
-            guard !Task.isCancelled, heroComplete else { return }
-            withAnimation(SnapSpring.resolvedMetadata) { metadataStage = 3 }
-        }
     }
 
     // MARK: - Settled Drag Gesture
@@ -1041,7 +994,6 @@ struct FullScreenImageOverlay: View {
                 currentIndex = newIndex
                 swipeOffset = 0
                 pendingFullResImage = nil
-                metadataStage = 3
                 contentOffset = 0
                 isZoomed = false
                 zoomScale = minZoomScale
@@ -1052,8 +1004,6 @@ struct FullScreenImageOverlay: View {
             }
 
             onCurrentItemChanged?(items[newIndex].id)
-
-            revealTask?.cancel()
 
             startLoadingCurrentItem()
             preloadAdjacentImages()
@@ -1135,14 +1085,12 @@ struct FullScreenImageOverlay: View {
             let slideFrom = isLastItem ? -screenSize.width : screenSize.width
             swipeOffset = slideFrom
             isDeleting = false
-            metadataStage = 0
 
             withAnimation(SnapSpring.resolvedStandard) {
                 swipeOffset = 0
             }
 
             try? await Task.sleep(for: .milliseconds(200))
-            startMetadataReveal()
 
             startLoadingCurrentItem()
             preloadAdjacentImages()
@@ -1157,8 +1105,6 @@ struct FullScreenImageOverlay: View {
         guard !isClosing else { return }
         navigationGeneration += 1
         isNavigating = false
-        metadataStage = 0
-        revealTask?.cancel()
         player?.pause()
         loadTask?.cancel()
         impactFeedback.impactOccurred()

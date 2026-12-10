@@ -11,7 +11,6 @@ enum SnapSpring {
     static let fast     = Animation.spring(response: 0.2, dampingFraction: 0.85)
     static let standard = Animation.spring(response: 0.3, dampingFraction: 0.8)
     static let hero     = Animation.timingCurve(0.44, 0.58, 0, 1, duration: 0.36)
-    static let metadata = Animation.spring(response: 0.4, dampingFraction: 0.85)
 
     /// Brief ease-out used when Reduce Motion is enabled.
     private static let reduced = Animation.easeOut(duration: 0.2)
@@ -24,5 +23,4 @@ enum SnapSpring {
     static var resolvedFast: Animation     { resolved(fast) }
     static var resolvedStandard: Animation { resolved(standard) }
     static var resolvedHero: Animation     { resolved(hero) }
-    static var resolvedMetadata: Animation { resolved(metadata) }
 }

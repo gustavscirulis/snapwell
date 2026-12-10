@@ -181,15 +181,15 @@ final class SnapwellUITests: XCTestCase {
         clickMacMedia(media("fixture-orange"))
         let close = app.buttons["Back"]
         XCTAssertTrue(close.waitForExistence(timeout: 10))
-        assertMacMetadataWaitsForScroll()
-        revealMacMetadata(expectedTitle: "Orange inspiration")
+        assertMacMetadataIsBelowViewport()
+        scrollToMacMetadata(expectedTitle: "Orange inspiration")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "Dimensions")).firstMatch.isHittable)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "PNG")).firstMatch.isHittable)
-        attachMacWindow("Metadata first reveal")
+        attachMacWindow("Metadata after scrolling")
 
         // Returning to the panel must leave all content available.
         app.scrollViews["detail-scroll"].scroll(byDeltaX: 0, deltaY: 900)
-        revealMacMetadata(expectedTitle: "Orange inspiration")
+        scrollToMacMetadata(expectedTitle: "Orange inspiration")
 
         // Browse in either direction: fixture ordering is not part of this test.
         // The title changes after the navigation animation, so an immediate read
@@ -200,7 +200,7 @@ final class SnapwellUITests: XCTestCase {
         }
         XCTAssertTrue(waitForMacMetadataTitle("Blue architecture", timeout: 10),
                       "Destination metadata must mount before scrolling")
-        revealMacMetadata(expectedTitle: "Blue architecture")
+        scrollToMacMetadata(expectedTitle: "Blue architecture")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "Dimensions")).firstMatch.isHittable)
         attachMacWindow("Metadata after browsing")
         close.click()
@@ -209,8 +209,8 @@ final class SnapwellUITests: XCTestCase {
 
         clickMacMedia(media("fixture-orange"))
         XCTAssertTrue(close.waitForExistence(timeout: 10))
-        assertMacMetadataWaitsForScroll()
-        revealMacMetadata(expectedTitle: "Orange inspiration")
+        assertMacMetadataIsBelowViewport()
+        scrollToMacMetadata(expectedTitle: "Orange inspiration")
         let pattern = app.buttons["Pattern: Fixture"]
         XCTAssertTrue(pattern.isHittable)
         pattern.click()
@@ -220,16 +220,12 @@ final class SnapwellUITests: XCTestCase {
         XCTAssertEqual((app.searchFields.firstMatch.value as? String), "Fixture")
     }
 
-    private func assertMacMetadataWaitsForScroll() {
+    private func assertMacMetadataIsBelowViewport() {
         let scroll = app.scrollViews["detail-scroll"]
         XCTAssertTrue(scroll.waitForExistence(timeout: 10))
-        XCTAssertEqual(scroll.value as? String, "Metadata waiting for scroll")
-        // Waiting at the image must never consume the below-the-fold reveal.
-        let prematureReveal = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value != %@", "Metadata waiting for scroll"), object: scroll
-        )
-        prematureReveal.isInverted = true
-        XCTAssertEqual(XCTWaiter.wait(for: [prematureReveal], timeout: 1), .completed)
+        let title = app.staticTexts["detail-metadata-title"]
+        XCTAssertTrue(title.exists)
+        XCTAssertGreaterThanOrEqual(title.frame.minY, scroll.frame.maxY)
     }
 
     private func waitForMacMetadataTitle(_ expectedTitle: String, timeout: TimeInterval) -> Bool {
@@ -240,7 +236,7 @@ final class SnapwellUITests: XCTestCase {
         return XCTWaiter.wait(for: [matching], timeout: timeout) == .completed
     }
 
-    private func revealMacMetadata(expectedTitle: String, file: StaticString = #filePath, line: UInt = #line) {
+    private func scrollToMacMetadata(expectedTitle: String, file: StaticString = #filePath, line: UInt = #line) {
         let scroll = app.scrollViews["detail-scroll"]
         XCTAssertTrue(scroll.waitForExistence(timeout: 10), file: file, line: line)
         scroll.scroll(byDeltaX: 0, deltaY: -650)
@@ -250,7 +246,6 @@ final class SnapwellUITests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 10), .completed, file: file, line: line)
         XCTAssertTrue(app.buttons["Pattern: Fixture"].isHittable, file: file, line: line)
-        XCTAssertEqual(scroll.value as? String, "Metadata revealed", file: file, line: line)
     }
 
     private func attachMacWindow(_ name: String) {

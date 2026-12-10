@@ -138,7 +138,7 @@ Coverage includes:
   deletion stability and chronological restoration. Native UI checks use dated media and
   an automation-only deterministic shuffle seed in All Media, Spaces, search and detail.
   iOS tests tap the switch track inside the accessible toggle row. Mac detail-order
-  assertions use the visible window title; metadata remains deferred until scrolling.
+  assertions use the visible window title because metadata starts below the viewport.
 - Device-local grid preferences, Mac thumbnail-size migration, zoom bounds, persistence and
   width-based column reduction/restoration. Native UI coverage uses the populated grid fixture
   to adjust the Settings slider and compare media widths in the library, search and Spaces.
