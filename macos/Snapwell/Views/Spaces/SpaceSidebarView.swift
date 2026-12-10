@@ -19,11 +19,20 @@ struct SpaceSidebarView: View {
     @State private var iconPickerSpace: Space?
     @FocusState private var isEditingFocused: Bool
 
+    private var allIconTint: ListItemTint {
+        if #unavailable(macOS 27.0) {
+            if #available(macOS 26.0, *) {
+                return .monochrome
+            }
+        }
+        return .fixed(.accentColor)
+    }
+
     var body: some View {
         List(selection: $selection) {
             Label("All", systemImage: "photo.on.rectangle.angled")
                 .tag(SidebarItem.all)
-                .listItemTint(Color.accentColor)
+                .listItemTint(allIconTint)
                 .dropDestination(for: String.self) { strings, _ in
                     handleDropStrings(strings, action: .clearAll)
                 } isTargeted: { targeted in
