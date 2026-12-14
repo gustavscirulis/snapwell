@@ -17,6 +17,26 @@ struct SyncServiceIntegrationTests {
         context = ModelContext(container)
     }
 
+    @Test("An unchanged sync leaves the search revision intact")
+    @MainActor func unchangedSyncKeepsSearchRevision() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let service = SyncService(isUsingiCloud: false)
+        let id = "warm-sync"
+        try IntegrationTestSupport.createDummyMedia(id: id, in: tempRoot)
+        try IntegrationTestSupport.writeSidecarJSON(IntegrationTestSupport.makeSidecar(id: id), to: tempRoot)
+
+        #expect(await service.sync(rootURL: tempRoot, context: context) == 0)
+        let importedRevision = service.searchRevision
+        #expect(importedRevision > 0)
+
+        #expect(await service.sync(rootURL: tempRoot, context: context) == 0)
+        #expect(service.searchRevision == importedRevision)
+
+        try FileManager.default.removeItem(at: tempRoot.appendingPathComponent("metadata/\(id).json"))
+        #expect(await service.sync(rootURL: tempRoot, context: context) == 0)
+        #expect(service.searchRevision > importedRevision)
+    }
+
     @Test("An unavailable folder preserves the local index and sync can retry", arguments: ["", "images", "metadata"])
     @MainActor func syncPreservesIndexWhenFolderIsMissing(directory: String) async throws {
         defer { IntegrationTestSupport.cleanup(tempRoot) }

@@ -8,7 +8,7 @@ struct SearchResult {
 }
 
 /// Full-text search using an inverted index with BM25 scoring, plus lightweight
-/// word-vector embeddings for synonym matching. Queries are <1ms.
+/// word-vector embeddings for synonym matching.
 @Observable
 @MainActor
 final class SearchIndexService {
@@ -22,7 +22,10 @@ final class SearchIndexService {
     // MARK: - Index Structures
 
     /// Token → list of (itemId, weighted term frequency)
-    private var postings: [String: [(itemId: String, tf: Double)]] = [:]
+    private var postings: [String: [String: Double]] = [:]
+    private var tokensByItem: [String: Set<String>] = [:]
+    private var totalDocLength: Double = 0
+    private var vocabularyChanged = false
     /// Item ID → total weighted token count
     private var docLengths: [String: Double] = [:]
     /// Average document length across all indexed items
@@ -40,6 +43,7 @@ final class SearchIndexService {
     private var embeddingsReady = false
     private var embeddingBuildGeneration = 0
     private var pendingEmbeddingChanges: Set<String>?
+    private var embeddingBuild: Task<Void, Never>?
     /// Word embedding model (static word vectors, no neural network)
     nonisolated(unsafe) private static let wordEmbedding = NLEmbedding.wordEmbedding(for: .english)
     nonisolated private static let wordEmbeddingLock = NSLock()
@@ -76,11 +80,15 @@ final class SearchIndexService {
     func buildIndex(items: [MediaItem]) {
         postings = [:]
         docLengths = [:]
+        tokensByItem = [:]
+        totalDocLength = 0
+        vocabularyChanged = true
 
         for item in items {
             indexItem(item)
         }
 
+        itemEmbeddings = itemEmbeddings.filter { docLengths[$0.key] != nil }
         finalizeIndex()
         print("[SearchIndex] Built index: \(docCount) docs, \(postings.count) unique tokens")
     }
@@ -101,64 +109,63 @@ final class SearchIndexService {
             textData.append((id: item.id, text: text))
         }
 
+        embeddingBuild?.cancel()
         embeddingBuildGeneration += 1
         let buildGeneration = embeddingBuildGeneration
         pendingEmbeddingChanges = []
 
         // Compute embeddings off main actor
-        return Task.detached {
+        let task = Task.detached(priority: .utility) { [weak self] in
             var embeddings: [String: [Double]] = [:]
             for entry in textData {
+                guard !Task.isCancelled else { return }
                 if let vec = Self.averageWordVectors(entry.text) {
                     embeddings[entry.id] = vec
                 }
             }
 
-            await MainActor.run {
-                guard self.embeddingBuildGeneration == buildGeneration else { return }
-                // Incremental analysis may finish while the startup snapshot is computing.
-                // Keep those newer vectors and omit items deleted in the meantime.
-                let changedIDs = self.pendingEmbeddingChanges ?? []
-                let changedEmbeddings = self.itemEmbeddings.filter { changedIDs.contains($0.key) }
-                self.itemEmbeddings = embeddings.filter { !changedIDs.contains($0.key) && self.docLengths[$0.key] != nil }
-                self.itemEmbeddings.merge(changedEmbeddings) { _, current in current }
-                self.pendingEmbeddingChanges = nil
-                self.embeddingsReady = true
-                self.generation += 1
-                print("[SearchIndex] Built \(embeddings.count) word-vector embeddings in background")
-            }
+            await self?.finishEmbeddingBuild(embeddings, generation: buildGeneration)
         }
+        embeddingBuild = task
+        return task
+    }
+
+    private func finishEmbeddingBuild(_ embeddings: [String: [Double]], generation: Int) {
+        guard !Task.isCancelled, embeddingBuildGeneration == generation else { return }
+        // Keep newer incremental vectors and omit items deleted after the snapshot.
+        let changedIDs = pendingEmbeddingChanges ?? []
+        let changedEmbeddings = itemEmbeddings.filter { changedIDs.contains($0.key) && docLengths[$0.key] != nil }
+        itemEmbeddings = embeddings.filter { !changedIDs.contains($0.key) && docLengths[$0.key] != nil }
+        itemEmbeddings.merge(changedEmbeddings) { _, current in current }
+        pendingEmbeddingChanges = nil
+        embeddingBuild = nil
+        embeddingsReady = true
+        self.generation += 1
+        print("[SearchIndex] Built \(embeddings.count) word-vector embeddings in background")
     }
 
     /// Add a single item to the index (after analysis completes).
     func addToIndex(item: MediaItem) {
-        removeFromIndex(itemId: item.id)
+        pendingEmbeddingChanges?.insert(item.id)
+        itemEmbeddings.removeValue(forKey: item.id)
         indexItem(item)
-        finalizeIndex()
 
-        // Also compute embedding
-        if let result = item.analysisResult {
-            let text = Self.searchableText(from: result)
-            if let vec = Self.averageWordVectors(text) {
-                itemEmbeddings[item.id] = vec
-            }
+        if let result = item.analysisResult, docLengths[item.id] != nil {
+            itemEmbeddings[item.id] = Self.averageWordVectors(Self.searchableText(from: result))
         }
+        finalizeIndex()
     }
 
     /// Remove a single item from the index.
     func removeFromIndex(itemId: String) {
-        pendingEmbeddingChanges?.insert(itemId)
-        guard docLengths.removeValue(forKey: itemId) != nil else { return }
-
-        for token in postings.keys {
-            postings[token]?.removeAll { $0.itemId == itemId }
-            if postings[token]?.isEmpty == true {
-                postings[token] = nil
-            }
-        }
-
-        itemEmbeddings.removeValue(forKey: itemId)
+        removeDocument(itemId: itemId)
         finalizeIndex()
+    }
+
+    private func removeDocument(itemId: String) {
+        pendingEmbeddingChanges?.insert(itemId)
+        itemEmbeddings.removeValue(forKey: itemId)
+        replaceDocument(itemId: itemId, termFreqs: [:])
     }
 
     private func indexItem(_ item: MediaItem) {
@@ -179,29 +186,54 @@ final class SearchIndexService {
             }
         }
 
-        guard !termFreqs.isEmpty else { return }
+        replaceDocument(itemId: item.id, termFreqs: termFreqs)
+    }
 
-        let docLength = termFreqs.values.reduce(0, +)
-        docLengths[item.id] = docLength
+    private func replaceDocument(itemId: String, termFreqs: [String: Double]) {
+        let tokens = Set(termFreqs.keys)
+        let previousTokens = tokensByItem.removeValue(forKey: itemId) ?? []
+        totalDocLength -= docLengths.removeValue(forKey: itemId) ?? 0
 
+        for token in previousTokens.subtracting(tokens) {
+            postings[token]?.removeValue(forKey: itemId)
+            if postings[token]?.isEmpty == true {
+                postings[token] = nil
+                vocabularyChanged = true
+            }
+        }
+
+        guard !tokens.isEmpty else { return }
+        let length = termFreqs.values.reduce(0, +)
+        docLengths[itemId] = length
+        totalDocLength += length
+        tokensByItem[itemId] = tokens
         for (token, tf) in termFreqs {
-            postings[token, default: []].append((itemId: item.id, tf: tf))
+            if postings[token] == nil { vocabularyChanged = true }
+            postings[token, default: [:]][itemId] = tf
         }
     }
 
     private func finalizeIndex() {
         docCount = docLengths.count
-        let totalLength = docLengths.values.reduce(0, +)
-        avgDocLength = docCount > 0 ? totalLength / Double(docCount) : 0
-        sortedVocabulary = postings.keys.sorted()
+        avgDocLength = docCount > 0 ? totalDocLength / Double(docCount) : 0
+        if vocabularyChanged {
+            sortedVocabulary = postings.keys.sorted()
+            vocabularyChanged = false
+        }
         generation += 1
     }
 
     // MARK: - Search
 
     func search(query: String) -> [SearchResult] {
+        scores(for: query)
+            .map { SearchResult(itemId: $0.key, score: $0.value) }
+            .sorted { $0.score == $1.score ? $0.itemId < $1.itemId : $0.score > $1.score }
+    }
+
+    func scores(for query: String) -> [String: Double] {
         let queryTerms = Self.tokenize(query)
-        guard !queryTerms.isEmpty else { return [] }
+        guard !queryTerms.isEmpty else { return [:] }
 
         // Stage 1: BM25 keyword search with AND logic
         var bm25Scores: [String: Double] = [:]
@@ -212,9 +244,9 @@ final class SearchIndexService {
 
             if let list = postings[term] {
                 let idf = idfScore(documentFrequency: list.count)
-                for entry in list {
-                    bm25Scores[entry.itemId, default: 0] += bm25Term(tf: entry.tf, docLength: docLengths[entry.itemId] ?? 0, idf: idf)
-                    matchedIds.insert(entry.itemId)
+                for (itemId, tf) in list {
+                    bm25Scores[itemId, default: 0] += bm25Term(tf: tf, docLength: docLengths[itemId] ?? 0, idf: idf)
+                    matchedIds.insert(itemId)
                 }
             }
 
@@ -222,9 +254,9 @@ final class SearchIndexService {
             for matchedToken in prefixMatches {
                 guard matchedToken != term, let list = postings[matchedToken] else { continue }
                 let idf = idfScore(documentFrequency: list.count)
-                for entry in list {
-                    bm25Scores[entry.itemId, default: 0] += bm25Term(tf: entry.tf, docLength: docLengths[entry.itemId] ?? 0, idf: idf) * 0.7
-                    matchedIds.insert(entry.itemId)
+                for (itemId, tf) in list {
+                    bm25Scores[itemId, default: 0] += bm25Term(tf: tf, docLength: docLengths[itemId] ?? 0, idf: idf) * 0.7
+                    matchedIds.insert(itemId)
                 }
             }
 
@@ -258,8 +290,6 @@ final class SearchIndexService {
         }
 
         return results
-            .map { SearchResult(itemId: $0.key, score: $0.value) }
-            .sorted { $0.score > $1.score }
     }
 
     // MARK: - BM25 Scoring

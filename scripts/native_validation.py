@@ -29,6 +29,10 @@ def normalized_input(name, data):
                 'ios/Snapwell.xcodeproj/project.pbxproj'):
         data = re.sub(rb'(MARKETING_VERSION\s*[:=]\s*)[^\r\n;]+', rb'\1<version>', data)
         data = re.sub(rb'(CURRENT_PROJECT_VERSION\s*[:=]\s*)[^\r\n;]+', rb'\1<build>', data)
+    if name == 'macos/Snapwell.xcodeproj/xcshareddata/xcschemes/Snapwell.xcscheme':
+        # Newer XcodeGen versions emit the default explicitly on BuildAction.
+        data = re.sub(rb'(<BuildAction(?=[\s>])[^>]*?)[ \t\r\n]+buildArchitectures\s*=\s*"Automatic"(?=\s|>)',
+                      rb'\1', data, count=1)
     return data
 
 

@@ -7,6 +7,8 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
+- [library-sync-and-search] Preserve hidden Space memberships when the Spaces index cannot be read and update search faster as media changes.
+
 - [sidebar-all-icon-tint] Match the All icon to the monochrome Space icons on macOS 26.
 - [space-icons] Choose SF Symbol icons from a curated grid for Spaces in the sidebar, with automatic title-based AI suggestions and reliable local fallbacks.
 
@@ -18,6 +20,8 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [accessible-media-actions] Open media and reach its actions more reliably with accessibility tools.
 
 ### iOS
+
+- [library-sync-and-search-ios] Keep fullscreen images at original quality and preserve transparency. Improve large-library sync and keep search current when analysis finishes during indexing.
 
 - [synced-import-previews] Publish shared thumbnails for imported photos and shared media.
 - [missing-library-recovery] Show a retry screen when the library folder is unavailable and preserve the local media and Space index until it can be read again.

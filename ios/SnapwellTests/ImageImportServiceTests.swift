@@ -26,6 +26,32 @@ struct ImageImportServiceTests {
         }
     }
 
+    @Test("Originals decode again after memory eviction and retain PNG alpha")
+    @MainActor func originalPreservesTransparency() async throws {
+        let root = try makeTempRoot()
+        defer { cleanup(root) }
+        let diskCache = root.appendingPathComponent("cache")
+        let cache = ThumbnailCache(diskCacheDir: diskCache)
+        let original = root.appendingPathComponent("transparent.png")
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8), format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        try #require(image.pngData()).write(to: original)
+
+        for _ in 0..<2 {
+            let result = await cache.loadImage(for: original)
+            let decoded = try #require(result.image?.cgImage)
+            #expect([CGImageAlphaInfo.first, .last, .premultipliedFirst, .premultipliedLast].contains(decoded.alphaInfo))
+            #expect(!result.wasCached)
+            cache.clear()
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: diskCache.path).isEmpty)
+    }
+
     @Test("Imported video tags reach search through sync and survive analysis edits")
     @MainActor func importedVideoTagsReachSearch() async throws {
         let root = try makeTempRoot()

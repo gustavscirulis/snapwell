@@ -76,6 +76,27 @@ struct SearchIndexServiceTests {
         }
     }
 
+    @Test("Replacing an indexed item yields the same scores as a rebuild")
+    func replacementMatchesRebuild() throws {
+        let container = try TestContainer.create()
+        let edited = makeItem(id: "edited", summary: "Garden", context: "Garden path", patterns: [], container: container)
+        let retained = makeItem(id: "retained", summary: "Garden", context: "Garden pond", patterns: [], container: container)
+        let index = SearchIndexService()
+        index.buildIndex(items: [edited, retained])
+        let generation = index.generation
+
+        edited.analysisResult?.imageSummary = "Greenhouse"
+        edited.analysisResult?.imageContext = "Greenhouse plants"
+        index.addToIndex(item: edited)
+
+        let rebuilt = SearchIndexService()
+        rebuilt.buildIndex(items: [edited, retained])
+        #expect(index.generation == generation + 1)
+        for query in ["garden", "gar", "greenhouse plants", "path", "pond"] {
+            #expect(index.scores(for: query) == rebuilt.scores(for: query))
+        }
+    }
+
     private func makeItem(id: String, summary: String, context: String, patterns: [String], container: ModelContainer) -> MediaItem {
         let item = MediaItem(id: id, mediaType: .image, filename: "\(id).png", width: 100, height: 100)
         let analysis = AnalysisResult(

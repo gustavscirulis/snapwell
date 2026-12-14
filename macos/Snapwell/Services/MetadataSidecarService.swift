@@ -304,18 +304,19 @@ final class MetadataSidecarService: Sendable {
         }
     }
 
-    /// Read spaces.json, handling both the new wrapper format and the legacy bare array.
+    /// Read spaces.json, handling both the wrapper format and the legacy bare array.
     func readSpacesFile() -> SidecarSpacesFile {
+        readSpacesFileIfValid() ?? SidecarSpacesFile(spaces: [], allSpaceGuidance: nil, useAllSpaceGuidance: false)
+    }
+
+    /// Reconciliation must distinguish unreadable files from valid empty ones.
+    func readSpacesFileIfValid() -> SidecarSpacesFile? {
         let url = storage.baseURL.appendingPathComponent("spaces.json")
-        guard let data = try? Data(contentsOf: url) else {
-            return SidecarSpacesFile(spaces: [], allSpaceGuidance: nil, useAllSpaceGuidance: false)
-        }
-        // Try wrapper format first
+        guard let data = try? Data(contentsOf: url) else { return nil }
         if let file = try? Self.decoder.decode(SidecarSpacesFile.self, from: data) {
             return file
         }
-        // Fall back to legacy bare array
-        let spaces = (try? Self.decoder.decode([SidecarSpace].self, from: data)) ?? []
+        guard let spaces = try? Self.decoder.decode([SidecarSpace].self, from: data) else { return nil }
         return SidecarSpacesFile(spaces: spaces, allSpaceGuidance: nil, useAllSpaceGuidance: false)
     }
 

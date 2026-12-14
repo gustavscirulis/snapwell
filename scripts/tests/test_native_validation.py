@@ -50,6 +50,18 @@ class NativeReuseTests(unittest.TestCase):
         validation.save(self.root, 'ios', self.inputs, self.counts)
         self.assertIsNotNone(validation.passing_evidence(self.root, 'ios'))
 
+    def test_xcodegen_explicit_automatic_build_architectures_keeps_macos_fingerprint(self):
+        scheme = self.root / 'macos/Snapwell.xcodeproj/xcshareddata/xcschemes/Snapwell.xcscheme'
+        scheme.parent.mkdir(parents=True)
+        implicit = '<Scheme>\n   <BuildAction\n      buildImplicitDependencies = "YES">\n   </BuildAction>\n</Scheme>\n'
+        scheme.write_text(implicit)
+        before = validation.fingerprint(self.root, 'macos')
+        explicit = implicit.replace('buildImplicitDependencies', 'buildArchitectures = "Automatic"\n      buildImplicitDependencies')
+        scheme.write_text(explicit)
+        self.assertEqual(before, validation.fingerprint(self.root, 'macos'))
+        scheme.write_text(explicit.replace('"Automatic"', '"Universal"'))
+        self.assertNotEqual(before, validation.fingerprint(self.root, 'macos'))
+
     def test_source_tests_config_additions_deletions_and_file_modes_invalidate(self):
         for name in ('ios/App.swift', 'Shared/Model.swift', 'Tests/fixture.json', 'ios/Snapwell.xcodeproj/project.pbxproj'):
             file = self.root / name

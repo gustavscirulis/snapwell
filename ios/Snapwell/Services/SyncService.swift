@@ -189,6 +189,8 @@ final class SyncService {
     private let downloadRequester: any DownloadRequesting
     private let keepsOriginals: () -> Bool
     private let embeddedVideoMetadataBackfill = EmbeddedVideoMetadataBackfill()
+    private var syncGeneration = 0
+    private(set) var searchRevision = 0
     private var previewBackfillTask: Task<Void, Never>?
     private var previewRoot: URL?
     private var availableThumbnailIds = Set<String>()
@@ -215,6 +217,13 @@ final class SyncService {
         let fileSystem = FileSystemManager.shared
         let followsActiveLibrary = fileSystem?.rootURL == rootURL
         let isUsingiCloud = isUsingiCloudOverride ?? fileSystem?.isUsingiCloud ?? false
+        syncGeneration += 1
+        let generation = syncGeneration
+        let isCurrent = {
+            !Task.isCancelled && self.syncGeneration == generation
+                && (!followsActiveLibrary || fileSystem?.rootURL == rootURL)
+        }
+        let isActiveLibrary = { !followsActiveLibrary || fileSystem?.rootURL == rootURL }
         guard let hasMediaDirectories = mediaDirectoriesPresent(in: rootURL, context: context) else {
             embeddedVideoMetadataBackfill.cancel()
             print("[SyncService] Library directories unavailable")
@@ -254,7 +263,7 @@ final class SyncService {
             downloadRequester.requestDownload(for: spacesURL)
             skipped += 1
         } else if spacesState == .downloaded && !SidecarWriteService.hasPendingSpaceEdits(rootURL: rootURL) {
-            syncSpaces(rootURL: rootURL, context: context)
+            guard syncSpaces(rootURL: rootURL, context: context) else { return nil }
         } else if SidecarWriteService.hasPendingSpaceEdits(rootURL: rootURL) {
             skipped += 1
         }
@@ -262,7 +271,12 @@ final class SyncService {
         print("[SyncService] Found \(metadataFiles.count) metadata files")
 
         // Load existing items from SwiftData for diffing.
-        let existingItems = (try? context.fetch(FetchDescriptor<MediaItem>())) ?? []
+        guard let existingItems = try? context.fetch(FetchDescriptor<MediaItem>()),
+              let availableSpaces = try? context.fetch(FetchDescriptor<Space>()) else {
+            print("[SyncService] Cannot read the local library index")
+            return nil
+        }
+        let spacesByID = Dictionary(availableSpaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var existingById: [String: MediaItem] = [:]
         for item in existingItems {
             existingById[item.id] = item
@@ -270,86 +284,102 @@ final class SyncService {
 
         var imported = 0
 
-        for metadataFile in metadataFiles.values.sorted(by: { $0.id < $1.id }) {
-            let id = metadataFile.id
-            if SidecarWriteService.hasPendingItemEdit(id: id, rootURL: rootURL) {
-                existingById.removeValue(forKey: id)
-                skipped += 1
-                continue
-            }
-            guard metadataFile.state == .downloaded else {
-                downloadRequester.requestDownload(for: metadataFile.url)
-                skipped += 1
-                continue
-            }
-
-            guard let data = try? Data(contentsOf: metadataFile.url) else {
-                if isUsingiCloud {
+        let files = metadataFiles.values.sorted { $0.id < $1.id }
+        let batchSize = 100
+        for start in stride(from: 0, to: files.count, by: batchSize) {
+            let batch = files[start..<min(start + batchSize, files.count)]
+            let reads = await Task.detached(priority: .utility) {
+                Self.readSidecars(batch)
+            }.value
+            guard isCurrent() else { return nil }
+            for metadataFile in batch {
+                let id = metadataFile.id
+                if SidecarWriteService.hasPendingItemEdit(id: id, rootURL: rootURL) {
+                    existingById.removeValue(forKey: id)
+                    skipped += 1
+                    continue
+                }
+                guard metadataFile.state == .downloaded else {
                     downloadRequester.requestDownload(for: metadataFile.url)
                     skipped += 1
+                    continue
                 }
-                continue
-            }
-            guard let sidecar = try? Self.decoder.decode(SidecarMetadata.self, from: data) else { continue }
 
-            guard let mediaFile = mediaFiles[id] else {
-                if isUsingiCloud { skipped += 1 }
-                continue
-            }
-            if keepOriginals, mediaFile.state == .downloading {
-                originals.append(mediaFile.url)
-                skipped += 1
-            }
-            let mediaFilename = mediaFile.url.lastPathComponent
+                guard let read = reads[id] else { continue }
+                if case .unreadable = read {
+                    if isUsingiCloud {
+                        downloadRequester.requestDownload(for: metadataFile.url)
+                        skipped += 1
+                    }
+                    continue
+                }
+                guard case .decoded(let sidecar) = read else { continue }
+                // A local edit or deletion may have landed during the background read.
+                let currentDate = try? metadataFile.url.resourceValues(forKeys: [.contentModificationDateKey])
+                    .contentModificationDate
+                guard let currentDate, currentDate == metadataFile.modDate || metadataFile.modDate == .distantPast else {
+                    skipped += 1
+                    continue
+                }
 
-            // Upsert into SwiftData
-            if let existing = existingById[id] {
-                // Update existing item if analysis changed
-                updateIfNeeded(existing, from: sidecar, context: context)
-                existingById.removeValue(forKey: id)
-            } else {
-                // Create new item
-                let mediaType: MediaType = sidecar.type == "video" ? .video : .image
-                let item = MediaItem(
-                    id: id,
-                    mediaType: mediaType,
-                    filename: mediaFilename,
-                    width: sidecar.width,
-                    height: sidecar.height,
-                    createdAt: sidecar.createdAt,
-                    duration: sidecar.duration
-                )
-                item.sourceURL = sidecar.sourceURL
-                item.embeddedVideoMetadata = sidecar.embeddedVideoMetadata
+                guard let mediaFile = mediaFiles[id] else {
+                    if isUsingiCloud { skipped += 1 }
+                    continue
+                }
+                if keepOriginals, mediaFile.state == .downloading {
+                    originals.append(mediaFile.url)
+                    skipped += 1
+                }
+                let mediaFilename = mediaFile.url.lastPathComponent
 
-                // Assign space
-                let resolvedSpaces = spaces(for: sidecar.normalizedSpaceIDs, in: context)
-                item.setMembership(resolvedSpaces)
-
-                // Assign analysis result
-                if let imageContext = sidecar.imageContext, !imageContext.isEmpty {
-                    let patterns = (sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
-                    item.analysisResult = AnalysisResult(
-                        imageContext: imageContext,
-                        imageSummary: sidecar.imageSummary ?? "",
-                        patterns: patterns,
-                        analyzedAt: sidecar.analyzedAt ?? .now,
-                        provider: "synced",
-                        model: "icloud-sync"
+                // Upsert into SwiftData
+                if let existing = existingById[id] {
+                    // Update existing item if analysis changed
+                    if updateIfNeeded(existing, from: sidecar, spacesByID: spacesByID) {
+                        searchRevision += 1
+                    }
+                    existingById.removeValue(forKey: id)
+                } else {
+                    // Create new item
+                    let mediaType: MediaType = sidecar.type == "video" ? .video : .image
+                    let item = MediaItem(
+                        id: id,
+                        mediaType: mediaType,
+                        filename: mediaFilename,
+                        width: sidecar.width,
+                        height: sidecar.height,
+                        createdAt: sidecar.createdAt,
+                        duration: sidecar.duration
                     )
+                    item.sourceURL = sidecar.sourceURL
+                    item.embeddedVideoMetadata = sidecar.embeddedVideoMetadata
+
+                    // Assign space
+                    let resolvedSpaces = spaces(for: sidecar.normalizedSpaceIDs, in: spacesByID)
+                    item.setMembership(resolvedSpaces)
+
+                    // Assign analysis result
+                    if let imageContext = sidecar.imageContext, !imageContext.isEmpty {
+                        let patterns = (sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
+                        item.analysisResult = AnalysisResult(
+                            imageContext: imageContext,
+                            imageSummary: sidecar.imageSummary ?? "",
+                            patterns: patterns,
+                            analyzedAt: sidecar.analyzedAt ?? .now,
+                            provider: "synced",
+                            model: "icloud-sync"
+                        )
+                    }
+
+                    context.insert(item)
+                    imported += 1
+                    searchRevision += 1
                 }
-
-                context.insert(item)
-                imported += 1
             }
-
-            // Yield periodically
-            if imported % 20 == 0 && imported > 0 {
-                context.saveOrLog()
-                await Task.yield()
-            }
+            if context.hasChanges { context.saveOrLog() }
         }
 
+        guard isCurrent() else { return nil }
         // Remove items only when the sidecar is genuinely absent. A
         // present-but-pending placeholder must protect its SwiftData record.
         var removed = 0
@@ -358,13 +388,16 @@ final class SyncService {
                 skipped += 1
                 continue
             }
+            let sidecarURL = metadataDir.appendingPathComponent(id).appendingPathExtension("json")
+            guard ICloudFile.downloadState(of: sidecarURL, isUsingiCloud: isUsingiCloud) == .notPresent,
+                  !orphan.isDeleted, orphan.modelContext === context else { continue }
             context.delete(orphan)
             removed += 1
+            searchRevision += 1
         }
 
-        context.saveOrLog()
+        if context.hasChanges { context.saveOrLog() }
         downloadRequester.enqueueDownloads(originals, kind: .original)
-        let isCurrent = { !followsActiveLibrary || fileSystem?.rootURL == rootURL }
         if isCurrent() {
             updateThumbnails(
                 rootURL: rootURL, thumbnailDirectory: thumbnailsDir, thumbnails: thumbnails,
@@ -374,7 +407,7 @@ final class SyncService {
             )
             embeddedVideoMetadataBackfill.schedule(
                 rootURL: rootURL, context: context, isUsingiCloud: isUsingiCloud,
-                downloadRequester: downloadRequester, downloadOriginals: false, isCurrent: isCurrent,
+                downloadRequester: downloadRequester, downloadOriginals: false, isCurrent: isActiveLibrary,
                 write: { id, metadata in
                     SidecarWriteService.writeEmbeddedVideoMetadata(metadata, id: id, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
                 },
@@ -452,9 +485,9 @@ final class SyncService {
 
     // MARK: - Spaces
 
-    private func syncSpaces(rootURL: URL, context: ModelContext) {
+    private func syncSpaces(rootURL: URL, context: ModelContext) -> Bool {
         let spacesURL = rootURL.appendingPathComponent("spaces.json")
-        guard let data = try? Data(contentsOf: spacesURL) else { return }
+        guard let data = try? Data(contentsOf: spacesURL) else { return false }
 
         // Decode wrapper format first, fall back to legacy bare array
         let sidecars: [SidecarSpace]
@@ -468,23 +501,23 @@ final class SyncService {
         } else if let legacySpaces = try? Self.decoder.decode([SidecarSpace].self, from: data) {
             sidecars = legacySpaces
         } else {
-            return
+            return false
         }
 
-        let existing = (try? context.fetch(FetchDescriptor<Space>())) ?? []
+        guard let existing = try? context.fetch(FetchDescriptor<Space>()) else { return false }
         var existingById: [String: Space] = [:]
         for space in existing { existingById[space.id] = space }
 
         for sidecar in sidecars {
             if let space = existingById[sidecar.id] {
-                space.name = sidecar.name
-                space.order = sidecar.order
-                space.customPrompt = sidecar.customPrompt
-                space.useCustomPrompt = sidecar.useCustomPrompt
-                space.hideFromAllMedia = sidecar.hideFromAllMedia
+                if space.name != sidecar.name { space.name = sidecar.name }
+                if space.order != sidecar.order { space.order = sidecar.order }
+                if space.customPrompt != sidecar.customPrompt { space.customPrompt = sidecar.customPrompt }
+                if space.useCustomPrompt != sidecar.useCustomPrompt { space.useCustomPrompt = sidecar.useCustomPrompt }
+                if space.hideFromAllMedia != sidecar.hideFromAllMedia { space.hideFromAllMedia = sidecar.hideFromAllMedia }
                 if let symbolName = sidecar.symbolName {
-                    space.symbolName = symbolName
-                    space.isSymbolManuallySelected = sidecar.isSymbolManuallySelected
+                    if space.symbolName != symbolName { space.symbolName = symbolName }
+                    if space.isSymbolManuallySelected != sidecar.isSymbolManuallySelected { space.isSymbolManuallySelected = sidecar.isSymbolManuallySelected }
                 }
                 existingById.removeValue(forKey: sidecar.id)
             } else {
@@ -508,14 +541,16 @@ final class SyncService {
             context.delete(orphan)
         }
 
-        context.saveOrLog()
+        if context.hasChanges { context.saveOrLog() }
+        return true
     }
 
     // MARK: - Update Helpers
 
-    private func updateIfNeeded(_ item: MediaItem, from sidecar: SidecarMetadata, context: ModelContext) {
+    private func updateIfNeeded(_ item: MediaItem, from sidecar: SidecarMetadata, spacesByID: [String: Space]) -> Bool {
+        var searchContentChanged = false
         // Update space assignment if changed
-        let resolvedSpaces = spaces(for: sidecar.normalizedSpaceIDs, in: context)
+        let resolvedSpaces = spaces(for: sidecar.normalizedSpaceIDs, in: spacesByID)
         if item.orderedSpaceIDs != resolvedSpaces.map(\.id) {
             item.setMembership(resolvedSpaces)
         }
@@ -527,6 +562,7 @@ final class SyncService {
 
         if let metadata = sidecar.embeddedVideoMetadata, item.embeddedVideoMetadata != metadata {
             item.embeddedVideoMetadata = metadata
+            searchContentChanged = true
         }
 
         // Update analysis if the remote sidecar has newer or missing-locally analysis
@@ -544,6 +580,7 @@ final class SyncService {
             }
 
             if shouldSync {
+                searchContentChanged = true
                 let patterns = (sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
                 item.analysisResult = AnalysisResult(
                     imageContext: sidecar.imageContext!,
@@ -555,16 +592,36 @@ final class SyncService {
                 )
             }
 
-            item.analysisError = nil
+            if item.analysisError != nil { item.analysisError = nil }
         }
+        return searchContentChanged
     }
 
-    private func spaces(for ids: [String], in context: ModelContext) -> [Space] {
-        guard !ids.isEmpty else { return [] }
-        let availableSpaces = (try? context.fetch(FetchDescriptor<Space>())) ?? []
-        let idSet = Set(ids)
-        return availableSpaces
-            .filter { idSet.contains($0.id) }
-            .membershipSorted()
+    private func spaces(for ids: [String], in spacesByID: [String: Space]) -> [Space] {
+        Set(ids).compactMap { spacesByID[$0] }.membershipSorted()
+    }
+
+    private enum SidecarRead: Sendable {
+        case unreadable
+        case invalid
+        case decoded(SidecarMetadata)
+    }
+
+    private nonisolated static func readSidecars(_ files: ArraySlice<ScannedFile>) -> [String: SidecarRead] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var results: [String: SidecarRead] = [:]
+        for file in files where file.state == .downloaded {
+            guard let data = try? Data(contentsOf: file.url) else {
+                results[file.id] = .unreadable
+                continue
+            }
+            if let sidecar = try? decoder.decode(SidecarMetadata.self, from: data) {
+                results[file.id] = .decoded(sidecar)
+            } else {
+                results[file.id] = .invalid
+            }
+        }
+        return results
     }
 }
