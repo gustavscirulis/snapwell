@@ -432,6 +432,26 @@ struct SyncWatcherIntegrationTests {
 
     // MARK: - Spaces Sync
 
+    @Test("Malformed Spaces metadata preserves hidden memberships")
+    @MainActor func malformedSpacesPreservesMembership() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let space = Space(id: "hidden", name: "Hidden", order: 0)
+        space.hideFromAllMedia = true
+        context.insert(space)
+        try context.save()
+        let id = "hidden-item"
+        try IntegrationTestSupport.createDummyMedia(id: id, in: tempRoot)
+        let sidecar = IntegrationTestSupport.makeSidecar(id: id, spaceIds: [space.id])
+        try IntegrationTestSupport.writeSidecarJSON(sidecar, to: tempRoot)
+        try Data("{".utf8).write(to: tempRoot.appendingPathComponent("spaces.json"))
+
+        await makeWatcher().initialSync(context: context)
+
+        let items = try context.fetch(FetchDescriptor<MediaItem>())
+        let item = try #require(items.first)
+        #expect(item.spaces.contains { $0.id == "hidden" && $0.hideFromAllMedia })
+    }
+
     @Test("syncSpaces creates spaces from spaces.json")
     @MainActor func syncSpacesCreatesFromJSON() async throws {
         let spacesFile = SidecarSpacesFile(

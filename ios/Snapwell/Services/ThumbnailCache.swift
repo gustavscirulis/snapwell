@@ -1,5 +1,6 @@
 import UIKit
 import ImageIO
+import CryptoKit
 import AVFoundation
 
 extension Notification.Name {
@@ -40,12 +41,18 @@ class ThumbnailCache {
     private let diskCacheDir: URL
     private var memoryWarningObserver: NSObjectProtocol?
 
-    private init() {
+    private convenience init() {
+        let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+        self.init(diskCacheDir: cachesDir.appendingPathComponent("thumbnails-v3", isDirectory: true))
+        let obsoleteCache = cachesDir.appendingPathComponent("thumbnails-v2", isDirectory: true)
+        diskWriteQueue.async { try? FileManager.default.removeItem(at: obsoleteCache) }
+    }
+
+    init(diskCacheDir: URL) {
         cache.countLimit = 800
         cache.totalCostLimit = 150 * 1024 * 1024 // 150 MB
 
-        let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        diskCacheDir = cachesDir.appendingPathComponent("thumbnails-v2", isDirectory: true)
+        self.diskCacheDir = diskCacheDir
         try? FileManager.default.createDirectory(at: diskCacheDir, withIntermediateDirectories: true)
 
         memoryWarningObserver = NotificationCenter.default.addObserver(
@@ -78,9 +85,8 @@ class ThumbnailCache {
         }
 
         // Check disk cache
-        let filename = url.deletingPathExtension().lastPathComponent
-        let itemId = url.deletingLastPathComponent().lastPathComponent == "thumbnails" ? "\(filename)-preview" : filename
-        if let diskImage = loadFromDisk(id: itemId, targetPixelWidth: targetPixelWidth) {
+        let diskURL = targetPixelWidth > 0 ? diskCacheURL(for: key) : nil
+        if let diskURL, let diskImage = UIImage(contentsOfFile: diskURL.path) {
             let cost = Int(diskImage.size.width * diskImage.size.height * 4)
             cache.setObject(diskImage, forKey: key, cost: cost)
             return (diskImage, true)
@@ -105,7 +111,7 @@ class ThumbnailCache {
             }
             let cost = Int(thumbnail.size.width * thumbnail.size.height * 4)
             cache.setObject(thumbnail, forKey: key, cost: cost)
-            saveToDisk(image: thumbnail, id: itemId, targetPixelWidth: targetPixelWidth)
+            if let diskURL { saveToDisk(image: thumbnail, at: diskURL) }
             return (thumbnail, false)
         }
 
@@ -117,7 +123,7 @@ class ThumbnailCache {
 
         let cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
         cache.setObject(image, forKey: key, cost: cost)
-        saveToDisk(image: image, id: itemId, targetPixelWidth: targetPixelWidth)
+        if let diskURL { saveToDisk(image: image, at: diskURL) }
         return (image, false)
     }
 
@@ -150,19 +156,13 @@ class ThumbnailCache {
 
     // MARK: - Disk Cache
 
-    private func diskCacheURL(id: String, targetPixelWidth: CGFloat) -> URL {
-        let filename = targetPixelWidth > 0 ? "\(id)@\(Int(targetPixelWidth))w.jpg" : "\(id).jpg"
-        return diskCacheDir.appendingPathComponent(filename)
+    private func diskCacheURL(for key: NSString) -> URL {
+        let hash = SHA256.hash(data: Data((key as String).utf8))
+        let filename = hash.map { String(format: "%02x", $0) }.joined()
+        return diskCacheDir.appendingPathComponent(filename + ".jpg")
     }
 
-    private func loadFromDisk(id: String, targetPixelWidth: CGFloat) -> UIImage? {
-        let fileURL = diskCacheURL(id: id, targetPixelWidth: targetPixelWidth)
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
-        return UIImage(contentsOfFile: fileURL.path)
-    }
-
-    private func saveToDisk(image: UIImage, id: String, targetPixelWidth: CGFloat) {
-        let fileURL = diskCacheURL(id: id, targetPixelWidth: targetPixelWidth)
+    private func saveToDisk(image: UIImage, at fileURL: URL) {
         diskWriteQueue.async {
             guard let data = image.jpegData(compressionQuality: 0.85) else { return }
             try? data.write(to: fileURL, options: .atomic)

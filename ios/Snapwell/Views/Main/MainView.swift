@@ -17,6 +17,9 @@ struct MainView: View {
     @State private var syncService = SyncService()
     @State private var searchService = SearchIndexService()
     @State private var analysisCoordinator = AnalysisCoordinator()
+    @State private var contentLoadID = UUID()
+    @State private var indexedRoot: URL?
+    @State private var indexedSyncRevision: Int?
     @State private var indexRebuildTask: Task<Void, Never>?
     @State private var showNewSpaceAlert = false
     @State private var newSpaceName = ""
@@ -559,8 +562,7 @@ struct MainView: View {
             appState.searchScores = [:]
             return
         }
-        let results = searchService.search(query: trimmed)
-        appState.searchScores = Dictionary(uniqueKeysWithValues: results.map { ($0.itemId, $0.score) })
+        appState.searchScores = searchService.scores(for: trimmed)
     }
 
     // MARK: - Space Creation
@@ -790,6 +792,8 @@ struct MainView: View {
 
     private func loadContent() async {
         let isInitialLoad = isLoading
+        let loadID = UUID()
+        contentLoadID = loadID
         guard let rootURL = fileSystem.rootURL else {
             appState.isLibraryUnavailable = true
             return
@@ -798,7 +802,7 @@ struct MainView: View {
         let skipped = await syncService.sync(
             rootURL: rootURL, context: modelContext, importPendingShares: true, searchService: searchService
         )
-        guard rootURL == fileSystem.rootURL else { return }
+        guard !Task.isCancelled, contentLoadID == loadID, rootURL == fileSystem.rootURL else { return }
         guard let skipped else {
             appState.isLibraryUnavailable = true
             appState.showOverlay = false
@@ -818,8 +822,13 @@ struct MainView: View {
             print("[Cleanup] Reset \(count) stale isAnalyzing flags")
         }
 
-        searchService.buildIndex(items: allItems)
-        searchService.buildEmbeddingsInBackground(items: allItems)
+        if (indexedRoot != rootURL || indexedSyncRevision != syncService.searchRevision),
+           let items = try? modelContext.fetch(FetchDescriptor<MediaItem>()) {
+            searchService.buildIndex(items: items, resetEmbeddings: indexedRoot != rootURL)
+            searchService.buildEmbeddingsInBackground(items: items)
+            indexedRoot = rootURL
+            indexedSyncRevision = syncService.searchRevision
+        }
 
         analysisCoordinator.configure(
             keySyncService: keySyncService,

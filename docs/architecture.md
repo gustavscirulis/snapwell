@@ -22,6 +22,10 @@ Note the iOS project does **not** use XcodeGen — `ios/Snapwell.xcodeproj/proje
 
 **iCloud handling is critical** — files may exist as `.icloud` placeholders. All loading code must detect placeholders, trigger downloads with `startDownloadingUbiquitousItem()`, and wait for completion.
 
+**Library refresh** reads iOS media sidecars in bounded background batches and applies changes on the model context's actor. Both apps resolve memberships from a Space lookup for the sync pass. If the Space store cannot be read, defer media reconciliation until it is available. iOS foreground refresh rebuilds search when synced searchable content changes. Incremental analysis and backfill update the index directly.
+
+**iOS preview cache** uses the full source URL and target width for disk keys. Fullscreen originals bypass the JPEG disk cache to preserve quality and transparency.
+
 **Folder access** uses security-scoped URL bookmarks via `FileSystemManager`. User picks the Snapwell folder once on first launch.
 
 **FullScreenImageOverlay gestures** use a mode-locking pattern (dismiss/scroll/swipe/zoom lock on first touch). Respect this when modifying gesture code.

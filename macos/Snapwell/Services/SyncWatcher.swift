@@ -476,24 +476,29 @@ final class SyncWatcher {
         let changes = await gatherChangesFromDisk()
         guard !Task.isCancelled, self.context === context else { return }
         requestDownloads(for: changes)
+        guard let spacesByID = membershipLookup(in: context) else {
+            deferMetadataChanges(changes)
+            return
+        }
 
         // Apply to SwiftData on main actor, in batches
         if !changes.newItems.isEmpty {
             print("[SyncWatcher] Initial sync: importing \(changes.newItems.count) items...")
             var count = 0
-            for data in changes.newItems {
-                let result = applyImport(data)
+            for (index, data) in changes.newItems.enumerated() {
+                let result = applyImport(data, spacesByID: spacesByID)
                 if result.inserted { count += 1 }
-                if count % 20 == 0 {
-                    context.saveOrLog()
+                if (index + 1) % 20 == 0 {
+                    if context.hasChanges { context.saveOrLog() }
                     await Task.yield()
+                    guard !Task.isCancelled, self.context === context else { return }
                 }
             }
             print("[SyncWatcher] Initial sync complete: imported \(count) items")
         }
 
         for update in changes.updates {
-            applyUpdate(update)
+            applyUpdate(update, spacesByID: spacesByID)
         }
 
         for id in changes.deletedIds {
@@ -511,17 +516,21 @@ final class SyncWatcher {
         let changes = await gatherChangesFromDisk()
         guard !Task.isCancelled, self.context === context else { return }
         requestDownloads(for: changes)
+        guard let spacesByID = membershipLookup(in: context) else {
+            deferMetadataChanges(changes)
+            return
+        }
 
         var unanalyzedIds: [String] = []
         for data in changes.newItems {
-            let result = applyImport(data)
+            let result = applyImport(data, spacesByID: spacesByID)
             if result.needsAnalysis, result.inserted || awaitingMediaIds.contains(data.id) {
                 unanalyzedIds.append(data.id)
             }
         }
 
         for update in changes.updates {
-            applyUpdate(update)
+            applyUpdate(update, spacesByID: spacesByID)
         }
 
         for id in changes.deletedIds {
@@ -561,13 +570,13 @@ final class SyncWatcher {
         let needsAnalysis: Bool
     }
 
-    private func applyImport(_ data: SidecarImportData) -> ImportResult {
+    private func applyImport(_ data: SidecarImportData, spacesByID: [String: Space]) -> ImportResult {
         guard let context else { return ImportResult(inserted: false, needsAnalysis: false) }
 
         let dataId = data.id
         let descriptor = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == dataId })
         if let existing = try? context.fetch(descriptor), let existingItem = existing.first {
-            reconcile(existingItem, from: data.sidecar)
+            reconcile(existingItem, from: data.sidecar, spacesByID: spacesByID)
             if data.mediaState == .downloaded, data.needsThumbnail {
                 generateThumbnail(for: data)
             }
@@ -591,7 +600,7 @@ final class SyncWatcher {
         item.sourceURL = data.sidecar.sourceURL
         item.embeddedVideoMetadata = data.sidecar.embeddedVideoMetadata
 
-        item.setMembership(spaces(for: data.sidecar.normalizedSpaceIDs))
+        item.setMembership(spaces(for: data.sidecar.normalizedSpaceIDs, in: spacesByID))
 
         if let imageContext = data.sidecar.imageContext, !imageContext.isEmpty {
             let patterns = (data.sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
@@ -656,18 +665,18 @@ final class SyncWatcher {
     }
 
     /// Update space assignment, analysis, and source URL on an existing item. No file I/O.
-    private func applyUpdate(_ update: SidecarMetadata) {
+    private func applyUpdate(_ update: SidecarMetadata, spacesByID: [String: Space]) {
         guard let context else { return }
 
         let updateId = update.id
         let descriptor = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == updateId })
         guard let item = (try? context.fetch(descriptor))?.first else { return }
 
-        reconcile(item, from: update)
+        reconcile(item, from: update, spacesByID: spacesByID)
     }
 
-    private func reconcile(_ item: MediaItem, from update: SidecarMetadata) {
-        let resolvedSpaces = spaces(for: update.normalizedSpaceIDs)
+    private func reconcile(_ item: MediaItem, from update: SidecarMetadata, spacesByID: [String: Space]) {
+        let resolvedSpaces = spaces(for: update.normalizedSpaceIDs, in: spacesByID)
         if item.orderedSpaceIDs != resolvedSpaces.map(\.id) {
             item.setMembership(resolvedSpaces)
             print("[SyncWatcher] Updated spaces for \(update.id) -> \(resolvedSpaces.map(\.id))")
@@ -717,13 +726,24 @@ final class SyncWatcher {
         }
     }
 
-    private func spaces(for ids: [String]) -> [Space] {
-        guard let context, !ids.isEmpty else { return [] }
-        let availableSpaces = (try? context.fetch(FetchDescriptor<Space>())) ?? []
-        let idSet = Set(ids)
-        return availableSpaces
-            .filter { idSet.contains($0.id) }
-            .membershipSorted()
+    private func membershipLookup(in context: ModelContext) -> [String: Space]? {
+        guard let spaces = try? context.fetch(FetchDescriptor<Space>()) else {
+            print("[SyncWatcher] Cannot read the local Spaces index")
+            return nil
+        }
+        return Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func spaces(for ids: [String], in spacesByID: [String: Space]) -> [Space] {
+        Set(ids).compactMap { spacesByID[$0] }.membershipSorted()
+    }
+
+    private func deferMetadataChanges(_ changes: GatheredChanges) {
+        pendingSidecarIds.formUnion(changes.pendingIds)
+        pendingSidecarIds.formUnion(changes.newItems.map(\.id))
+        pendingSidecarIds.formUnion(changes.updates.map(\.id))
+        pendingSidecarIds.formUnion(changes.deletedIds)
+        updatePendingRetry()
     }
 
     // MARK: - Spaces Sync
@@ -747,9 +767,9 @@ final class SyncWatcher {
 
         // Phase 1: Read JSON on background thread (use wrapper format for all-space guidance)
         let sidecarService = self.sidecarService
-        let spacesFile = await Task.detached {
-            sidecarService.readSpacesFile()
-        }.value
+        guard let spacesFile = await Task.detached(operation: {
+            sidecarService.readSpacesFileIfValid()
+        }).value, !Task.isCancelled, self.context === context else { return }
 
         let sidecarSpaces = spacesFile.spaces
 
@@ -761,7 +781,7 @@ final class SyncWatcher {
 
         // Phase 3: Apply spaces to SwiftData on main actor
         let descriptor = FetchDescriptor<Space>()
-        let existingSpaces = (try? context.fetch(descriptor)) ?? []
+        guard let existingSpaces = try? context.fetch(descriptor) else { return }
         let existingById = Dictionary(uniqueKeysWithValues: existingSpaces.map { ($0.id, $0) })
         let sidecarById = Dictionary(uniqueKeysWithValues: sidecarSpaces.map { ($0.id, $0) })
 

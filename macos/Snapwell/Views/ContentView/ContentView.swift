@@ -480,8 +480,7 @@ struct ContentView: View {
             searchScores = [:]
             return
         }
-        let results = searchService.search(query: trimmed)
-        searchScores = Dictionary(uniqueKeysWithValues: results.map { ($0.itemId, $0.score) })
+        searchScores = searchService.scores(for: trimmed)
     }
 
     // MARK: - Actions
