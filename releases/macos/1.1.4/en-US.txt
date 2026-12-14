@@ -1,0 +1,2 @@
+• Reduced the risk of freezes when scrolling far down in a large library.
+• The grid now does less work for photos and videos outside the visible area.

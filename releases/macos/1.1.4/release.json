@@ -1,0 +1,13 @@
+{
+  "build": 21,
+  "changes": [
+    {
+      "id": "mac-grid-hang",
+      "text": "Reduce freezes when scrolling deep into a large library."
+    }
+  ],
+  "locale": "en-US",
+  "platform": "macos",
+  "status": "prepared",
+  "version": "1.1.4"
+}
