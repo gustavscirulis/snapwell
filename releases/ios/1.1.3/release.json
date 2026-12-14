@@ -1,0 +1,17 @@
+{
+  "build": 19,
+  "changes": [
+    {
+      "id": "library-sync-and-search-ios",
+      "text": "Keep fullscreen images at original quality and preserve transparency. Improve large-library sync and keep search current when analysis finishes during indexing."
+    },
+    {
+      "id": "fullscreen-metadata-scroll",
+      "text": "Scroll to fullscreen metadata without a staggered reveal animation."
+    }
+  ],
+  "locale": "en-US",
+  "platform": "ios",
+  "status": "prepared",
+  "version": "1.1.3"
+}

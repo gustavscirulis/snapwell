@@ -1,0 +1,21 @@
+{
+  "build": 20,
+  "changes": [
+    {
+      "id": "library-sync-and-search",
+      "text": "Preserve hidden Space memberships when the Spaces index cannot be read and update search faster as media changes."
+    },
+    {
+      "id": "sidebar-all-icon-tint",
+      "text": "Match the All icon to the monochrome Space icons on macOS 26."
+    },
+    {
+      "id": "fullscreen-metadata-scroll",
+      "text": "Scroll to fullscreen metadata without a staggered reveal animation."
+    }
+  ],
+  "locale": "en-US",
+  "platform": "macos",
+  "status": "prepared",
+  "version": "1.1.3"
+}

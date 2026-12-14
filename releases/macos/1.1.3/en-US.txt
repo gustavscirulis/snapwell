@@ -1,0 +1,3 @@
+• Search stays responsive as your library changes, and hidden Spaces retain their memberships if sync can’t read the library index.
+• Scroll straight to metadata in fullscreen.
+• The All icon now matches the Space icons in the macOS 26 sidebar.
