@@ -146,6 +146,10 @@ thumbnails lazily, with memory and disk caching, downsampling and bounded decode
 
 ## Grid column preferences
 
+On Mac, each masonry column gives its lazy stack one fixed child per item. Keep the
+deletion check inside that child so SwiftUI can estimate deep scroll offsets without
+evaluating every item in the column.
+
 Media grids use a device-local preferred maximum column count: 1–4 on iPhone, 1–8 on
 iPad and 2–8 on Mac. Defaults are 2 on iPhone and 4 on iPad/Mac. `GridColumnPreferences` owns
 persistence and width resolution; iOS exposes it through `AppState`, while Mac injects one

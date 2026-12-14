@@ -235,19 +235,24 @@ class HeadlessReuseTests(unittest.TestCase):
             self.record(self.passed(name), label=name)
         original_run = automation.run
         def native_setup(command, **kwargs):
-            if command[0] in ('xcodegen', 'bash'):
+            if command[0] == 'xcodegen':
+                (self.root / 'macos/Snapwell.xcodeproj').mkdir()
+                return ''
+            if command[0] == 'bash':
+                (self.root / 'macos/Snapwell.xcodeproj/project.pbxproj').write_text('generated')
                 return ''
             return original_run(command, **kwargs)
         args = argparse.Namespace(platform='macos', suite='all', only=None,
                                   staged=False, dry_run=False, simulator=None)
         with patch.object(automation, 'run', side_effect=native_setup), \
              patch.object(automation, 'native_lock', return_value=contextlib.nullcontext()), \
-             patch.object(automation.native_validation, 'record_pass', return_value={'counts': {}}), \
+             patch.object(automation.native_validation, 'record_pass', return_value={'counts': {}}) as record_pass, \
              patch.object(automation.native_validation, 'pending'), \
              patch.object(automation, 'logged', return_value={'name': 'macos', 'status': 'passed'}) as logged:
             automation.test(args)
         logged.assert_called_once()
         self.assertEqual(logged.call_args.args[0][:2], ['xcodebuild', 'test'])
+        self.assertEqual(record_pass.call_args.args[3], automation.native_validation.fingerprint(self.root, 'macos'))
         reports = list(self.context.glob('testing/*/summary.json'))
         results = [r for path in reports for r in json.loads(path.read_text())['results']]
         self.assertEqual(sum('reused_from' in r for r in results), 3)

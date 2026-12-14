@@ -6,6 +6,8 @@ User-visible changes are recorded as they are implemented. Release manifests und
 ## Unreleased
 
 ### macOS
+- [mac-grid-hang] Reduce freezes when scrolling deep into a large library.
+
 
 - [library-sync-and-search] Preserve hidden Space memberships when the Spaces index cannot be read and update search faster as media changes.
 
