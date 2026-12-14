@@ -1,0 +1,3 @@
+• Fullscreen images retain their original quality and transparency.
+• Large libraries sync more smoothly, and search stays current as analysis finishes.
+• Scroll straight to metadata in fullscreen.

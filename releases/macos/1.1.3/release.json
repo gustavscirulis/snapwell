@@ -1,0 +1,27 @@
+{
+  "build": 20,
+  "build_id": "841a03f1-c59b-4d01-b193-87ad222378d1",
+  "changes": [
+    {
+      "id": "library-sync-and-search",
+      "text": "Preserve hidden Space memberships when the Spaces index cannot be read and update search faster as media changes."
+    },
+    {
+      "id": "sidebar-all-icon-tint",
+      "text": "Match the All icon to the monochrome Space icons on macOS 26."
+    },
+    {
+      "id": "fullscreen-metadata-scroll",
+      "text": "Scroll to fullscreen metadata without a staggered reveal animation."
+    }
+  ],
+  "locale": "en-US",
+  "notes_sha256": "612fd59fbddbb39ca104b79ad2a9dd6f3a1a6b5f35f46d1eb28024ecb48b1213",
+  "platform": "macos",
+  "source_commit": "c71b37877adaea7166535bc28fe039719ef3aa75",
+  "status": "submitted",
+  "submission_id": "d089d61f-f1bf-41ca-acbf-b4ef9b787285",
+  "submitted_at": "2026-12-14T08:42:56.874116+00:00",
+  "version": "1.1.3",
+  "version_id": "10305696-9ce2-4873-b9f6-72cba46d081e"
+}
