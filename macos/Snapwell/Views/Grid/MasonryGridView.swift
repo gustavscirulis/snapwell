@@ -87,35 +87,40 @@ struct MasonryGridView: View {
                     ForEach(columns) { column in
                         LazyVStack(spacing: spacing) {
                             ForEach(column.items) { item in
-                                if !item.isDeleted {
-                                    GridItemView(
-                                        item: item,
-                                        width: columnWidth,
-                                        orderedItems: { items },
-                                        itemsFingerprint: fingerprint,
-                                        activeSpaceId: activeSpaceId,
-                                        isDetailSource: appState.detailHidesSource && appState.detailItem == item.id,
-                                        onSelect: { frame, image in onSelect(item.id, frame, image) },
-                                        onToggleSelect: { onToggleSelect(item.id) },
-                                        onShiftSelect: { onShiftSelect(item.id) },
-                                        onDelete: onDelete,
-                                        onChangeSpaceMembership: onChangeSpaceMembership,
-                                        onRetryAnalysis: onRetryAnalysis,
-                                        onShare: onShare
-                                    )
-                                    .equatable()
-                                    // Outside the EquatableView — this closure captures
-                                    // `rubberBandStart`, which legitimately changes every pass.
-                                    .background(
-                                        GeometryReader { geo in
-                                            Color.clear.preference(
-                                                key: ItemFramePreferenceKey.self,
-                                                value: rubberBandStart != nil
-                                                    ? [item.id: geo.frame(in: .named(coordinateSpaceName))]
-                                                    : [:]
-                                            )
-                                        }
-                                    )
+                                // Give the lazy stack one child per item. A top-level conditional
+                                // makes deep scroll offsets require evaluating the entire column.
+                                // Items can still be deleted between distribution and rendering.
+                                VStack(spacing: 0) {
+                                    if !item.isDeleted {
+                                        GridItemView(
+                                            item: item,
+                                            width: columnWidth,
+                                            orderedItems: { items },
+                                            itemsFingerprint: fingerprint,
+                                            activeSpaceId: activeSpaceId,
+                                            isDetailSource: appState.detailHidesSource && appState.detailItem == item.id,
+                                            onSelect: { frame, image in onSelect(item.id, frame, image) },
+                                            onToggleSelect: { onToggleSelect(item.id) },
+                                            onShiftSelect: { onShiftSelect(item.id) },
+                                            onDelete: onDelete,
+                                            onChangeSpaceMembership: onChangeSpaceMembership,
+                                            onRetryAnalysis: onRetryAnalysis,
+                                            onShare: onShare
+                                        )
+                                        .equatable()
+                                        // Outside the EquatableView — this closure captures
+                                        // `rubberBandStart`, which legitimately changes every pass.
+                                        .background(
+                                            GeometryReader { geo in
+                                                Color.clear.preference(
+                                                    key: ItemFramePreferenceKey.self,
+                                                    value: rubberBandStart != nil
+                                                        ? [item.id: geo.frame(in: .named(coordinateSpaceName))]
+                                                        : [:]
+                                                )
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }

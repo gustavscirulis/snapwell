@@ -32,7 +32,9 @@ Headless results include content fingerprints of their source, test, fixture, co
 and runner inputs plus the Swift/Python toolchain and host OS version. Documentation-only
 edits do not invalidate them. Added, deleted or modified inputs do; failures, timeouts,
 missing logs and reports without fingerprints cannot be reused. A newer failure for the
-same inputs takes precedence over an older pass. Inputs are checked before and after each
+same inputs takes precedence over an older pass. Mac native validation fingerprints the
+project after XcodeGen and its post-generation script finish, before Xcode starts testing.
+Inputs are checked before and after each
 run; editing them during validation invalidates the result. Staged checks reject relevant
 unstaged or untracked inputs so tests cannot accidentally validate different code from the
 commit. Stage those inputs or stash them before committing. All test commands reuse verified

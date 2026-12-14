@@ -226,12 +226,14 @@ def test(args):
             complete_native = args.suite == 'all' and not args.only
             inputs = None
             try:
+                # Fingerprint the generated project that Xcode will actually test.
+                if platform == 'macos':
+                    run(['xcodegen', 'generate', '--spec', 'macos/project.yml', '--project', 'macos'])
+                    run(['bash', 'macos/scripts/post-xcodegen.sh'])
                 inputs = native_validation.fingerprint(ROOT, platform)
                 if complete_native:
                     native_validation.pending(ROOT, platform, inputs)
                 if platform == 'macos':
-                    run(['xcodegen', 'generate', '--spec', 'macos/project.yml', '--project', 'macos'])
-                    run(['bash', 'macos/scripts/post-xcodegen.sh'])
                     destination = 'platform=macOS'
                 else:
                     identifier = args.simulator or simulator()
