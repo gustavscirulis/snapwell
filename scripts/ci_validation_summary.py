@@ -37,6 +37,20 @@ def diagnostics(report):
     return result
 
 
+def failures(report):
+    """Test names, assertions and compiler errors from synthetic fixtures; this log is public."""
+    lines = []
+    for item in report.get('results', []):
+        path = Path(item.get('log', ''))
+        if item.get('status') == 'passed' or not path.is_file():
+            continue
+        lines.append(f'{item["name"]}: {item["status"]}')
+        found = [line.replace(str(Path.cwd()) + '/', '') for line in path.read_text(errors='replace').splitlines()
+                 if re.search(r"error: |✘|Test Case .* failed|BUILD FAILED|TEST FAILED", line)]
+        lines += list(dict.fromkeys(found))[:80]
+    return lines
+
+
 def sanitized(report, native, commit):
     if not re.fullmatch(r'[a-f0-9]{40,64}', commit):
         raise RuntimeError('Invalid source commit')
@@ -73,6 +87,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', default='.context/public-validation.json')
     parser.add_argument('--diagnostics', action='store_true', help='Print only allowlisted suite states, including failures')
+    parser.add_argument('--failures', action='store_true', help='Print failing tests and compiler errors')
+    parser.add_argument('--github-output', help='Append the tested input fingerprint for the artifact name')
     args = parser.parse_args()
     reports = list(Path('.context/testing').glob('*/summary.json'))
     if not reports:
@@ -81,6 +97,9 @@ def main():
     report = json.loads(path.read_text())
     if args.diagnostics:
         print(json.dumps(diagnostics(report), sort_keys=True))
+        return
+    if args.failures:
+        print('\n'.join(failures(report)))
         return
     native = {}
     for platform in report.get('platforms', []):
@@ -95,6 +114,10 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, indent=2, sort_keys=True) + '\n')
     print(json.dumps(result, sort_keys=True))
+    if args.github_output:
+        fingerprint, = result['native_fingerprints'].values()
+        with open(args.github_output, 'a') as outputs:
+            outputs.write(f'fingerprint={fingerprint}\n')
 
 
 if __name__ == '__main__':

@@ -1,0 +1,24 @@
+import json
+import unittest
+from scripts import ci_scope
+
+
+class ScopeTests(unittest.TestCase):
+    def choose(self, files, changed=(), full=False):
+        result = ci_scope.choose(files, lambda platform: platform in changed, full)
+        return json.loads(result['native']), result['suite'], result['tooling']
+
+    def test_app_change_tests_only_its_platform(self):
+        self.assertEqual(self.choose(['macos/Snapwell/A.swift'], ['macos']), (['macos'], 'logic', 'false'))
+
+    def test_site_docs_and_version_changes_test_nothing_native(self):
+        self.assertEqual(self.choose(['site/src/page.tsx', 'docs/testing.md', 'macos/project.yml']), ([], 'logic', 'false'))
+
+    def test_test_runner_changes_check_both_platforms(self):
+        self.assertEqual(self.choose(['scripts/automation.py']), (['macos', 'ios'], 'logic', 'true'))
+
+    def test_other_tooling_changes_skip_native_tests(self):
+        self.assertEqual(self.choose(['scripts/release_state.py']), ([], 'logic', 'true'))
+
+    def test_full_run_covers_everything_even_without_native_changes(self):
+        self.assertEqual(self.choose(['releases/README.md'], full=True), (['macos', 'ios'], 'all', 'true'))
