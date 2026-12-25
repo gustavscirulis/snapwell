@@ -1,77 +1,119 @@
 name: Tests
 
+# Every pull request runs the logic tests for the platforms it changes. The `full-tests` label
+# runs the complete suites once, including UI tests, for a release candidate. See docs/testing.md.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # A new push replaces the previous quick run, but never a full run.
+  group: tests-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && github.event.label.name || 'push' }}
   cancel-in-progress: true
 
-env:
-  CAS: ${{ github.workspace }}/.context/cas
-
 jobs:
+  checks:
+    name: Checks
+    if: github.event.action != 'labeled' || github.event.label.name == 'full-tests'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
+      suite: ${{ steps.scope.outputs.suite }}
+      tooling: ${{ steps.scope.outputs.tooling }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan for private content
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 scripts/check_public_content.py --all
+          python3 scripts/check_public_content.py --history "$BASE_SHA..HEAD"
+      - name: Choose what to test
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci_scope.py "$BASE_SHA" ${{ github.event.action == 'labeled' && '--full' || '' }} | tee -a "$GITHUB_OUTPUT"
+      - name: Test the Python tooling
+        if: steps.scope.outputs.tooling == 'true'
+        run: python3 -m unittest discover -s scripts/tests
+
   native:
-    name: ${{ matrix.platform }} ${{ matrix.suite }} ${{ matrix.runner }}
-    runs-on: ${{ matrix.runner }}
+    name: ${{ matrix.platform == 'macos' && 'Mac' || 'iPhone' }}
+    needs: checks
+    if: needs.checks.outputs.native != '[]'
+    runs-on: xcode-27
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {platform: macos, suite: SnapwellTests, runner: xcode-27, cache: ''}
-          - {platform: ios, suite: SnapwellTests, runner: xcode-27, cache: ''}
-          - {platform: ios, suite: SnapwellTests, runner: macos-26, cache: '26-'}
+        platform: ${{ fromJSON(needs.checks.outputs.native) }}
+    env:
+      SNAPWELL_COMPILATION_CACHE: .context/compilation-cache
+      SUITE: ${{ needs.checks.outputs.suite }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/cache@v5
-        id: cas
-        with:
-          path: .context/cas
-          key: ${{ matrix.cache }}cas-${{ matrix.platform }}-${{ matrix.suite }}-${{ github.sha }}
-          restore-keys: |
-            ${{ matrix.cache }}cas-${{ matrix.platform }}-${{ matrix.suite }}-
-      - name: Create simulator
-        if: matrix.platform == 'ios'
-        run: |
-          runtime=$(xcrun simctl list runtimes available -j | python3 -c "import json,sys
-          t='com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro'
-          c=[(tuple(map(int,r['version'].split('.'))),r['identifier']) for r in json.load(sys.stdin)['runtimes'] if any(d['identifier']==t for d in r.get('supportedDeviceTypes',[]))]
-          print(sorted(c)[-1][1])")
-          echo "$runtime"
-          id=$(xcrun simctl create SnapwellCI com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")
-          echo "DEST=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
-          echo "SIM=$id" >> "$GITHUB_ENV"
-      - name: Generate Mac project
+      - name: Install XcodeGen
         if: matrix.platform == 'macos'
-        run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
-          xcodegen generate --spec macos/project.yml --project macos
-          bash macos/scripts/post-xcodegen.sh
-          echo "DEST=platform=macOS" >> "$GITHUB_ENV"
-      - name: Build
-        run: |
-          mkdir -p .context/cas
-          xcodebuild build-for-testing -project ${{ matrix.platform }}/Snapwell.xcodeproj -scheme Snapwell \
-            -configuration Automation -destination "$DEST" -derivedDataPath .context/dd \
-            -only-testing:${{ matrix.suite }} -disableAutomaticPackageResolution -skipPackageUpdates \
-            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$CAS" \
-            COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
-            ${{ matrix.platform == 'macos' && 'CODE_SIGN_IDENTITY=-' || 'CODE_SIGNING_ALLOWED=NO' }} > build.log 2>&1 || { grep -E 'error:' build.log | head -30; tail -30 build.log; exit 1; }
-          grep -c 'cache hit' build.log || true; grep -c 'cache miss' build.log || true; du -sh .context/cas
-      - name: Boot simulator
-        if: matrix.platform == 'ios'
-        run: xcrun simctl bootstatus "$SIM" -b > /dev/null
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+      # Unchanged files are not compiled again. Merges to main refresh what new branches start from.
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .context/compilation-cache
+          key: compilation-${{ matrix.platform }}-${{ github.sha }}
+          restore-keys: compilation-${{ matrix.platform }}-
       - name: Test
-        run: |
-          status=0
-          xcodebuild test-without-building -project ${{ matrix.platform }}/Snapwell.xcodeproj -scheme Snapwell \
-            -configuration Automation -destination "$DEST" -derivedDataPath .context/dd \
-            -only-testing:${{ matrix.suite }} -parallel-testing-enabled NO -resultBundlePath .context/r.xcresult > test.log 2>&1 || status=$?
-          grep -E "Test Case .*(passed|failed)|with [0-9]+ test|Test run with|✘|error:" test.log | tail -80
-          exit $status
+        run: ./dev.sh test --platform ${{ matrix.platform }} --suite "$SUITE" --native-only
+      - name: List failures
+        if: failure()
+        run: python3 scripts/ci_validation_summary.py --failures
+      - name: Record the full result
+        id: evidence
+        if: env.SUITE == 'all'
+        run: python3 scripts/ci_validation_summary.py --github-output "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: env.SUITE == 'all'
+        with:
+          name: native-evidence-${{ matrix.platform }}-${{ steps.evidence.outputs.fingerprint }}
+          path: .context/public-validation.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
+
+  tooling:
+    name: Tooling
+    needs: checks
+    if: needs.checks.outputs.tooling == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test the Swift release client
+        run: swift test --disable-sandbox --package-path tools/ReleaseTools
+      - name: Test the core suite
+        run: python3 scripts/test_core.py
+
+  # The one check to require on main: skipped platforms count as fine, failures don't.
+  result:
+    name: Tests passed
+    needs: [checks, native, tooling]
+    if: always() && needs.checks.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: '[[ "$RESULTS" != *failure* && "$RESULTS" != *cancelled* ]]'
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}

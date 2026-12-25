@@ -33,7 +33,8 @@ The pre-commit hook runs only the privacy scan. GitHub runs the tests, so nothin
   Every core test also runs in a hosted native suite, so it isn't repeated for app changes.
 - **Result:** one check that passes only if every needed job passed. Require this one on `main`.
 
-A new push cancels the previous run. Merging doesn't run the tests again.
+A new push cancels the previous run. Merging doesn't run the tests again; `test-cache.yml` only compiles `main`
+in the background so that new pull requests start from compiled code.
 
 Add the `full-tests` label to run both complete suites, including UI tests, once on the current
 commit. To run them again after a change, remove the label and add it again. Each platform's

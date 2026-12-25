@@ -266,7 +266,7 @@ def test(args):
         results.append(headless_check(['python3', 'scripts/test_core.py'], directory, 'core', args))
     with native_lock() if platforms else contextlib.nullcontext():
         for platform in platforms:
-            complete_native = args.suite == 'all' and not args.only
+            complete_native = args.suite == 'all' and not args.only and not getattr(args, 'build_only', False)
             inputs = None
             try:
                 # Fingerprint the generated project that Xcode will actually test.
@@ -281,9 +281,11 @@ def test(args):
                     identifier = args.simulator or simulator()
                     # Wait for the dedicated simulator's first-boot services before
                     # XCTest attempts to install or launch the Automation app.
-                    run(['xcrun', 'simctl', 'bootstatus', identifier, '-b'], timeout=300)
+                    if not getattr(args, 'build_only', False):
+                        run(['xcrun', 'simctl', 'bootstatus', identifier, '-b'], timeout=300)
                     destination = 'platform=iOS Simulator,id=' + identifier
-                command = ['xcodebuild', 'test', '-project', f'{platform}/Snapwell.xcodeproj', '-scheme', 'Snapwell',
+                build_only = getattr(args, 'build_only', False)
+                command = ['xcodebuild', 'build-for-testing' if build_only else 'test', '-project', f'{platform}/Snapwell.xcodeproj', '-scheme', 'Snapwell',
                            '-configuration', 'Automation', '-destination', destination,
                            '-derivedDataPath', str(CONTEXT / 'testing' / (platform + '-derived')),
                            '-resultBundlePath', str(directory / (platform + '.xcresult')),
@@ -299,6 +301,9 @@ def test(args):
                     command += ['-only-testing:SnapwellTests']
                 elif args.suite == 'ui':
                     command += ['-only-testing:SnapwellUITests']
+                if os.environ.get('SNAPWELL_COMPILATION_CACHE'):
+                    command += ['COMPILATION_CACHE_ENABLE_CACHING=YES',
+                                'COMPILATION_CACHE_CAS_PATH=' + os.path.abspath(os.environ['SNAPWELL_COMPILATION_CACHE'])]
                 if os.environ.get('SNAPWELL_DISABLE_MACRO_SANDBOX') == '1':
                     command += ['OTHER_SWIFT_FLAGS=$(inherited) -disable-sandbox',
                                 '-IDEPackageSupportDisableManifestSandbox=YES']
@@ -307,7 +312,9 @@ def test(args):
                 else:
                     command += ['CODE_SIGNING_ALLOWED=NO']
                 result = logged(command, directory, platform)
-                if result['status'] == 'passed':
+                if build_only:
+                    result['build_only'] = True
+                elif result['status'] == 'passed':
                     evidence = native_validation.record_pass(ROOT, platform, directory / (platform + '.xcresult'), inputs, complete=complete_native)
                     result.update(input_fingerprint=inputs, native_counts=evidence['counts'], complete_native_suite=complete_native)
                 elif not complete_native:
@@ -810,6 +817,7 @@ def main():
                        help='Rerun headless checks even when unchanged passing results exist')
     tests.set_defaults(reuse_passing=True)
     tests.add_argument('--native-only', action='store_true', help='Skip tooling and core checks that another job runs')
+    tests.add_argument('--build-only', action='store_true', help='Compile native tests without running them')
     tests.add_argument('--simulator')
     tests.add_argument('--dry-run', action='store_true')
     trial = commands.add_parser('test-app', help='Build one signed test app at a fixed path and open it')
