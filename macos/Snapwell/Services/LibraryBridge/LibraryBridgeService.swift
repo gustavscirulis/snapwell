@@ -102,15 +102,16 @@ final class LibraryBridgeService {
 
         let limit = min(max(arguments.limit ?? Self.maxThumbnails, 1), 50)
         let shown = Array(items.prefix(limit))
+        let thumbnailCount = arguments.thumbnails == false ? 0 : Self.maxThumbnails
         var response = try json(SearchResults(
             totalMatches: items.count,
             note: matchedAllWords || items.isEmpty ? nil : "No item matched every word, so these are partial matches.",
             items: shown.enumerated().map { index, item in
-                Summary(item, thumbnailNumber: index < Self.maxThumbnails ? index + 1 : nil)
+                Summary(item, thumbnailNumber: index < thumbnailCount ? index + 1 : nil)
             }
         ))
         // One numbered sheet rather than separate images, because some clients drop all but the first.
-        let previews = shown.prefix(Self.maxThumbnails).map(thumbnailFile)
+        let previews = shown.prefix(thumbnailCount).map(thumbnailFile)
         response.jpeg = await Self.thumbnailSheet(of: previews)
         return response
     }

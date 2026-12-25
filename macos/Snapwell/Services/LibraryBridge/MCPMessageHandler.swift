@@ -87,7 +87,9 @@ struct MCPMessageHandler: Sendable {
                     "query": property("string", "A few descriptive words, such as \"dark onboarding screen\"."),
                     "space": space,
                     "type": ["type": "string", "enum": ["image", "video"], "description": "Only include this kind of media."],
-                    "limit": ["type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum items to return. Defaults to 12."]
+                    "limit": ["type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum items to return. Defaults to 12."],
+                    "thumbnails": ["type": "boolean", "description": "Defaults to true. Use false when "
+                        + "text is enough, such as finding an item by name, counting items or getting links."]
                  ]),
             tool(.view, "View reference",
                  "Look at one item more closely. Returns a larger image, or a still frame for a video.",

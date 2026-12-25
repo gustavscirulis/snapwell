@@ -35,6 +35,7 @@ struct LibraryBridgeRequest: Codable, Equatable, Sendable {
         var type: String?
         var limit: Int?
         var id: String?
+        var thumbnails: Bool?
     }
 }
 

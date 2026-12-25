@@ -116,6 +116,11 @@ struct LibraryBridgeTests {
         let items = try #require(object["items"] as? [[String: Any]])
         #expect(items.map { $0["thumbnail_number"] as? Int } == Array(1...12).map(Optional.some) + [nil, nil])
 
+        let textOnly = await fixture.service.respond(
+            to: .init(tool: .search, arguments: .init(query: "forest", thumbnails: false)))
+        #expect(textOnly.jpeg == nil && !textOnly.isError)
+        #expect(!textOnly.text.contains("thumbnail_number"))
+
         let noImages = await fixture.service.respond(to: .init(tool: .search, arguments: .init(query: "missing")))
         #expect(noImages.jpeg == nil && !noImages.isError)
     }
