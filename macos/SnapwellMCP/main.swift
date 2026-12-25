@@ -26,8 +26,9 @@ private func enclosingAppURL() -> URL? {
 private func run() {
     signal(SIGPIPE, SIG_IGN)
     let app = enclosingAppURL()
-    let version = app.flatMap { Bundle(url: $0) }?
-        .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+    // `Bundle(url:)` returns this tool's own bundle here, with its embedded Info.plist, so read the app's file.
+    let info = app.flatMap { NSDictionary(contentsOf: $0.appendingPathComponent("Contents/Info.plist")) }
+    let version = info?["CFBundleShortVersionString"] as? String ?? "1.0"
     let client = LibraryBridgeClient(socketURL: LibraryBridge.socketURL) {
         guard let app else { return }
         let configuration = NSWorkspace.OpenConfiguration()
