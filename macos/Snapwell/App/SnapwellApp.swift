@@ -123,6 +123,9 @@ struct SnapwellApp: App {
         #endif
     }
 
+    /// The text being edited, such as a search or a Space name. Editing commands act on it first.
+    private var focusedText: NSText? { NSApp.keyWindow?.firstResponder as? NSText }
+
     var body: some Scene {
         libraryWindow
         .modelContainer(container)
@@ -175,8 +178,8 @@ struct SnapwellApp: App {
                 .keyboardShortcut("c")
 
                 Button("Paste") {
-                    if let firstResponder = NSApp.keyWindow?.firstResponder, firstResponder is NSText {
-                        firstResponder.tryToPerform(#selector(NSText.paste(_:)), with: nil)
+                    if let text = focusedText {
+                        text.tryToPerform(#selector(NSText.paste(_:)), with: nil)
                     } else {
                         NotificationCenter.default.post(name: .pasteImages, object: nil)
                     }
@@ -193,8 +196,8 @@ struct SnapwellApp: App {
                 Button("Select All") {
                     // If a text field is focused (e.g. search), do standard text select all;
                     // otherwise select all grid images
-                    if let firstResponder = NSApp.keyWindow?.firstResponder, firstResponder is NSText {
-                        firstResponder.tryToPerform(#selector(NSText.selectAll(_:)), with: nil)
+                    if let text = focusedText {
+                        text.tryToPerform(#selector(NSText.selectAll(_:)), with: nil)
                     } else {
                         NotificationCenter.default.post(name: .selectAll, object: nil)
                     }
@@ -220,19 +223,31 @@ struct SnapwellApp: App {
 
             CommandGroup(replacing: .undoRedo) {
                 Button("Undo") {
-                    NotificationCenter.default.post(name: .undo, object: nil)
+                    if let text = focusedText {
+                        if text.undoManager?.canUndo == true { text.undoManager?.undo() }
+                    } else {
+                        NotificationCenter.default.post(name: .undo, object: nil)
+                    }
                 }
                 .keyboardShortcut("z")
 
                 Button("Redo") {
-                    NotificationCenter.default.post(name: .redo, object: nil)
+                    if let text = focusedText {
+                        if text.undoManager?.canRedo == true { text.undoManager?.redo() }
+                    } else {
+                        NotificationCenter.default.post(name: .redo, object: nil)
+                    }
                 }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
 
                 Divider()
 
                 Button("Delete") {
-                    NotificationCenter.default.post(name: .deleteSelected, object: nil)
+                    if let text = focusedText {
+                        text.tryToPerform(#selector(NSResponder.deleteToBeginningOfLine(_:)), with: nil)
+                    } else {
+                        NotificationCenter.default.post(name: .deleteSelected, object: nil)
+                    }
                 }
                 .keyboardShortcut(.delete)
             }

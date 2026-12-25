@@ -8,6 +8,9 @@ struct AISettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode = AppearanceMode.system.rawValue
 
+    // On by default, unlike on Mac, because iPhone videos have always played with sound.
+    @AppStorage("videoAudioEnabled") private var playsVideoSound = true
+
     @State private var apiKeyInput = ""
     @State private var hasKey = false
     @State private var saveError: String?
@@ -80,6 +83,10 @@ struct AISettingsView: View {
 
                     GridColumnChooser(preferences: appState.gridColumns)
                     LibraryShuffleToggle(preferences: appState.libraryShuffle)
+                }
+
+                Section("Video") {
+                    Toggle("Play video with sound", isOn: $playsVideoSound)
                 }
 
                 if fileSystem.isUsingiCloud, let root = fileSystem.rootURL {

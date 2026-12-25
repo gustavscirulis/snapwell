@@ -338,9 +338,11 @@ final class SnapwellUITests: XCTestCase {
         waitForCount(1)
         #if os(macOS)
         app.typeKey("z", modifierFlags: .command)
+        #else
+        app.buttons["undo-delete"].tap()
+        #endif
         waitForCount(2)
         XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 10))
-        #endif
     }
 
     func testSpaceCanBeCreated() {

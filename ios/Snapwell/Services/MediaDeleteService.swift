@@ -65,6 +65,33 @@ enum MediaDeleteService {
         }
     }
 
+    /// Puts a trashed item's files back, matching the Mac app's `MediaStorageService.restoreFromTrash`.
+    /// The next sync adds it to the library again from its sidecar.
+    static func restoreFromTrash(filename: String, id: String, rootURL: URL) throws {
+        let fm = FileManager.default
+        let trash = rootURL.appendingPathComponent(".trash")
+        // Without both of these there would be nothing for sync to add.
+        guard ICloudFile.entryURL(for: trash.appendingPathComponent("images/\(filename)")) != nil,
+              ICloudFile.entryURL(for: trash.appendingPathComponent("metadata/\(id).json")) != nil else {
+            throw DeleteError.missingFiles
+        }
+
+        var movedPairs: [(src: URL, dst: URL)] = []
+        do {
+            // Metadata goes last, so another device never sees the item without its media.
+            for path in ["images/\(filename)", "thumbnails/\(id).jpg", "metadata/\(id).json"] {
+                guard let src = ICloudFile.entryURL(for: trash.appendingPathComponent(path)) else { continue }
+                let dst = rootURL.appendingPathComponent(path).deletingLastPathComponent()
+                    .appendingPathComponent(src.lastPathComponent)
+                try fm.moveItem(at: src, to: dst)
+                movedPairs.append((src: src, dst: dst))
+            }
+        } catch {
+            for pair in movedPairs.reversed() { try? fm.moveItem(at: pair.dst, to: pair.src) }
+            throw error
+        }
+    }
+
     /// Deletes files that were moved to trash longer ago than the interval (default 30 days).
     /// Moving a file keeps its modification date, so age comes from when it was added to the
     /// trash directory.

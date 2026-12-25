@@ -31,8 +31,12 @@ final class ImageCacheService: @unchecked Sendable {
     }
 
     func setImage(_ image: NSImage, forKey key: String) {
-        let cost = image.tiffRepresentation?.count ?? 100_000
-        cache.setObject(image, forKey: key as NSString, cost: cost)
+        cache.setObject(image, forKey: key as NSString, cost: Self.memoryCost(of: image))
+    }
+
+    /// Bytes of the decoded bitmap, at four per pixel.
+    static func memoryCost(of image: NSImage) -> Int {
+        image.representations.map { $0.pixelsWide * $0.pixelsHigh * 4 }.max().flatMap { $0 > 0 ? $0 : nil } ?? 100_000
     }
 
     func removeImage(forKey key: String) {
