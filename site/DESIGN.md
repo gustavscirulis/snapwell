@@ -203,6 +203,11 @@ decoration and does not belong here.
   Never wrapped in a card, never given a background panel.
 - **Fact list** — a two-column `<dl>` with hairline row separators; term at 14px
   medium in `foreground`, definition in `muted`.
+- **AI app windows** — the MCP section only. One real library capture with a
+  Claude and a ChatGPT window in front of it, flat `#1b1b1f` with a shadow and no
+  border. They show outcomes, not sample prompts, and only what the MCP server
+  can do. Photos in them must also be visible in the library behind. ChatGPT's
+  window stays text only, because it doesn't reliably show images inline.
 - **Demo video** — muted, looping, `playsInline`, with a poster frame. Under
   `prefers-reduced-motion: reduce` it does not autoplay and shows an explicit
   play control over the poster.
