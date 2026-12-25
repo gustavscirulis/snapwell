@@ -37,6 +37,12 @@ and skip automated tests for trivial copy, icon, spacing or other visual-only ed
 inspection or a direct preview is sufficient. Run full affected-platform suites for broad or
 cross-cutting changes, release work, explicit user requests, or when narrower evidence cannot
 establish confidence.
+When a PR is the final release candidate, validate each affected platform once on the
+release Mac after the last native change. Use `./dev.sh test --platform all --suite all`
+when both platforms need evidence, or select just the platform that needs it. Record the
+passing counts in the PR. For a version-only bump, let the release command reuse those
+results. See [release validation](docs/workflows/release-automation.md#validation-reuse).
+
 Headless checks reuse passing results for unchanged inputs by default; use `--fresh` only
 when a fresh rerun is needed. The core suite is included in logic/all, even when native
 services are blocked. Do not rerun it separately if that run already passed core.

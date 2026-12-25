@@ -8,7 +8,7 @@ const GITHUB = "https://github.com/gustavscirulis/snapwell";
 const steps = [
   {
     title: "Collect anything",
-    body: "Screenshots, photos, video, images off the web. Drag in, paste, or share from any app on Mac and iPhone.",
+    body: "Screenshots, photos, animated GIFs, and videos. Drag in, paste, or share from any app on Mac and iPhone.",
   },
   {
     title: "AI describes and tags it",

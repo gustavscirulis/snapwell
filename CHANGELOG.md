@@ -25,7 +25,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
-- [animated-gifs] Play GIFs full screen, preview them with an iPad pointer, and keep animation when importing from Photos, Files, or the share sheet.
+- [animated-gifs-ios] Play GIFs full screen, preview them with an iPad pointer, and keep animation when importing from Photos, Files, or the share sheet.
 
 - [library-sync-and-search-ios] Keep fullscreen images at original quality and preserve transparency. Improve large-library sync and keep search current when analysis finishes during indexing.
 
