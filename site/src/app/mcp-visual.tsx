@@ -6,12 +6,6 @@ const shelves = [
   { src: "/mcp/plant-shelf.webp", alt: "Staggered wood shelves full of plants", width: 427, height: 640 },
 ];
 
-const buttons = [
-  { src: "/mcp/recorder.webp", alt: "Round dark buttons around a glowing red record button", width: 640, height: 640 },
-  { src: "/mcp/explore-menu.webp", alt: "A stack of dark pill buttons with one highlighted", width: 640, height: 640 },
-  { src: "/mcp/lens.webp", alt: "Dark camera controls with a lens aperture dial", width: 640, height: 640 },
-];
-
 function ClaudeMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
@@ -31,17 +25,11 @@ function ChatGPTMark({ className }: { className?: string }) {
 function Chat({
   mark,
   app,
-  prompt,
-  action,
-  answer,
-  images,
+  children,
 }: {
   mark: React.ReactNode;
   app: string;
-  prompt: string;
-  action: string;
-  answer: string;
-  images: typeof shelves;
+  children: React.ReactNode;
 }) {
   return (
     <div className="rounded-xl bg-[#17171a] p-5 text-[15px] leading-relaxed shadow-[0_36px_72px_-16px_rgba(0,0,0,0.9)] sm:p-6">
@@ -49,51 +37,68 @@ function Chat({
         {mark}
         {app}
       </h3>
-      <p className="mt-6 ml-auto w-fit max-w-[88%] rounded-xl bg-[#2c2c32] px-4 py-2.5">
-        {prompt}
-      </p>
-      <p className="mt-6 flex items-center gap-2 text-[13px] text-muted">
-        <Image src="/icon.png" alt="" width={36} height={36} className="h-[18px] w-[18px]" />
-        {action}
-      </p>
-      <p className="mt-2">{answer}</p>
-      <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-2.5">
-        {images.map((image) => (
-          <Image
-            key={image.src}
-            src={image.src}
-            alt={image.alt}
-            width={image.width}
-            height={image.height}
-            quality={90}
-            sizes="320px"
-            className="aspect-square w-full rounded-[10px] object-cover"
-          />
-        ))}
-      </div>
+      {children}
     </div>
   );
 }
 
+function Answer({ action, children }: { action: string; children: React.ReactNode }) {
+  return (
+    <>
+      <p className="mt-6 flex items-center gap-2 text-[13px] text-muted">
+        <Image src="/icon.png" alt="" width={36} height={36} className="h-[18px] w-[18px]" />
+        {action}
+      </p>
+      <p className="mt-2">{children}</p>
+    </>
+  );
+}
+
+/* One chat takes something out of the library, the other puts something in.
+   The saved image is a link, because the MCP server can't receive an image
+   that is attached to a chat. */
 export function McpVisual() {
   return (
     <div className="mt-12 grid gap-5 lg:grid-cols-2 lg:gap-6">
-      <Chat
-        mark={<ClaudeMark className="h-6 w-6" />}
-        app="Claude"
-        prompt="Find wood shelf ideas in my Snapwell library"
-        action="Searched Snapwell"
-        answer="These three fit best:"
-        images={shelves}
-      />
-      <Chat
-        mark={<ChatGPTMark className="h-6 w-6" />}
-        app="ChatGPT"
-        prompt="Put my dark button references in a new Space"
-        action="Organized Snapwell"
-        answer="Done. These are now in Dark buttons:"
-        images={buttons}
-      />
+      <Chat mark={<ClaudeMark className="h-6 w-6" />} app="Claude">
+        <p className="mt-6 ml-auto w-fit max-w-[88%] rounded-xl bg-[#2c2c32] px-4 py-2.5">
+          Find wood shelf ideas in my Snapwell library
+        </p>
+        <Answer action="Searched Snapwell">These three fit best:</Answer>
+        <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-2.5">
+          {shelves.map((shelf) => (
+            <Image
+              key={shelf.src}
+              src={shelf.src}
+              alt={shelf.alt}
+              width={shelf.width}
+              height={shelf.height}
+              quality={90}
+              sizes="320px"
+              className="aspect-square w-full rounded-[10px] object-cover"
+            />
+          ))}
+        </div>
+      </Chat>
+
+      <Chat mark={<ChatGPTMark className="h-6 w-6" />} app="ChatGPT">
+        <div className="mt-6 ml-auto w-[280px] max-w-[88%] overflow-hidden rounded-xl bg-[#2c2c32]">
+          <Image
+            src="/mcp/recorder.webp"
+            alt="Round dark buttons around a glowing red record button"
+            width={1308}
+            height={818}
+            quality={90}
+            sizes="560px"
+            className="aspect-[9/5] w-full object-cover"
+          />
+          <p className="px-4 pt-2.5 text-[13px] text-muted">Post on x.com</p>
+          <p className="px-4 pt-0.5 pb-3">Save this to Snapwell</p>
+        </div>
+        <Answer action="Added to Snapwell">
+          Saved. Snapwell will describe and tag it, so you can find it later.
+        </Answer>
+      </Chat>
     </div>
   );
 }
