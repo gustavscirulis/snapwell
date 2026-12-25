@@ -67,6 +67,10 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
+      # GitHub's Macs start with Reduce Motion on, which rightly stops GIFs from playing on hover.
+      - name: Allow motion
+        if: matrix.platform == 'macos'
+        run: defaults write com.apple.universalaccess reduceMotion -bool false
       # Unchanged files are not compiled again. Merges to main refresh what new branches start from.
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
@@ -90,6 +94,19 @@ jobs:
       - name: List failures
         if: failure()
         run: python3 scripts/ci_validation_summary.py --failures
+      # A system window over the app takes the clicks that UI tests send.
+      - name: List windows on screen
+        if: failure() && matrix.platform == 'macos'
+        run: |
+          swift - <<'SWIFT'
+          import CoreGraphics
+          let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+          for window in windows {
+              print(window["kCGWindowOwnerName"] ?? "?", window["kCGWindowLayer"] ?? "?", window["kCGWindowBounds"] ?? "")
+          }
+          SWIFT
+          grep -hiE 'interrupt|not hittable|unable to|does not have' .context/testing/*/macos.log | grep -v linkd | cut -c1-240 | sort | uniq -c | sort -rn | head -40
+          grep -hA90 "Test Case.*testGridColumnsApplyToSpaces.*started" .context/testing/*/macos.log | cut -c1-240 || true
       - name: Record the full result
         id: evidence
         if: env.SUITE == 'all'
