@@ -6,7 +6,7 @@ enum ShareStagingStore {
                       in pendingDirectory: URL,
                       writeSidecar: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }) throws {
         guard !id.isEmpty, id.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil,
-              ["png", "mp4"].contains(mediaExtension) else { throw CocoaError(.fileWriteInvalidFileName) }
+              ["png", "gif", "mp4"].contains(mediaExtension) else { throw CocoaError(.fileWriteInvalidFileName) }
         let fm = FileManager.default
         let images = pendingDirectory.appendingPathComponent("images", isDirectory: true)
         let metadata = pendingDirectory.appendingPathComponent("metadata", isDirectory: true)
@@ -24,5 +24,12 @@ enum ShareStagingStore {
             try? fm.removeItem(at: mediaURL)
             throw error
         }
+    }
+}
+
+extension Data {
+    /// Providers can advertise a generic image type alongside their GIF representation.
+    var isGIF: Bool {
+        starts(with: "GIF89a".utf8) || starts(with: "GIF87a".utf8)
     }
 }

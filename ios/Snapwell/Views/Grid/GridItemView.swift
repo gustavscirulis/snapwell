@@ -48,6 +48,7 @@ struct GridItemView: View {
     var onAssignToSpace: ((String, String?) -> Void)?
     @Environment(AppState.self) private var appState
     @Environment(\.gridSpaces) private var spaces
+    @State private var isHoveringGIF = false
     @State private var thumbnail: UIImage?
     @State private var loadFailed = false
     @State private var globalFrame: CGRect = .zero
@@ -72,6 +73,7 @@ struct GridItemView: View {
                     .frame(width: width, height: imageHeight)
                     .frame(width: width, height: height, alignment: .top)
                     .clipped()
+                    .gifPlayback(isHoveringGIF && !appState.showOverlay ? item.mediaURL : nil, preview: true)
                     .transition(.opacity)
             } else if loadFailed {
                 Rectangle()
@@ -98,7 +100,7 @@ struct GridItemView: View {
             }
 
             // Video indicator
-            if item.isVideo {
+            if item.isVideo || (item.isGIF && !isHoveringGIF) {
                 HStack {
                     Spacer()
                     Image(systemName: "play.fill")
@@ -140,7 +142,10 @@ struct GridItemView: View {
         .frame(width: width, height: height)
         .animation(SnapSpring.resolvedStandard, value: item.isAnalyzing)
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .accessibilityLabel(item.isVideo ? "Video" : "Image")
+        .onHover { hovering in
+            if item.isGIF { isHoveringGIF = hovering }
+        }
+        .accessibilityLabel(item.isVideo ? "Video" : (item.isGIF ? "GIF" : "Image"))
         .accessibilityIdentifier("media-\(item.id)")
         .accessibilityHint("Double tap to view full screen")
         .opacity(isSelected ? 0 : 1)
@@ -164,6 +169,7 @@ struct GridItemView: View {
         .onChange(of: appState.detailGridViewport) { _, _ in updateDetailTarget() }
         .onChange(of: appState.showOverlay) { _, _ in updateDetailTarget() }
         .onDisappear {
+            isHoveringGIF = false
             if appState.detailGridTarget?.itemID == item.id,
                appState.detailGridTarget?.host == detailHost {
                 appState.detailGridTarget = nil

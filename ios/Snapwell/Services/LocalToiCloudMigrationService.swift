@@ -247,6 +247,10 @@ enum LocalToiCloudMigrationService {
               let type = json["type"] as? String else {
             return "png"
         }
-        return type == "video" ? "mp4" : "png"
+        if type == "video" { return "mp4" }
+        let id = sidecarURL.deletingPathExtension().lastPathComponent
+        let gif = sidecarURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("images/\(id).gif")
+        return FileManager.default.fileExists(atPath: gif.path) ? "gif" : "png"
     }
 }

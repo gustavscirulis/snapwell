@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ZoomableImageView: View {
     let image: NSImage
+    var gifURL: URL? = nil
     let frameSize: CGSize
     let windowSize: CGSize
     @Binding var zoomScale: CGFloat
@@ -37,6 +38,7 @@ struct ZoomableImageView: View {
             size: CGSize(width: frameSize.width * zoomScale, height: frameSize.height * zoomScale),
             cropImage: false
         )
+            .gifPlayback(gifURL)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .offset(panOffset)
             .frame(width: frameSize.width, height: frameSize.height)

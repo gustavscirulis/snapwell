@@ -6,11 +6,10 @@ import Testing
 struct LocalMigrationIntegrationTests {
     private let migrationKey = "localToiCloudMigrationComplete_v1"
 
-    @Test("Image and video migrations copy all files before removing their local source", arguments: ["image", "video"])
-    func successfulMigration(type: String) async throws {
+    @Test("Image and video migrations copy all files before removing their local source", arguments: ["png", "gif", "mp4"])
+    func successfulMigration(ext: String) async throws {
         try await withRoots { local, cloud, defaults in
-            let ext = type == "video" ? "mp4" : "png"
-            let json = sidecar(type: type)
+            let json = sidecar(type: ext == "mp4" ? "video" : "image")
             try stage(local, json: json, ext: ext)
             await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
             #expect(try Data(contentsOf: cloud.appendingPathComponent("images/item.\(ext)")) == Data([1, 2, 3]))

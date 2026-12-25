@@ -59,14 +59,23 @@ final class ImportService {
         return ImportResult(successCount: successCount, failureCount: failureCount)
     }
 
-    /// Import a raw NSImage (e.g. from pasteboard or browser drag) — converts to PNG and runs the full pipeline.
+    /// Import a raw NSImage (e.g. from pasteboard or browser drag) — preserves GIF data or converts to PNG and runs the full pipeline.
     @discardableResult
-    func importImage(_ image: NSImage, into context: ModelContext, spaceId: String? = nil) async -> Bool {
+    func importImage(_ image: NSImage, gifData: Data? = nil, into context: ModelContext, spaceId: String? = nil) async -> Bool {
         do {
-            guard let tiffData = image.tiffRepresentation,
-                  let bitmap = NSBitmapImageRep(data: tiffData),
-                  let pngData = bitmap.representation(using: .png, properties: [:]) else {
-                throw ImportError.cannotReadDimensions
+            let data: Data
+            let ext: String
+            if let gifData, gifData.isGIF {
+                data = gifData
+                ext = "gif"
+            } else {
+                guard let tiffData = image.tiffRepresentation,
+                      let bitmap = NSBitmapImageRep(data: tiffData),
+                      let pngData = bitmap.representation(using: .png, properties: [:]) else {
+                    throw ImportError.cannotReadDimensions
+                }
+                data = pngData
+                ext = "png"
             }
 
             guard let pixelSize = image.pixelSize else {
@@ -74,11 +83,11 @@ final class ImportService {
             }
 
             let id = UUID().uuidString
-            let filename = "\(id).png"
+            let filename = "\(id).\(ext)"
             let width = Int(pixelSize.width)
             let height = Int(pixelSize.height)
 
-            _ = try storage.saveMedia(data: pngData, filename: filename)
+            _ = try storage.saveMedia(data: data, filename: filename)
             _ = try ThumbnailService.generateThumbnail(from: image, id: id)
 
             let item = MediaItem(id: id, mediaType: .image, filename: filename, width: width, height: height)

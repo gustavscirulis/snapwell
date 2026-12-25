@@ -67,6 +67,12 @@ provider and validates results against the curated macOS 15/iOS 17 catalog. Miss
 or invalid AI results use deterministic title matching and then `folder`. Committed renames only
 refresh AI-managed icons; manual choices cancel pending suggestions and remain sticky.
 
+**Animated GIFs** remain images with their original .gif file and a static JPEG thumbnail.
+Both apps use the filename to recognize existing GIFs without modifying sidecars. Pointer
+previews wait 200 ms, skip remote originals and respect Reduce Motion. Opening a GIF uses
+the usual fullscreen download path. Only the settled image animates, leaving hero flights
+and neighboring items static. The shared ImageIO decoder reads one frame at a time.
+
 **Supported media types**: Use `SupportedMedia` enum (Mac) for file extensions and UTTypes. Don't define inline extension sets.
 
 **SwiftData saves**: Use `modelContext.saveOrLog()` (not `try? modelContext.save()`). The `saveOrLog()` extension logs errors and asserts in DEBUG to prevent silent data loss.

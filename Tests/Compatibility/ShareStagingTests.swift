@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Share extension staging", .tags(.filesystem))
 struct ShareStagingTests {
-    @Test("Image and video shares publish their metadata after their media", arguments: ["png", "mp4"])
+    @Test("Image and video shares publish their metadata after their media", arguments: ["png", "gif", "mp4"])
     func publishShare(ext: String) throws {
         let root = rootURL()
         defer { try? FileManager.default.removeItem(at: root) }

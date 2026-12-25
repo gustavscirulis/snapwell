@@ -118,6 +118,16 @@ class ShareViewController: UIViewController {
     // MARK: - Image Loading Strategies
 
     private func loadImageFromProvider(_ provider: NSItemProvider) {
+        if provider.hasItemConformingToTypeIdentifier(UTType.gif.identifier) {
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.gif.identifier) { [weak self] data, _ in
+                guard let data, data.isGIF, let image = UIImage(data: data) else {
+                    DispatchQueue.main.async { self?.completeWithError("Couldn’t read the GIF") }
+                    return
+                }
+                DispatchQueue.main.async { self?.saveImage(image, original: data) }
+            }
+            return
+        }
         provider.loadObject(ofClass: UIImage.self) { [weak self] object, error in
             if let image = object as? UIImage {
                 log.info("loadObject(UIImage) OK: \(Int(image.size.width))x\(Int(image.size.height))")
@@ -136,7 +146,7 @@ class ShareViewController: UIViewController {
 
                 if let image = UIImage(data: data) {
                     log.info("loadDataRep: raw image OK")
-                    DispatchQueue.main.async { self?.saveImage(image) }
+                    DispatchQueue.main.async { self?.saveImage(image, original: data) }
                     return
                 }
 
@@ -184,7 +194,7 @@ class ShareViewController: UIViewController {
         provider.loadDataRepresentation(forTypeIdentifier: first.0) { [weak self] data, error in
             if let data, let image = UIImage(data: data) {
                 log.info("Subtype \(first.1) loadDataRep OK: \(data.count)b")
-                DispatchQueue.main.async { self?.saveImage(image) }
+                DispatchQueue.main.async { self?.saveImage(image, original: data) }
                 return
             }
 
@@ -194,7 +204,7 @@ class ShareViewController: UIViewController {
                    let data = try? Data(contentsOf: tempURL),
                    let image = UIImage(data: data) {
                     log.info("Subtype \(first.1) loadFileRep OK: \(data.count)b")
-                    DispatchQueue.main.async { self?.saveImage(image) }
+                    DispatchQueue.main.async { self?.saveImage(image, original: data) }
                     return
                 }
                 log.error("All image loading strategies exhausted")
@@ -383,7 +393,7 @@ class ShareViewController: UIViewController {
                     guard let image = UIImage(data: data) else {
                         throw TwitterVideoService.TwitterError.malformedResponse
                     }
-                    await MainActor.run { self.saveImage(image, sourceURL: tweetURL.absoluteString) }
+                    await MainActor.run { self.saveImage(image, original: data, sourceURL: tweetURL.absoluteString) }
                 }
             } catch {
                 log.error("Twitter media extraction failed: \(error.localizedDescription)")
@@ -403,7 +413,7 @@ class ShareViewController: UIViewController {
             }
 
             if let image = UIImage(data: data) {
-                DispatchQueue.main.async { self?.saveImage(image) }
+                DispatchQueue.main.async { self?.saveImage(image, original: data) }
                 return
             }
 
@@ -598,7 +608,7 @@ class ShareViewController: UIViewController {
 
     // MARK: - Save to App Group Shared Container
 
-    private func saveImage(_ image: UIImage, sourceURL: String? = nil) {
+    private func saveImage(_ image: UIImage, original: Data? = nil, sourceURL: String? = nil) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
 
@@ -618,7 +628,8 @@ class ShareViewController: UIViewController {
             let random = String((0..<7).map { _ in chars.randomElement()! })
             let id = "img_\(timestamp)_\(random)"
 
-            guard let pngData = image.pngData() else {
+            let gif = original?.isGIF == true ? original : nil
+            guard let data = gif ?? image.pngData() else {
                 DispatchQueue.main.async {
                     self.completeWithError("Couldn't process the image")
                 }
@@ -648,8 +659,8 @@ class ShareViewController: UIViewController {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
             do {
-                try ShareStagingStore.stage(media: pngData, sidecar: encoder.encode(sidecar),
-                                            id: id, mediaExtension: "png", in: pendingDir)
+                try ShareStagingStore.stage(media: data, sidecar: encoder.encode(sidecar),
+                                            id: id, mediaExtension: gif == nil ? "png" : "gif", in: pendingDir)
             } catch {
                 DispatchQueue.main.async { self.completeWithError("Couldn't save the image") }
                 return

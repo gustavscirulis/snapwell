@@ -111,7 +111,7 @@ struct GridItemView: View, Equatable {
 
     private var accessibilityDescription: String {
         var parts: [String] = []
-        if itemIsVideo { parts.append("Video") } else { parts.append("Image") }
+        if itemIsVideo { parts.append("Video") } else if item.isGIF { parts.append("GIF") } else { parts.append("Image") }
         if let summary = item.analysisResult?.imageSummary, !summary.isEmpty {
             parts.append(summary)
         }
@@ -191,6 +191,11 @@ struct GridItemView: View, Equatable {
                                 image: thumbnail,
                                 size: CGSize(width: width, height: height)
                             )
+                            .gifPlayback(
+                                item.isGIF && isHovered && !isDeleting && appState.detailItem == nil
+                                    ? MediaStorageService.shared.mediaURL(filename: item.filename) : nil,
+                                preview: true
+                            )
                         } else if isDownloading {
                             Rectangle()
                                 .fill(Color.snapMuted)
@@ -230,7 +235,7 @@ struct GridItemView: View, Equatable {
             // LAYER 2: Non-interactive visual overlays
             Group {
                 // Video badge (hidden during active preview — floating layer renders video)
-                if itemIsVideo && videoPreview.activeItemId != item.id {
+                if (itemIsVideo && videoPreview.activeItemId != item.id) || (item.isGIF && !isHovered) {
                     VStack {
                         Spacer()
                         HStack {
@@ -374,7 +379,7 @@ struct GridItemView: View, Equatable {
                 return
             }
             withAnimation(MediaHover.spring(reduced: reduceMotion)) {
-                isHovered = hovering
+                isHovered = hovering && (!item.isGIF || NSEvent.pressedMouseButtons & 1 == 0)
             }
             hoverTask?.cancel()
             if itemIsVideo {

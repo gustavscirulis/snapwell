@@ -7,6 +7,25 @@ import Foundation
 @Suite("ImageImportService", .tags(.filesystem))
 struct ImageImportServiceTests {
 
+    @Test("GIF originals survive import, thumbnail creation and library sync")
+    @MainActor func importGIF() async throws {
+        let root = try makeTempRoot()
+        defer { cleanup(root) }
+        let data = GIFFixture.data
+        let image = try #require(UIImage(data: data))
+        let result = await ImageImportService.importItems([.image(image, gifData: data)], to: root)
+        #expect(result.successCount == 1)
+        let container = try TestContainer.create()
+        let context = ModelContext(container)
+        let sync = SyncService(isUsingiCloud: false)
+        #expect(await sync.sync(rootURL: root, context: context) == 0)
+        let item = try #require(context.fetch(FetchDescriptor<MediaItem>()).first)
+        #expect(item.isGIF)
+        #expect(!item.isVideo)
+        #expect(try Data(contentsOf: root.appendingPathComponent("images/\(item.filename)")) == data)
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("thumbnails/\(item.id).jpg").path))
+    }
+
     private func makeTempRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("SnapwellImportTest-\(UUID().uuidString)")

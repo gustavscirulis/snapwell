@@ -65,6 +65,13 @@ struct PhotosPickerWrapper: UIViewControllerRepresentable {
                         } else {
                             failures += 1
                         }
+                    } else if provider.hasItemConformingToTypeIdentifier(UTType.gif.identifier) {
+                        if let data = await provider.loadGIFData(),
+                           let image = UIImage(data: data) {
+                            items.append(.image(image, gifData: data))
+                        } else {
+                            failures += 1
+                        }
                     } else if provider.canLoadObject(ofClass: UIImage.self) {
                         if let image = await loadImage(from: provider) {
                             items.append(.image(image))
@@ -150,7 +157,7 @@ struct DocumentPickerWrapper: UIViewControllerRepresentable {
                         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                         return try? Data(contentsOf: url)
                     }).value, let image = UIImage(data: data) {
-                        items.append(.image(image))
+                        items.append(.image(image, gifData: data.isGIF ? data : nil))
                     } else {
                         failures += 1
                     }

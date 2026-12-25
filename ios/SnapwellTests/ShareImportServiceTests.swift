@@ -23,6 +23,19 @@ struct ShareImportServiceTests {
         #expect(try Data(contentsOf: fixture.destinationMetadata) == fixture.metadata)
     }
 
+    @Test("Staged GIFs keep their extension and frames")
+    func importsGIF() throws {
+        let fixture = try ImportFixture()
+        defer { fixture.cleanup() }
+        try FileManager.default.removeItem(at: fixture.stagedMedia)
+        let gif = fixture.stagedMedia.deletingPathExtension().appendingPathExtension("gif")
+        try GIFFixture.data.write(to: gif)
+        fixture.run()
+        let destination = fixture.destinationMedia.deletingPathExtension().appendingPathExtension("gif")
+        #expect(try Data(contentsOf: destination) == GIFFixture.data)
+        #expect(!FileManager.default.fileExists(atPath: gif.path))
+    }
+
     @Test("A partial import with published media can finish without its staged media")
     func resumesAfterMediaMoved() throws {
         let fixture = try ImportFixture()
