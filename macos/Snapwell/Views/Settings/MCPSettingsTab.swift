@@ -19,7 +19,7 @@ struct MCPSettingsTab: View {
                         .foregroundStyle(.orange)
                 }
             } footer: {
-                Text("AI apps you connect can search, view and add to your library.")
+                Text("AI apps you connect can search, add to and organise your library.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -33,7 +33,8 @@ struct MCPMessageHandler: Sendable {
                 images and videos. search_references returns a numbered sheet of thumbnails, \
                 including a still for each video. Compare those first, because descriptions can match \
                 loosely, then use view_reference for a larger image of only the items you need. \
-                Use add_media only when the user asks you to save something.
+                Items can be in several spaces, which are the user's collections. Add media or \
+                change spaces only when the user asks.
                 """
             ])
         case "ping":
@@ -87,8 +88,10 @@ struct MCPMessageHandler: Sendable {
                  [
                     "query": property("string", "A few descriptive words, such as \"dark onboarding screen\"."),
                     "space": space,
+                    "unsorted": property("boolean", "Only include items that aren't in any space."),
                     "type": ["type": "string", "enum": ["image", "video"], "description": "Only include this kind of media."],
                     "limit": ["type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum items to return. Defaults to 12."],
+                    "offset": ["type": "integer", "minimum": 0, "description": "Skip this many results, to see the next page."],
                     "thumbnails": ["type": "boolean", "description": "Defaults to true. Use false when "
                         + "text is enough, such as finding an item by name, counting items or getting links."]
                  ]),
@@ -108,7 +111,20 @@ struct MCPMessageHandler: Sendable {
                     "url": property("string", "An https:// link to the media file itself, or to an X post that contains media. "
                         + "Not a link to another kind of web page."),
                     "space": property("string", "Also put it in this existing space. Accepts a name or ID from list_spaces.")
-                 ], addsMedia: true)
+                 ], effect: .addsFromWeb),
+            tool(.updateSpaces, "Organise into spaces",
+                 "Put existing items in a space, take them out of one, or both to move them. Items stay in their "
+                 + "other spaces. Nothing is deleted, and the user can undo it in Snapwell. Use it only when the user asks.",
+                 [
+                    "ids": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 50,
+                            "description": "Item IDs from search_references."],
+                    "add_to": property("string", "The space to put the items in. Accepts a name or ID from list_spaces."),
+                    "remove_from": property("string", "The space to take the items out of. Accepts a name or ID.")
+                 ], required: ["ids"], effect: .changes),
+            tool(.createSpace, "Create space",
+                 "Create an empty space. Use it only when the user asks for a new one. If the name is taken, "
+                 + "returns the existing space.",
+                 ["name": property("string", "The new space's name.")], required: ["name"], effect: .adds)
         ]
     }
 
@@ -116,9 +132,11 @@ struct MCPMessageHandler: Sendable {
         ["type": type, "description": description]
     }
 
+    private enum Effect { case reads, adds, addsFromWeb, changes }
+
     private static func tool(
         _ tool: LibraryBridgeRequest.Tool, _ title: String, _ description: String,
-        _ properties: [String: Any], required: [String] = [], addsMedia: Bool = false
+        _ properties: [String: Any], required: [String] = [], effect: Effect = .reads
     ) -> [String: Any] {
         [
             "name": tool.rawValue,
@@ -126,8 +144,8 @@ struct MCPMessageHandler: Sendable {
             "description": description,
             "inputSchema": ["type": "object", "properties": properties, "required": required],
             "annotations": [
-                "title": title, "readOnlyHint": !addsMedia, "destructiveHint": false,
-                "idempotentHint": true, "openWorldHint": addsMedia
+                "title": title, "readOnlyHint": effect == .reads, "destructiveHint": effect == .changes,
+                "idempotentHint": true, "openWorldHint": effect == .addsFromWeb
             ]
         ]
     }

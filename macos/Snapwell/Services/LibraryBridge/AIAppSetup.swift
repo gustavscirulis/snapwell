@@ -57,7 +57,7 @@ enum AIAppSetup {
             "name": "snapwell",
             "display_name": "Snapwell",
             "version": version,
-            "description": "Search, view and add to the references in your Snapwell library.",
+            "description": "Search, view, add to and organise the references in your Snapwell library.",
             "author": ["name": "Snapwell", "url": "https://snapwell.co"],
             "server": [
                 "type": "binary",

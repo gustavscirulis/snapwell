@@ -5,7 +5,7 @@ import ImageIO
 import SwiftData
 import UniformTypeIdentifiers
 
-/// Library lookups for AI apps, and adding new media. Never changes or deletes existing items.
+/// Library lookups for AI apps, adding new media and organising Spaces. Never deletes anything.
 @MainActor
 final class LibraryBridgeService {
     /// Claude limits a whole tool result to about 150,000 characters. Base64 adds a third.
@@ -20,13 +20,22 @@ final class LibraryBridgeService {
     private let thumbnailWait: Duration
     private var linksBeingAdded: Set<String> = []
 
+    private let isLibrarySynced: @MainActor () -> Bool
+
+    /// Set by the library window after its first sync. Until then the store can be older than the
+    /// files on disk, and saving from it could undo changes made on another device.
+    static var hasCompletedInitialSync = false
+
     /// Saves a public link through the normal import, optionally in the Space with the given ID.
     typealias ImportLink = @MainActor (URL, _ spaceId: String?) async throws -> MediaItem
 
     init(
         context: ModelContext, search: SearchIndexService, storage: MediaStorageService,
-        thumbnailWait: Duration = .seconds(12), importLink: @escaping ImportLink
+        thumbnailWait: Duration = .seconds(12),
+        isLibrarySynced: @escaping @MainActor () -> Bool = { LibraryBridgeService.hasCompletedInitialSync },
+        importLink: @escaping ImportLink
     ) {
+        self.isLibrarySynced = isLibrarySynced
         self.thumbnailWait = thumbnailWait
         self.importLink = importLink
         self.context = context
@@ -42,6 +51,8 @@ final class LibraryBridgeService {
             case .get: return try json(Details(item(request.arguments.id)))
             case .view: return try await view(item(request.arguments.id))
             case .add: return try await addMedia(request.arguments)
+            case .updateSpaces: return try await updateSpaces(request.arguments)
+            case .createSpace: return try await createSpace(request.arguments)
             }
         } catch let error as LookupError {
             return .failure(error.message)
@@ -70,15 +81,19 @@ final class LibraryBridgeService {
 
     private func space(named name: String) throws -> Space {
         let spaces = try spaces()
-        guard let space = spaces.first(where: { $0.id == name })
-                ?? spaces.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
+        if let space = spaces.first(where: { $0.id == name }) { return space }
+        let matches = spaces.filter { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+        guard let space = matches.first else {
             throw LookupError(message: "No space is called \"\(name)\". Use list_spaces to see them.")
+        }
+        guard matches.count == 1 else {
+            throw LookupError(message: "Several spaces are called \"\(name)\". Use an ID from list_spaces.")
         }
         return space
     }
 
     private func listSpaces() throws -> LibraryBridgeResponse {
-        try json(spaces().map { SpaceSummary(id: $0.id, name: $0.name, itemCount: $0.items.count) })
+        try json(spaces().map { SpaceSummary($0) })
     }
 
     private func searchReferences(_ arguments: LibraryBridgeRequest.Arguments) async throws -> LibraryBridgeResponse {
@@ -92,6 +107,7 @@ final class LibraryBridgeService {
             // Match All Media, which leaves out Spaces the user has hidden from it.
             items = allItems.filter { !$0.spaces.contains(where: \.hideFromAllMedia) }
         }
+        if arguments.unsorted == true { items.removeAll { !$0.spaces.isEmpty } }
         switch arguments.type {
         case nil, "": break
         case "image": items.removeAll(where: \.isVideo)
@@ -118,7 +134,7 @@ final class LibraryBridgeService {
         }
 
         let limit = min(max(arguments.limit ?? Self.maxThumbnails, 1), 50)
-        let shown = Array(items.prefix(limit))
+        let shown = Array(items.dropFirst(max(arguments.offset ?? 0, 0)).prefix(limit))
         let thumbnailCount = arguments.thumbnails == false ? 0 : Self.maxThumbnails
         let previews = await thumbnailFiles(for: Array(shown.prefix(thumbnailCount)))
         var notes: [String] = []
@@ -189,6 +205,108 @@ final class LibraryBridgeService {
     private struct Added: Encodable {
         let status: String
         let item: Summary
+    }
+
+    // MARK: - Organising
+
+    private func updateSpaces(_ arguments: LibraryBridgeRequest.Arguments) async throws -> LibraryBridgeResponse {
+        let ids = Set(arguments.ids ?? [])
+        guard (1...50).contains(ids.count) else {
+            throw LookupError(message: "Provide between 1 and 50 item IDs from search_references.")
+        }
+        guard [arguments.addTo, arguments.removeFrom].contains(where: { $0?.isEmpty == false }) else {
+            throw LookupError(message: "Provide add_to, remove_from or both.")
+        }
+        try await waitForSync()
+
+        // Check everything first, so a mistake never leaves the change half done.
+        let addTo = try arguments.addTo.flatMap { $0.isEmpty ? nil : try space(named: $0) }
+        let removeFrom = try arguments.removeFrom.flatMap { $0.isEmpty ? nil : try space(named: $0) }
+        guard addTo == nil || addTo?.id != removeFrom?.id else {
+            throw LookupError(message: "add_to and remove_from are the same space.")
+        }
+        let items = try ids.map { try item($0) }
+        try requireLocal(items.map { storage.metadataDir.appendingPathComponent("\($0.id).json") })
+
+        var changes: [LibraryBridgeSpaceChange] = []
+        var changed: [MediaItem] = []
+        for item in items {
+            let previous = item.orderedSpaceIDs
+            let added = addTo.map { item.addSpace($0) } ?? false
+            let removed = removeFrom.map { item.removeSpace(id: $0.id) } ?? false
+            guard added || removed else { continue }
+            changes.append(.init(itemId: item.id, previousSpaceIds: previous, addedSpaceId: added ? addTo?.id : nil))
+            changed.append(item)
+        }
+        if !changed.isEmpty {
+            try saveOrRollback()
+            let sidecars = MetadataSidecarService(storage: storage)
+            for item in changed { sidecars.writeSidecar(for: item) }
+            NotificationCenter.default.post(name: .libraryBridgeChangedSpaces, object: changes)
+        }
+        return try json(SpacesUpdated(
+            itemsChanged: changed.count, itemsAlreadyCorrect: items.count - changed.count,
+            spaces: [addTo, removeFrom].compactMap { $0 }.map { SpaceSummary($0) }))
+    }
+
+    private func createSpace(_ arguments: LibraryBridgeRequest.Arguments) async throws -> LibraryBridgeResponse {
+        let name = arguments.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard (1...100).contains(name.count) else {
+            throw LookupError(message: "Provide a name of up to 100 characters.")
+        }
+        try await waitForSync()
+        let spaces = try spaces()
+        if let existing = spaces.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            return try json(SpaceCreated(status: "already_exists", space: SpaceSummary(existing)))
+        }
+        try requireLocal([storage.baseURL.appendingPathComponent("spaces.json")])
+
+        let space = Space(name: name, order: (spaces.map(\.order).max() ?? -1) + 1)
+        context.insert(space)
+        try saveOrRollback()
+        MetadataSidecarService(storage: storage).writeSpaces(from: context)
+        NotificationCenter.default.post(name: .libraryBridgeChangedSpaces, object: [LibraryBridgeSpaceChange]())
+        return try json(SpaceCreated(status: "created", space: SpaceSummary(space)))
+    }
+
+    /// An AI app can open Snapwell itself, and its first request then arrives before the library has synced.
+    private func waitForSync() async throws {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !isLibrarySynced(), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        guard isLibrarySynced() else {
+            throw LookupError(message: "Snapwell is still syncing its library. Open its window and try again shortly.")
+        }
+    }
+
+    /// An online-only file may hold changes from another device that this Mac hasn't read yet.
+    private func requireLocal(_ files: [URL]) throws {
+        let missing = files.filter { state(of: $0) == .downloading }
+        guard !missing.isEmpty else { return }
+        for file in missing { DownloadRequester.shared.requestDownload(for: file, force: true) }
+        throw LookupError(message: "Nothing was changed. Snapwell is downloading the latest details from iCloud. "
+            + "Try again in a few seconds.")
+    }
+
+    private func saveOrRollback() throws {
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw LookupError(message: "Snapwell couldn't save this change.")
+        }
+    }
+
+    private struct SpacesUpdated: Encodable {
+        let itemsChanged: Int
+        let itemsAlreadyCorrect: Int
+        let spaces: [SpaceSummary]
+    }
+
+    private struct SpaceCreated: Encodable {
+        let status: String
+        let space: SpaceSummary
     }
 
     // MARK: - Images
@@ -392,6 +510,14 @@ final class LibraryBridgeService {
         let id: String
         let name: String
         let itemCount: Int
+        let hiddenFromAllMedia: Bool
+
+        @MainActor init(_ space: Space) {
+            id = space.id
+            name = space.name
+            itemCount = space.items.count
+            hiddenFromAllMedia = space.hideFromAllMedia
+        }
     }
 
     private struct Summary: Encodable {
@@ -433,4 +559,16 @@ final class LibraryBridgeService {
             embeddedVideoMetadata = item.embeddedVideoMetadata
         }
     }
+}
+
+/// One item whose Spaces an AI app changed, so the library window can offer Undo.
+struct LibraryBridgeSpaceChange: Sendable {
+    let itemId: String
+    let previousSpaceIds: [String]
+    let addedSpaceId: String?
+}
+
+extension Notification.Name {
+    /// The object is an array of `LibraryBridgeSpaceChange`, empty when only a Space was created.
+    static let libraryBridgeChangedSpaces = Notification.Name("libraryBridgeChangedSpaces")
 }

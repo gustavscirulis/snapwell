@@ -16,7 +16,7 @@ struct LibraryBridgeTests {
         let storage: MediaStorageService
         let service: LibraryBridgeService
 
-        @MainActor init(isUsingiCloud: Bool = false, thumbnailWait: Duration = .seconds(12)) throws {
+        @MainActor init(isUsingiCloud: Bool = false, thumbnailWait: Duration = .seconds(12), isSynced: Bool = true) throws {
             root = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-\(UUID().uuidString)")
             storage = MediaStorageService(baseURL: root, isUsingiCloud: isUsingiCloud)
             container = try ModelContainer(
@@ -24,7 +24,7 @@ struct LibraryBridgeTests {
                 configurations: ModelConfiguration(isStoredInMemoryOnly: true))
             service = LibraryBridgeService(
                 context: container.mainContext, search: SearchIndexService(), storage: storage,
-                thumbnailWait: thumbnailWait
+                thumbnailWait: thumbnailWait, isLibrarySynced: { isSynced }
             ) { [container] url, spaceId in
                 guard url.lastPathComponent != "broken" else { throw RemoteMediaDownload.DownloadError.failed(404) }
                 let item = MediaItem(mediaType: .image, filename: "added.png", width: 1, height: 1)
@@ -124,6 +124,78 @@ struct LibraryBridgeTests {
         #expect(await add("https://example.com/other.png", space: "missing").isError)
         #expect(await add("https://example.com/broken").isError)
         #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 2)
+    }
+
+    // MARK: - Organising
+
+    @Test("Items move between Spaces, and sidecars record it")
+    func updateSpaces() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let context = fixture.container.mainContext
+        let inbox = Space(name: "Inbox", order: 0), buttons = Space(name: "Buttons", order: 1)
+        context.insert(inbox)
+        context.insert(buttons)
+        let first = fixture.add("first", summary: "Forest", space: inbox)
+        let second = fixture.add("second", summary: "Forest")
+        let sidecars = MetadataSidecarService(storage: fixture.storage)
+        func update(_ ids: [String]?, add: String? = nil, remove: String? = nil) async -> LibraryBridgeResponse {
+            await fixture.service.respond(to: .init(
+                tool: .updateSpaces, arguments: .init(ids: ids, addTo: add, removeFrom: remove)))
+        }
+
+        #expect(try await fixture.ids(.init(unsorted: true)) == ["second"])
+        #expect(await !update(["first", "second"], add: "buttons", remove: "Inbox").isError)
+        #expect(first.orderedSpaceIDs == [buttons.id] && second.orderedSpaceIDs == [buttons.id])
+        #expect(sidecars.readSidecar(id: "first")?.spaceIds == [buttons.id])
+        #expect(try await fixture.ids(.init(unsorted: true)).isEmpty)
+
+        // One bad value changes nothing.
+        #expect(await update(["first", "missing"], remove: "Buttons").isError)
+        #expect(await update(["first"], add: "missing", remove: "Buttons").isError)
+        #expect(await update(["first"]).isError)
+        #expect(await update(nil, add: "Inbox").isError)
+        #expect(first.orderedSpaceIDs == [buttons.id])
+    }
+
+    @Test("Creating a Space saves it once and keeps the others")
+    func createSpace() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.container.mainContext.insert(Space(name: "Inbox", order: 4))
+        func create(_ name: String) async -> LibraryBridgeResponse {
+            await fixture.service.respond(to: .init(tool: .createSpace, arguments: .init(name: name)))
+        }
+
+        #expect(await create(" Buttons ").text.contains("\"created\""))
+        #expect(await create("buttons").text.contains("already_exists"))
+        #expect(await create("  ").isError)
+        let saved = MetadataSidecarService(storage: fixture.storage).readSpaces()
+        #expect(saved.map(\.name) == ["Inbox", "Buttons"])
+        #expect(saved.last?.order == 5)
+    }
+
+    @Test("Nothing is overwritten while a sidecar is only in iCloud")
+    func onlineOnlySidecar() async throws {
+        let fixture = try Fixture(isUsingiCloud: true)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.container.mainContext.insert(Space(name: "Inbox", order: 0))
+        let item = fixture.add("cloud", summary: "Forest")
+        let sidecar = fixture.storage.metadataDir.appendingPathComponent("cloud.json")
+        try Data().write(to: ICloudFile.placeholderURL(for: sidecar))
+
+        let response = await fixture.service.respond(to: .init(
+            tool: .updateSpaces, arguments: .init(ids: ["cloud"], addTo: "Inbox")))
+        #expect(response.isError && response.text.contains("iCloud"))
+        #expect(item.spaces.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: sidecar.path))
+    }
+
+    @Test("Space arguments use the names in the tool schema")
+    func spaceArgumentNames() throws {
+        let arguments = try JSONDecoder().decode(
+            LibraryBridgeRequest.Arguments.self, from: Data(#"{"ids":["a"],"add_to":"x","remove_from":"y"}"#.utf8))
+        #expect(arguments == .init(ids: ["a"], addTo: "x", removeFrom: "y"))
     }
 
     @Test("Links to this Mac, its network or anything but HTTPS are refused", arguments: [
@@ -301,15 +373,15 @@ struct LibraryBridgeTests {
         #expect(try reply(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
     }
 
-    @Test("Only add_media is listed as writing, and no tool as destructive")
+    @Test("Tools that write are listed as writing, and only changes to existing items as destructive")
     func toolList() throws {
         let result = try #require(try reply(#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#)?["result"] as? [String: Any])
         let tools = try #require(result["tools"] as? [[String: Any]])
         #expect(Set(tools.compactMap { $0["name"] as? String }) == Set(LibraryBridgeRequest.Tool.allCases.map(\.rawValue)))
         for tool in tools {
             let annotations = try #require(tool["annotations"] as? [String: Any])
-            #expect(annotations["readOnlyHint"] as? Bool == (tool["name"] as? String != "add_media"))
-            #expect(annotations["destructiveHint"] as? Bool == false)
+            #expect(annotations["readOnlyHint"] as? Bool == !["add_media", "create_space", "update_spaces"].contains(tool["name"] as? String))
+            #expect(annotations["destructiveHint"] as? Bool == (tool["name"] as? String == "update_spaces"))
         }
     }
 

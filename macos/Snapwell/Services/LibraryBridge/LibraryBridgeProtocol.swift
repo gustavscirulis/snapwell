@@ -25,6 +25,8 @@ struct LibraryBridgeRequest: Codable, Equatable, Sendable {
         case view = "view_reference"
         case listSpaces = "list_spaces"
         case add = "add_media"
+        case updateSpaces = "update_spaces"
+        case createSpace = "create_space"
     }
 
     var tool: Tool
@@ -38,6 +40,18 @@ struct LibraryBridgeRequest: Codable, Equatable, Sendable {
         var id: String?
         var thumbnails: Bool?
         var url: String?
+        var unsorted: Bool?
+        var offset: Int?
+        var ids: [String]?
+        var addTo: String?
+        var removeFrom: String?
+        var name: String?
+
+        enum CodingKeys: String, CodingKey {
+            case query, space, type, limit, id, thumbnails, url, unsorted, offset, ids, name
+            case addTo = "add_to"
+            case removeFrom = "remove_from"
+        }
     }
 }
 

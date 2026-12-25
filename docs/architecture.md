@@ -90,15 +90,19 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
   the protocol and forwards each tool call to the app over a Unix socket in the group container.
   It must never print anything else to stdout.
 - `LibraryBridgeServer` owns the socket. `LibraryBridgeService` answers from the main SwiftData
-  context and the app-level `SearchIndexService` shared with the library window. It never changes or
-  deletes existing items.
-- `add_media` is the only tool that writes. It takes a public HTTPS media link or X post and runs
+  context and the app-level `SearchIndexService` shared with the library window. It never deletes
+  anything.
+- `add_media`, `update_spaces` and `create_space` are the only tools that write. `add_media` takes a public HTTPS media link or X post and runs
   the normal `ImportService` pipeline, including sidecars and analysis. An agent can be steered by
   text it reads, so `RemoteMediaDownload` refuses other schemes, sign-ins, custom ports and any
   address on this Mac or its local network, checks every redirect, sends no cookies and stops at
   100 MB. The same link is never added twice. For files on
   the Mac it accepts no path. Without a link it returns the `queue/` folder, so an agent can only
   add files that it can already read itself.
+- `update_spaces` moves up to 50 existing items in or out of Spaces, and `create_space` adds an empty
+  one. Renaming, reordering and deleting Spaces stay in the app. Both tools wait for the library's
+  first sync and refuse to overwrite an online-only sidecar, so they can't undo another device's
+  changes. `ContentView` then adds Undo, Space icons and re-analysis for Spaces with guidance.
 - `ImportQueue` imports supported files from `queue/` once they stop changing, then removes them.
   It works whether or not the MCP server is on. Files that fail stay in the folder, and online-only
   files are skipped so that a second Mac doesn't import them too.
