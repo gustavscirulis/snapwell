@@ -12,10 +12,9 @@ submission, verification, public records and scoped cleanup to the agent. The ag
 
 1. Reads Apple state and private receipts first, resuming existing work rather than uploading
    another build. Prepares each platform's next patch/build and drafts its checked-in notes.
-2. Reuses the passing PR validation for unchanged app/test/build inputs. A version-only bump
-   does not require another native run. Local native runs save verified evidence automatically;
-   missing evidence triggers local validation. Commits the prepared versions/notes before
-   any Terminal handoff.
+2. Adds the `full-tests` label to the release PR once the last native change is in, and waits for
+   both platforms to pass on GitHub. A version-only bump doesn't need another run. Commits the
+   prepared versions/notes before any Terminal handoff.
 3. Runs the release itself where Apple services permit. If the sandbox blocks native signing,
    supplies this single command from the prepared workspace root:
 
@@ -43,27 +42,18 @@ do not run another upload merely to verify the new handoff command.
 
 ## Validation reuse
 
-Plan the full run for the final candidate while its PR is open. Keep ordinary development
-checks focused. On the Mac that will upload, use the same local account and validation
-directory for testing and release. A new checkout can reuse those results.
+Run the full suites once, on GitHub, for the final candidate:
 
-1. Before Mac validation, check `command -v xcodegen`. If generation reports missing base,
-   configuration or platform settings, stop and inspect the generated diff. A symlink can
-   separate XcodeGen from its bundled presets. Put the real installation’s bin directory
-   first on PATH for testing, preparation and upload. Regenerate with
-   `(cd macos && xcodegen generate && scripts/post-xcodegen.sh)` and confirm the build
-   settings are intact.
-2. Run `./dev.sh test --platform all --suite all` for two unverified platforms. Use
-   `--platform macos` or `--platform ios` for a single platform. Focused runs and direct
-   Xcode tests help diagnose regressions but do not save complete release evidence.
-3. Check each platform’s native counts in the reported summary. Record the result in
-   the PR and keep raw evidence private. After a version-only bump, go straight to the
-   release command. Explicitly selecting native tests runs them again.
-4. If a UI test misses a tap, inspect the failing screenshot and accessibility hierarchy
-   in the xcresult. Check whether the expected screen opened or the control changed.
-   Investigate reproducible failures before retrying. Use a dedicated, fully booted
-   simulator and rerun the affected platform’s complete suite after resolving the issue.
-   Never combine partial runs or discard a newer failure to qualify an older pass.
+1. Add the `full-tests` label to the PR after the last native change. Version, notes and record
+   commits don't change the tested inputs, so they need no new run.
+2. Record the counts in the PR. If a test fails, investigate it before running again. Never
+   combine partial runs or discard a newer failure to qualify an older pass.
+3. Run the release command. It looks up GitHub's result for exactly the code being released and
+   checks the run, its repository, the tested commit, the fingerprint and the counts. It runs the
+   suites on the Mac only if there is no matching result.
+
+XcodeGen presets are checked after generation. If the command reports missing presets, put a
+complete XcodeGen install first on PATH and discard the generated project changes.
 
 Native runs require actual xcresult summaries with positive test counts and zero failures
 or skips. Passing evidence is stored with private permissions outside workspaces under
@@ -76,25 +66,18 @@ A newer failed or incomplete native run blocks release reuse of an older pass fo
 inputs. An intentional fresh `dev.sh test` run can replace it after all tests pass. Missing
 evidence requires validation; a successful archive is never substituted for passing tests.
 
-Local native runs save verified evidence automatically. Release commands reuse matching
-evidence or run the required local suites when evidence is missing.
+Complete local native runs also save evidence automatically.
 `SNAPWELL_VALIDATION_STATE_DIR` can select a private directory outside the repository for tests.
 
-Optionally import evidence from a historical successful Quality run while its artifact
-is still retained:
+To import a specific run by hand:
 
 ```bash
 python3 scripts/native_validation.py import-ci --run RUN_ID
 ```
 
-This reads GitHub's historical successful Quality run and retained artifact directly, checks its tested
-Git commit and native fingerprints against Git source, validates counts, and saves only the
-allowlisted evidence privately. It does not trust a pasted success claim or import arbitrary
-logs. Imported evidence survives workspace removal and artifact expiration; this optional
-compatibility path is not required for local PR or release validation.
-
-There are no GitHub validation workflows or new CI artifacts. A credentialed hosted release
-runner is not configured or required for the local handoff.
+It does not trust a pasted success claim, arbitrary logs, or runs from forks. Imported evidence
+survives workspace removal and artifact expiration. GitHub holds no signing credentials and
+doesn't build releases.
 
 ## Archives, interruptions and cleanup
 

@@ -20,13 +20,28 @@ changes skip native validation. Run `bash scripts/setup.sh` to install tracked h
 existing custom hooksPath is preserved with integration instructions. Both agents use the
 same commands; no Claude-only hook masks exit status.
 
-Pre-commit runs the headless tooling and core suites, using `--reuse-passing --staged`.
-Native and UI tests run locally when the change's scope or risk makes them relevant, rather
-than automatically on every edit, handoff or commit. Prefer the narrowest useful selection;
-copy, icon, spacing and other visual-only changes normally need inspection or a direct preview,
-not a click-through suite. A full validation run records reusable headless results, so committing
-tested files does not rerun those checks. Successful native runs also verify actual xcresult
-counts and save private input-bound evidence for release reuse.
+The pre-commit hook runs only the privacy scan. GitHub runs the tests, so nothing runs twice.
+
+## Tests on GitHub
+
+`.github/workflows/tests.yml` runs on every pull request, on GitHub's free hosted Macs:
+
+- **Checks:** the privacy scan, and the Python tooling tests when tooling changed.
+- **Mac** and **iPhone:** logic tests, side by side, only for platforms the PR changes. Website,
+  documentation and version-only changes skip both.
+- **Tooling:** the Swift release client and core suite, only when `scripts/` or `tools/` changed.
+  Every core test also runs in a hosted native suite, so it isn't repeated for app changes.
+- **Result:** one check that passes only if every needed job passed. Require this one on `main`.
+
+A new push cancels the previous run. Merging doesn't run the tests again.
+
+Add the `full-tests` label to run both complete suites, including UI tests, once on the current
+commit. To run them again after a change, remove the label and add it again. Each platform's
+result is saved with a fingerprint of the code it tested, and a release on the Mac finds and
+reuses it. See [release validation](workflows/release-automation.md#validation-reuse).
+
+Read a failed job with `gh api repos/{owner}/{repo}/actions/jobs/{job_id}/logs`. The log lists
+failed tests and compiler errors.
 
 Headless results include content fingerprints of their source, test, fixture, configuration
 and runner inputs plus the Swift/Python toolchain and host OS version. Documentation-only
@@ -48,14 +63,10 @@ already passed it. Reuse passing native evidence at the PR gate when the app, na
 and their build/test configuration have not changed; a headless-reuse-only runner change
 requires tooling verification, not another run of unchanged native suites.
 
-## Before creating a PR
+## Before merging a PR
 
-Follow the risk-based verification guidance in `CLAUDE.md`, including for draft PRs. Agents
-run only checks that provide meaningful evidence for the actual change. Use full affected-
-platform suites for broad or cross-cutting work, release validation, explicit requests, or
-when focused checks are insufficient. If a required native check is blocked, explain the
-blocker and hand off that same focused command. Required checks must pass against the latest
-relevant code; builds, skips and unavailable services are not passes.
+Follow the table in `CLAUDE.md`. Required checks must pass against the latest relevant code;
+builds, skips and unavailable services are not passes.
 
 ## The test app
 
@@ -208,18 +219,8 @@ an environment with native test-service access, such as a normal local Terminal 
 Automation builds omit the app icon because Icon Studio export can require unavailable
 Xcode services; release icon/signing checks still occur during the real archive.
 
-## Local validation and privacy
+## Evidence privacy
 
-All testing and privacy checks run locally. There are no GitHub Actions validation workflows
-or artifact uploads. Pre-commit runs the headless tooling/core checks and scans the staged
-snapshot; pre-push scans outgoing history. See
-[public repository hygiene](workflows/public-repository.md).
-
-Before opening a native PR, choose checks based on the change's risk as described above;
-`./dev.sh test --platform changed --suite all` is reserved for changes that warrant a full
-native/UI gate. Native runs save verified evidence for unchanged inputs. Release commands
-reuse complete evidence or run the required full local suites when it is missing. Partial
-test selections never produce complete-suite release evidence.
-
-Importing evidence from a historical successful Quality run remains optional while its
-artifact is retained; see [release automation](workflows/release-automation.md#validation-reuse).
+Workflow logs are public. The workflow prints test names, failures and compiler errors from
+synthetic fixtures, and uploads only pass counts and fingerprints. It has no secrets and
+read-only repository access. See [public repository hygiene](workflows/public-repository.md).

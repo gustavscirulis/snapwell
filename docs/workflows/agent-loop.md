@@ -4,7 +4,7 @@
 2. Read only the relevant routed documentation and inspect the existing implementation.
 3. For substantial changes, keep `.context/handoff-<task>.md`: goal, decisions, files investigated, validation and remaining gaps. Durable product requirements belong in committed docs.
 4. Reproduce bugs and implement the smallest robust change. Keep storage writes and state ownership in their existing services. If the first fix fails, inspect logs/runtime evidence before guessing again.
-5. Run targeted checks while working and affected-platform logic/UI checks before handoff. Classify toolchain failures separately from assertions or crashes.
+5. Push a draft PR so GitHub compiles and tests it. Follow the table in `CLAUDE.md` for where each check runs. Classify toolchain failures separately from assertions or crashes.
 6. Review the diff against the goal. Risky changes also need a [second review](#second-review-for-risky-changes) before the PR is ready to merge.
 7. Resolve high-severity findings before handoff. Record actionable lower-risk follow-ups without expanding the current task.
 8. Run the public-content checks against the staged snapshot and outgoing commits, verify no-reply Git identities, and review the public PR text/artifact scope. Release work additionally requires the Apple read-back audit, private evidence backup, scoped cleanup and committed status records.
