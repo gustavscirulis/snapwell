@@ -47,6 +47,7 @@ enum MigrationService {
 
     // MARK: - Migrate from Application Support
 
+    @MainActor
     private static func migrateFromAppSupport(oldBase: URL, context: ModelContext) {
         let fm = FileManager.default
         let storage = MediaStorageService.shared
