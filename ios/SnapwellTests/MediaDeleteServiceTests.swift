@@ -68,6 +68,22 @@ struct MediaDeleteServiceTests {
         #expect(FileManager.default.fileExists(atPath: sidecar.path))
     }
 
+    @Test("An online-only item moves to trash without downloading")
+    func onlineOnlyItemMovesToTrash() throws {
+        let root = try makeTempRoot()
+        defer { cleanup(root) }
+        let fm = FileManager.default
+        let paths = ["images/.photo.png.icloud", "metadata/item1.json", "thumbnails/.item1.jpg.icloud"]
+        for path in paths { try createDummyFile(at: root.appendingPathComponent(path)) }
+
+        try MediaDeleteService.moveToTrash(filename: "photo.png", id: "item1", rootURL: root)
+
+        for path in paths {
+            #expect(!fm.fileExists(atPath: root.appendingPathComponent(path).path))
+            #expect(fm.fileExists(atPath: root.appendingPathComponent(".trash/\(path)").path))
+        }
+    }
+
     @Test("Handles only image file existing")
     func onlyImageExists() throws {
         let root = try makeTempRoot()
