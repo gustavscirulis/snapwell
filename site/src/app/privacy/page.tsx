@@ -100,12 +100,17 @@ export default function PrivacyPage() {
             </p>
             <p className="mt-3">
               The server runs only on your Mac and has no network listener.
-              What a connected app reads, including images, descriptions, and
-              Space names, is handled by that app and may be sent to its
+              What a connected app reads, including images, descriptions,
+              tags, source links, and Space names, is handled by that app and may be sent to its
               provider under{" "}
               <strong>that provider&rsquo;s privacy policy</strong>. It never
               passes through Snapwell infrastructure. You can turn access off
               at any time in Settings &gt; MCP.
+            </p>
+            <p className="mt-3">
+              When a connected app adds media from a public web link, Snapwell
+              downloads the file directly from that site, or through X&rsquo;s
+              public post service for X posts.
             </p>
           </section>
 
