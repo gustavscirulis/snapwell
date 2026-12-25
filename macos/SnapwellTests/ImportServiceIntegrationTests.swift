@@ -79,7 +79,7 @@ struct ImportServiceIntegrationTests {
         let importer = ImportService(storage: storage, sidecarService: sidecarService)
         for link in ["https://127.0.0.1/a.png", "file:///System/Library/a.png"] {
             await #expect(throws: RemoteMediaDownload.DownloadError.notPublic) {
-                try await importer.importPublicLink(try #require(URL(string: link)), into: context, spaceId: nil)
+                _ = try await importer.importPublicLink(try #require(URL(string: link)), into: context, spaceId: nil)
             }
         }
         #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 0)
@@ -262,7 +262,7 @@ struct ImportServiceIntegrationTests {
 
         let importService = ImportService(storage: storage, sidecarService: sidecarService)
         await #expect(throws: ImportService.ImportError.self) {
-            try await importService.importSingleFile(tempFile, into: context, spaceId: nil)
+            _ = try await importService.importSingleFile(tempFile, into: context, spaceId: nil)
         }
     }
 }

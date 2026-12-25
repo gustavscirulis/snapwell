@@ -128,6 +128,7 @@
 		DC2D46F1FBC0A1D809870B07 /* MasonryGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE63F766C86D6562165C6B5B /* MasonryGridView.swift */; };
 		DD910242877CD99EA317CA5B /* GuidanceFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2700035B780720C33939D553 /* GuidanceFallbackTests.swift */; };
 		DE7EC204E9A329E5FD5871FF /* SearchIndexServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9158618655DF9A31EC391C5 /* SearchIndexServiceTests.swift */; };
+		DF52D5A3D1BBA9F39FD16A19 /* RemoteMediaDownload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C7A5B1901598744946F10D4 /* RemoteMediaDownload.swift */; };
 		DFDD0468DFE666B58FCE1777 /* ShareStagingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9313BC2A5C91A3C2A5143F08 /* ShareStagingTests.swift */; };
 		DFEAB01E0704F548CDCA6807 /* GridColumnPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32A2E616ABD005500DB216AB /* GridColumnPreferences.swift */; };
 		E1DC3EB99E04D1E64E32D596 /* TwitterVideoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E22CBB3A705B993A43A6B920 /* TwitterVideoService.swift */; };
@@ -142,6 +143,7 @@
 		F683B1B58501B0B7E68DC341 /* ICloudFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E7243DBB2086E5040DE7D7 /* ICloudFile.swift */; };
 		F8B4355C9F1B2533DB22B3CA /* ModelDiscoveryScoringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C67A00EB7CEFFA7301DA40E /* ModelDiscoveryScoringTests.swift */; };
 		FC3BD974ABE5EEE5B90B8DB7 /* SpaceGuidanceResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D48083A06C75DA2A6BF76061 /* SpaceGuidanceResolverTests.swift */; };
+		FC902B3B364D11D31A865551 /* ImportQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6683990E2AFFB29041AC69B /* ImportQueue.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -195,6 +197,7 @@
 		179E8A286C0CDB56CA52FE20 /* MasonryLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonryLayoutTests.swift; sourceTree = "<group>"; };
 		1B8B132E7958F30D1D689F0D /* ImportServiceIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportServiceIntegrationTests.swift; sourceTree = "<group>"; };
 		1C5AE4D137F33E896695E5B8 /* AutomationEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationEnvironment.swift; sourceTree = "<group>"; };
+		1C7A5B1901598744946F10D4 /* RemoteMediaDownload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMediaDownload.swift; sourceTree = "<group>"; };
 		1E41F0830F2E9F59CBE91686 /* AppearanceMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceMode.swift; sourceTree = "<group>"; };
 		21FA0BC24A2C36986BD66E53 /* TestTags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestTags.swift; sourceTree = "<group>"; };
 		23531C55E11DF51B4F54E8DD /* MetadataSidecarService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataSidecarService.swift; sourceTree = "<group>"; };
@@ -299,6 +302,7 @@
 		D3D3F4EFB292605BF8E91629 /* TopCroppedImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopCroppedImageTests.swift; sourceTree = "<group>"; };
 		D48083A06C75DA2A6BF76061 /* SpaceGuidanceResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceGuidanceResolverTests.swift; sourceTree = "<group>"; };
 		D59524C28B7B62DA5FE4E975 /* KeychainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
+		D6683990E2AFFB29041AC69B /* ImportQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportQueue.swift; sourceTree = "<group>"; };
 		D7E3B1375DB3958802F3B9E6 /* GridItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridItemView.swift; sourceTree = "<group>"; };
 		DDC51089799C3A318B3FAA5A /* ContainerScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerScanner.swift; sourceTree = "<group>"; };
 		E22CBB3A705B993A43A6B920 /* TwitterVideoService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwitterVideoService.swift; sourceTree = "<group>"; };
@@ -407,6 +411,7 @@
 				EC594295DE82F5F37FCD32AE /* ElectronImportService.swift */,
 				3A6DF0F95690114554EABB8F /* iCloudDownloadManager.swift */,
 				C83B72B2B9E131D1D8B248B8 /* ImageCacheService.swift */,
+				D6683990E2AFFB29041AC69B /* ImportQueue.swift */,
 				F1D302049D87B8F57C5CFD77 /* ImportService.swift */,
 				D59524C28B7B62DA5FE4E975 /* KeychainService.swift */,
 				3484F5384581ECA2CD9F0758 /* KeySyncCrypto.swift */,
@@ -505,6 +510,7 @@
 				76D73CC883E7CB7F8CE96A6A /* LibraryBridgeServer.swift */,
 				94D6A910DD4B61F1D262A5AD /* LibraryBridgeService.swift */,
 				40180EBE5E7B119BB8984208 /* MCPMessageHandler.swift */,
+				1C7A5B1901598744946F10D4 /* RemoteMediaDownload.swift */,
 			);
 			path = LibraryBridge;
 			sourceTree = "<group>";
@@ -845,6 +851,7 @@
 				44F345BB72EC0E2FCF509E69 /* GridItemView.swift in Sources */,
 				F683B1B58501B0B7E68DC341 /* ICloudFile.swift in Sources */,
 				4E872C6F11E84EDE0C5DE6CA /* ImageCacheService.swift in Sources */,
+				FC902B3B364D11D31A865551 /* ImportQueue.swift in Sources */,
 				73E5E1C16A2C48FA5DCF996A /* ImportService.swift in Sources */,
 				715F69676042A38FD8330FBD /* KeySyncCrypto.swift in Sources */,
 				730E9AC528F397E48E7727E1 /* KeySyncService.swift in Sources */,
@@ -871,6 +878,7 @@
 				722F339AD615BC5AFB05E161 /* OllamaClient.swift in Sources */,
 				7D1C43299B71590C1F337F9B /* PatternPill.swift in Sources */,
 				918B1E971BFF69B8C168060C /* PromptsSettingsTab.swift in Sources */,
+				DF52D5A3D1BBA9F39FD16A19 /* RemoteMediaDownload.swift in Sources */,
 				886BDBC1775731E794DEF09D /* SearchIndexService.swift in Sources */,
 				8174165A5186645E5E802A8A /* SelectionBadge.swift in Sources */,
 				1378BCD1011B8782BC0D3D4B /* SettingsView.swift in Sources */,

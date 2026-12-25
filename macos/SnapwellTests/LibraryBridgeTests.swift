@@ -301,12 +301,16 @@ struct LibraryBridgeTests {
         #expect(try reply(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
     }
 
-    @Test("Every tool is listed as read-only")
+    @Test("Only add_media is listed as writing, and no tool as destructive")
     func toolList() throws {
         let result = try #require(try reply(#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#)?["result"] as? [String: Any])
         let tools = try #require(result["tools"] as? [[String: Any]])
         #expect(Set(tools.compactMap { $0["name"] as? String }) == Set(LibraryBridgeRequest.Tool.allCases.map(\.rawValue)))
-        #expect(tools.allSatisfy { ($0["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true })
+        for tool in tools {
+            let annotations = try #require(tool["annotations"] as? [String: Any])
+            #expect(annotations["readOnlyHint"] as? Bool == (tool["name"] as? String != "add_media"))
+            #expect(annotations["destructiveHint"] as? Bool == false)
+        }
     }
 
     @Test("Tool calls return text and an image block; bad calls return errors")
