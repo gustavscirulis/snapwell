@@ -1,9 +1,15 @@
 import Image from "next/image";
 
-const houses = [
-  { src: "/mcp/living.webp", alt: "Living room under an exposed wood ceiling", width: 640, height: 427 },
-  { src: "/mcp/corridor.webp", alt: "Glass corridor with wood walls and beams", width: 640, height: 427 },
-  { src: "/mcp/garden.webp", alt: "Garden beneath an overhanging wood roof", width: 512, height: 640 },
+const shelves = [
+  { src: "/mcp/round-shelf.webp", alt: "Two wood shelves on a round slatted panel", width: 736, height: 736 },
+  { src: "/mcp/slat-shelves.webp", alt: "Four oak shelves with ceramic vases", width: 600, height: 900 },
+  { src: "/mcp/plant-shelf.webp", alt: "Staggered wood shelves full of plants", width: 427, height: 640 },
+];
+
+const buttons = [
+  { src: "/mcp/recorder.webp", alt: "Round dark buttons around a glowing red record button", width: 640, height: 640 },
+  { src: "/mcp/explore-menu.webp", alt: "A stack of dark pill buttons with one highlighted", width: 640, height: 640 },
+  { src: "/mcp/lens.webp", alt: "Dark camera controls with a lens aperture dial", width: 640, height: 640 },
 ];
 
 function ClaudeMark({ className }: { className?: string }) {
@@ -22,80 +28,72 @@ function ChatGPTMark({ className }: { className?: string }) {
   );
 }
 
-const actions = [
-  { title: "Saved a video", detail: "From an X post, described and tagged by Snapwell" },
-  { title: "Created a Space", detail: "Wood ceilings" },
-  { title: "Organized 3 photos", detail: "Added to Wood ceilings" },
-];
-
-function AppWindow({
+function Chat({
   mark,
   app,
-  children,
+  prompt,
+  action,
+  answer,
+  images,
 }: {
   mark: React.ReactNode;
   app: string;
-  children: React.ReactNode;
+  prompt: string;
+  action: string;
+  answer: string;
+  images: typeof shelves;
 }) {
   return (
-    <div className="rounded-xl bg-[#1b1b1f] p-5 text-sm leading-relaxed shadow-[0_36px_72px_-16px_rgba(0,0,0,0.9)] sm:p-6">
-      <div className="flex items-center gap-2.5 text-[15px] font-medium">
+    <div className="rounded-xl bg-[#17171a] p-5 text-[15px] leading-relaxed shadow-[0_36px_72px_-16px_rgba(0,0,0,0.9)] sm:p-6">
+      <h3 className="flex items-center gap-3 text-[17px] font-medium">
         {mark}
         {app}
+      </h3>
+      <p className="mt-6 ml-auto w-fit max-w-[88%] rounded-xl bg-[#2c2c32] px-4 py-2.5">
+        {prompt}
+      </p>
+      <p className="mt-6 flex items-center gap-2 text-[13px] text-muted">
+        <Image src="/icon.png" alt="" width={36} height={36} className="h-[18px] w-[18px]" />
+        {action}
+      </p>
+      <p className="mt-2">{answer}</p>
+      <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-2.5">
+        {images.map((image) => (
+          <Image
+            key={image.src}
+            src={image.src}
+            alt={image.alt}
+            width={image.width}
+            height={image.height}
+            quality={90}
+            sizes="320px"
+            className="aspect-square w-full rounded-[10px] object-cover"
+          />
+        ))}
       </div>
-      {children}
     </div>
   );
 }
 
-/* One real library window with both apps in front of it. The photos are in the
-   library behind them, and a real search returns them. Claude can show images
-   it gets back. ChatGPT doesn't reliably, so its side stays text only. */
 export function McpVisual() {
   return (
-    <figure className="mt-12">
-      <Image
-        src="/mcp/library.webp"
-        alt="The Snapwell library on a Mac, with three photos of houses with wood ceilings among other saved images"
-        width={2518}
-        height={1484}
-        quality={90}
-        sizes="(min-width: 1200px) 1152px, (min-width: 768px) 100vw, 768px"
-        className="aspect-[4/3] w-full rounded-xl object-cover object-left-top md:rounded-[26px] md:aspect-[2518/1484]"
+    <div className="mt-12 grid gap-5 lg:grid-cols-2 lg:gap-6">
+      <Chat
+        mark={<ClaudeMark className="h-6 w-6" />}
+        app="Claude"
+        prompt="Find wood shelf ideas in my Snapwell library"
+        action="Searched Snapwell"
+        answer="These three fit best:"
+        images={shelves}
       />
-      <div className="relative -mt-12 grid gap-5 px-3 md:-mt-[20%] md:grid-cols-2 md:gap-6 md:px-10">
-        <AppWindow mark={<ClaudeMark className="h-5 w-5" />} app="Claude">
-          <p className="mt-5">Found 3 photos in Snapwell</p>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            {houses.map((house) => (
-              <Image
-                key={house.src}
-                src={house.src}
-                alt={house.alt}
-                width={house.width}
-                height={house.height}
-                quality={90}
-                sizes="320px"
-                className="aspect-square w-full rounded-[10px] object-cover"
-              />
-            ))}
-          </div>
-          <p className="mt-3 text-muted">
-            Wooden ceiling, exposed beams, glass facade
-          </p>
-        </AppWindow>
-
-        <AppWindow mark={<ChatGPTMark className="h-5 w-5" />} app="ChatGPT">
-          <ul className="mt-5 flex flex-col gap-5">
-            {actions.map((action) => (
-              <li key={action.title}>
-                <p>{action.title}</p>
-                <p className="text-muted">{action.detail}</p>
-              </li>
-            ))}
-          </ul>
-        </AppWindow>
-      </div>
-    </figure>
+      <Chat
+        mark={<ChatGPTMark className="h-6 w-6" />}
+        app="ChatGPT"
+        prompt="Put my dark button references in a new Space"
+        action="Organized Snapwell"
+        answer="Done. These are now in Dark buttons:"
+        images={buttons}
+      />
+    </div>
   );
 }
