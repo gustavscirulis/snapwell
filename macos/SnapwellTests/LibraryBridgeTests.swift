@@ -478,6 +478,13 @@ struct LibraryBridgeTests {
         }
     }
 
+    @Test("JSON for other apps starts the helper")
+    func jsonConfiguration() throws {
+        let json = try AIAppSetup.jsonConfiguration(helperPath: "/A B/snapwell-mcp")
+        let servers = try JSONDecoder().decode([String: [String: [String: String]]].self, from: Data(json.utf8))
+        #expect(servers == ["mcpServers": ["snapwell": ["command": "/A B/snapwell-mcp"]]])
+    }
+
     @Test("Claude extension is a valid ZIP that points at the helper")
     func claudeExtension() throws {
         #expect(StoredZip.crc32(Data("123456789".utf8)) == 0xCBF4_3926)

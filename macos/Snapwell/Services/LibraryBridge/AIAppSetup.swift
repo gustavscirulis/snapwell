@@ -16,7 +16,7 @@ enum AIAppSetup {
             case .wrongFolder:
                 "Choose the folder named .codex in your home folder. Open ChatGPT once if you don't see it."
             case .unsupportedConfiguration:
-                "Snapwell couldn't update ChatGPT's settings safely. Use Copy Command below to add it in ChatGPT."
+                "Snapwell couldn't update ChatGPT's settings safely. Click Set Up next to Other apps, then add the command in ChatGPT."
             }
         }
     }
@@ -135,9 +135,17 @@ enum AIAppSetup {
 
     // MARK: - Other apps
 
-    static func copyHelperPath() {
+    /// The `mcpServers` format that Cursor and many other apps read from a JSON settings file.
+    nonisolated static func jsonConfiguration(helperPath: String) throws -> String {
+        let configuration = ["mcpServers": ["snapwell": ["command": helperPath]]]
+        let json = try JSONSerialization.data(
+            withJSONObject: configuration, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return String(decoding: json, as: UTF8.self)
+    }
+
+    static func copy(_ text: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(helperURL.path, forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }
 

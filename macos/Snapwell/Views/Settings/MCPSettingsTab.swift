@@ -5,7 +5,7 @@ struct MCPSettingsTab: View {
     @AppStorage(LibraryBridgeServer.enabledKey) private var isEnabled = false
     @State private var claudeStatus: String?
     @State private var chatGPTStatus: String?
-    @State private var didCopy = false
+    @State private var isShowingOtherApps = false
     @State private var claudeIcon = AIAppSetup.appIcon(AIAppSetup.claudeBundleIDs)
     @State private var chatGPTIcon = AIAppSetup.appIcon(AIAppSetup.chatGPTBundleIDs)
 
@@ -34,10 +34,9 @@ struct MCPSettingsTab: View {
                         .accessibilityLabel("Connect ChatGPT")
                 }
                 row("Other apps", icon: nil, status: nil) {
-                    Button(didCopy ? "Copied" : "Copy Command") {
-                        AIAppSetup.copyHelperPath()
-                        didCopy = true
-                    }
+                    Button("Set Up") { isShowingOtherApps = true }
+                        .accessibilityLabel("Set up other apps")
+                        .popover(isPresented: $isShowingOtherApps, arrowEdge: .bottom) { OtherAppsSetup() }
                 }
             }
             .disabled(!isEnabled)
@@ -97,6 +96,55 @@ struct MCPSettingsTab: View {
             } catch {
                 chatGPTStatus = error.localizedDescription
             }
+        }
+    }
+}
+
+private struct OtherAppsSetup: View {
+    private enum Copied { case command, json }
+    @State private var copied: Copied?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Add Snapwell in the other app")
+                .font(.headline)
+
+            option(
+                "If it has a form for adding MCP servers",
+                detail: "Name it Snapwell, choose STDIO or Local, and paste this as the command. Leave everything else empty.",
+                button: copied == .command ? "Copied" : "Copy Command"
+            ) {
+                AIAppSetup.copy(AIAppSetup.helperURL.path)
+                copied = .command
+            }
+
+            option(
+                "If it uses a JSON file, like Cursor",
+                detail: "Paste this into the app's MCP settings file. If the file already lists servers, add only the \u{201C}snapwell\u{201D} part.",
+                button: copied == .json ? "Copied" : "Copy JSON"
+            ) {
+                guard let json = try? AIAppSetup.jsonConfiguration(helperPath: AIAppSetup.helperURL.path) else { return }
+                AIAppSetup.copy(json)
+                copied = .json
+            }
+
+            Text("Then restart the app.")
+                .foregroundStyle(.secondary)
+        }
+        .padding(20)
+        .frame(width: 360)
+    }
+
+    private func option(
+        _ title: String, detail: String, button: String, action: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+            Text(detail)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(button, action: action)
         }
     }
 }
