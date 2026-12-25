@@ -43,6 +43,28 @@ do not run another upload merely to verify the new handoff command.
 
 ## Validation reuse
 
+Plan the full run for the final candidate while its PR is open. Keep ordinary development
+checks focused. On the Mac that will upload, use the same local account and validation
+directory for testing and release. A new checkout can reuse those results.
+
+1. Before Mac validation, check `command -v xcodegen`. If generation reports missing base,
+   configuration or platform settings, stop and inspect the generated diff. A symlink can
+   separate XcodeGen from its bundled presets. Put the real installation’s bin directory
+   first on PATH for testing, preparation and upload. Regenerate with
+   `(cd macos && xcodegen generate && scripts/post-xcodegen.sh)` and confirm the build
+   settings are intact.
+2. Run `./dev.sh test --platform all --suite all` for two unverified platforms. Use
+   `--platform macos` or `--platform ios` for a single platform. Focused runs and direct
+   Xcode tests help diagnose regressions but do not save complete release evidence.
+3. Check each platform’s native counts in the reported summary. Record the result in
+   the PR and keep raw evidence private. After a version-only bump, go straight to the
+   release command. Explicitly selecting native tests runs them again.
+4. If a UI test misses a tap, inspect the failing screenshot and accessibility hierarchy
+   in the xcresult. Check whether the expected screen opened or the control changed.
+   Investigate reproducible failures before retrying. Use a dedicated, fully booted
+   simulator and rerun the affected platform’s complete suite after resolving the issue.
+   Never combine partial runs or discard a newer failure to qualify an older pass.
+
 Native runs require actual xcresult summaries with positive test counts and zero failures
 or skips. Passing evidence is stored with private permissions outside workspaces under
 `~/.appstoreconnect/validation/`, keyed by the platform's app, tests, fixtures, entitlements,
@@ -86,6 +108,15 @@ New archives use unique attempt directories under
 an earlier archive. Both app/extension versions and signatures are checked; Mac archives
 must contain both arm64 and x86_64. Export options and upload intermediates stay in the exact
 release-owned temporary paths.
+
+Apple API access and Xcode account access are separate. If export reports
+`Failed to Use Accounts`, check the private upload log, receipt and Apple build list
+before retrying. When a team API key is configured locally, Xcode export can use
+`-authenticationKeyPath`, `-authenticationKeyID` and `-authenticationKeyIssuerID`
+with `-allowProvisioningUpdates`. Supply these to the export step locally, keeping
+identifiers and paths out of tracked files and public output. Keep the release runner
+in charge of verification, uploads and receipts. Resume with `release submit` for
+a confirmed upload instead of exporting it again.
 
 A confirmed upload receipt survives metadata errors and new workspaces. After an ambiguous
 upload failure, inspect Apple and the private log before retrying; never fabricate success
