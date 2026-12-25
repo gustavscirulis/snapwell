@@ -65,8 +65,9 @@ enum MediaDeleteService {
         }
     }
 
-    /// Deletes files that were moved to trash longer ago than the interval (default 30 days). Moving a file keeps
-    /// its modification date, so age comes from when it was added to the trash directory.
+    /// Deletes files that were moved to trash longer ago than the interval (default 30 days).
+    /// Moving a file keeps its modification date, so age comes from when it was added to the
+    /// trash directory.
     /// Matches the Mac app's `MediaStorageService.emptyOldTrash` behavior.
     static func emptyOldTrash(rootURL: URL, olderThan interval: TimeInterval = 30 * 24 * 3600) {
         let fm = FileManager.default

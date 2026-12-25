@@ -10,7 +10,7 @@ All apps read/write the same structure. iOS syncs via iCloud.
 ├── metadata/   (sidecar JSON: {id}.json — same ID as media)
 ├── thumbnails/ (generated: {id}.jpg)
 ├── spaces.json (space definitions + guidance config)
-├── .trash/     (auto-emptied 30 days after deletion)
+├── .trash/     (auto-emptied after 30 days)
 └── queue/      (mobile import staging, auto-watched by Mac)
 ```
 
@@ -144,7 +144,8 @@ Background sync requests originals only while their switch is on.
 Fullscreen can fetch an online-only original on either platform.
 Sharing and analysis use local originals when the setting is off. Internal Mac
 drags can still organize online-only items. Trash and Undo move online-only files
-within the container without downloading them.
+within the container without downloading them. The 30 days in Trash count from
+when a file entered the trash directory, not from its modification date.
 
 Visible cells register demand while waiting for an iCloud preview, even with both switches
 off. Scrolling away cancels that demand. The shared queue prioritizes visible thumbnails,
