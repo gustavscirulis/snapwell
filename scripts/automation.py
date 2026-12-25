@@ -256,10 +256,13 @@ def test(args):
     directory = CONTEXT / 'testing' / (dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:6])
     directory.mkdir(parents=True)
     results = []
-    if args.suite in ('logic', 'all', 'tools'):
+    native_only = getattr(args, 'native_only', False)
+    if native_only and not platforms:
+        raise RuntimeError('--native-only needs a Mac or iPhone suite to run')
+    if args.suite in ('logic', 'all', 'tools') and not native_only:
         results.append(headless_check(['python3', '-m', 'unittest', 'discover', '-s', 'scripts/tests', '-v'], directory, 'tooling-python', args))
         results.append(headless_check(['swift', 'test', '--disable-sandbox', '--package-path', 'tools/ReleaseTools', '--scratch-path', str(CONTEXT / 'release-tools-build')], directory, 'tooling-swift', args))
-    if args.suite in ('logic', 'all', 'core'):
+    if args.suite in ('logic', 'all', 'core') and not native_only:
         results.append(headless_check(['python3', 'scripts/test_core.py'], directory, 'core', args))
     with native_lock() if platforms else contextlib.nullcontext():
         for platform in platforms:
@@ -315,7 +318,7 @@ def test(args):
                     native_validation.pending(ROOT, platform, inputs)
                 results.append({'name': platform, 'status': 'unavailable', 'error': str(error)})
                 print(str(error), file=sys.stderr)
-    report = {'results': results, 'platforms': platforms, 'suite': args.suite}
+    report = {'results': results, 'platforms': platforms, 'suite': args.suite, 'native_only': native_only}
     write_json(directory / 'summary.json', report)
     print(f'Results: {directory.relative_to(ROOT)}/summary.json')
     if any(result['status'] != 'passed' for result in results):
@@ -426,8 +429,10 @@ def ensure_release_validation(platforms):
     missing = []
     for platform in platforms:
         evidence = native_validation.passing_evidence(ROOT, platform)
+        if not evidence and native_validation.import_matching(ROOT, platform):
+            evidence = native_validation.passing_evidence(ROOT, platform)
         if evidence:
-            print(f'Reusing verified {platform} PR validation: {evidence["counts"]["passedTests"]} native tests passed; app/test/configuration inputs unchanged.')
+            print(f'Reusing verified {platform} validation: {evidence["counts"]["passedTests"]} native tests passed; app/test/configuration inputs unchanged.')
         else:
             missing.append(platform)
     if missing:
@@ -804,6 +809,7 @@ def main():
     reuse.add_argument('--fresh', action='store_false', dest='reuse_passing',
                        help='Rerun headless checks even when unchanged passing results exist')
     tests.set_defaults(reuse_passing=True)
+    tests.add_argument('--native-only', action='store_true', help='Skip tooling and core checks that another job runs')
     tests.add_argument('--simulator')
     tests.add_argument('--dry-run', action='store_true')
     trial = commands.add_parser('test-app', help='Build one signed test app at a fixed path and open it')

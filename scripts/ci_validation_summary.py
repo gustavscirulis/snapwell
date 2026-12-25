@@ -62,7 +62,9 @@ def sanitized(report, native, commit):
             if not re.fullmatch(r'[a-f0-9]{64}', inputs):
                 raise RuntimeError('Native evidence is missing its input fingerprint')
             result['native_fingerprints'][name] = inputs
-    if set(result['headless']) != HEADLESS or set(result['native']) != set(report.get('platforms', [])):
+    # A native-only job leaves tooling and core checks to other jobs in the same workflow run.
+    expected = set() if report.get('native_only') is True else HEADLESS
+    if set(result['headless']) != expected or set(result['native']) != set(report.get('platforms', [])):
         raise RuntimeError('Validation evidence is incomplete')
     return result
 

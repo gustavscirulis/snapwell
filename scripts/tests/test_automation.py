@@ -123,6 +123,7 @@ class AutomationTests(unittest.TestCase):
             context = Path(directory)
             with patch.object(automation, 'CONTEXT', context), patch.object(automation, 'changed_files', return_value=[]), \
                  patch.object(automation, 'logged', return_value={'name': 'core', 'status': 'failed', 'exit_code': 1}), \
+                 patch.object(automation, 'headless_fingerprint', return_value='c' * 64), \
                  patch.object(automation, 'native_lock') as lock, patch.object(automation, 'simulator') as simulator:
                 with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(RuntimeError, 'Validation did not pass'):
                     automation.test(args)
@@ -399,6 +400,7 @@ class HeadlessReuseTests(unittest.TestCase):
 class ReleasePipelineTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(automation.native_validation, 'passing_evidence', return_value=None))
+        self.enterContext(patch.object(automation.native_validation, 'import_matching', return_value=False))
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
@@ -605,6 +607,7 @@ class WithdrawTests(unittest.TestCase):
 class CoordinatedUploadTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(automation.native_validation, 'passing_evidence', return_value=None))
+        self.enterContext(patch.object(automation.native_validation, 'import_matching', return_value=False))
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)

@@ -56,3 +56,7 @@ class PublicEvidenceTests(unittest.TestCase):
         self.report['results'][-1]['complete_native_suite'] = False
         with self.assertRaisesRegex(RuntimeError, 'Partial native selection'):
             summary.sanitized(self.report, self.native, 'a' * 40)
+
+    def test_native_only_job_exports_without_other_jobs_checks(self):
+        self.report.update(native_only=True, results=self.report['results'][-1:])
+        self.assertEqual(summary.sanitized(self.report, self.native, 'a' * 40)['headless'], {})
