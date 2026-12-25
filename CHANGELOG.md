@@ -6,6 +6,8 @@ User-visible changes are recorded as they are implemented. Release manifests und
 ## Unreleased
 
 ### macOS
+
+- [animated-gifs] Hover over a downloaded GIF to preview it, or open it to play full screen. Existing GIFs work too.
 - [mac-grid-hang] Reduce freezes when scrolling deep into a large library.
 
 
@@ -22,6 +24,8 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [accessible-media-actions] Open media and reach its actions more reliably with accessibility tools.
 
 ### iOS
+
+- [animated-gifs] Play GIFs full screen, preview them with an iPad pointer, and keep animation when importing from Photos, Files, or the share sheet.
 
 - [library-sync-and-search-ios] Keep fullscreen images at original quality and preserve transparency. Improve large-library sync and keep search current when analysis finishes during indexing.
 

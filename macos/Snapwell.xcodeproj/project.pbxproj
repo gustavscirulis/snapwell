@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		017D224939BF1C49439BABD5 /* iCloudDownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A6DF0F95690114554EABB8F /* iCloudDownloadManager.swift */; };
+		02B35548858536AF61D12474 /* GIFPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF801679A7BC850F5BAB16C5 /* GIFPlayback.swift */; };
 		03EEC1B4224BE0738B7AD2E3 /* GeneralSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91A46F377914E5568D490D0E /* GeneralSettingsTab.swift */; };
 		07E0603AAF0364DB7EF6A1B6 /* EmbeddedVideoMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70189203E6205D12048D67BE /* EmbeddedVideoMetadata.swift */; };
 		08AC94A21712F79316BF4674 /* FloatingVideoLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29C5A4F078B53FBE0FB71DB4 /* FloatingVideoLayer.swift */; };
@@ -228,6 +229,7 @@
 		A842B59CE5051AC1F090B565 /* AIAnalysisService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIAnalysisService.swift; sourceTree = "<group>"; };
 		A8F9192F3155EF2CBF636F0E /* PromptsSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptsSettingsTab.swift; sourceTree = "<group>"; };
 		AA7B8F5E89D56E53611097ED /* SnapwellApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapwellApp.swift; sourceTree = "<group>"; };
+		AF801679A7BC850F5BAB16C5 /* GIFPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GIFPlayback.swift; sourceTree = "<group>"; };
 		B1E72FFF512092BF9A490064 /* embedded-quicktime.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "embedded-quicktime.mov"; sourceTree = "<group>"; };
 		B3C7D6BDE64499A922C65B66 /* SpaceIconSuggestionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceIconSuggestionService.swift; sourceTree = "<group>"; };
 		BA80AF17C7565E2D77CCEABF /* ShareStagingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareStagingStore.swift; sourceTree = "<group>"; };
@@ -425,6 +427,7 @@
 				7E8FF05C61275BAB153CCBA3 /* AutomationFixtures.swift */,
 				70189203E6205D12048D67BE /* EmbeddedVideoMetadata.swift */,
 				4B295D44AA08466084B6B231 /* EmbeddedVideoMetadataBackfill.swift */,
+				AF801679A7BC850F5BAB16C5 /* GIFPlayback.swift */,
 				CCB0D2170D854E393FBC26E9 /* GridColumnChooser.swift */,
 				32A2E616ABD005500DB216AB /* GridColumnPreferences.swift */,
 				46B2CBDA748ECA880EDE21B4 /* LibraryShufflePreferences.swift */,
@@ -735,6 +738,7 @@
 				ECCB657CBBC118734234861D /* EmptyStateView.swift in Sources */,
 				08AC94A21712F79316BF4674 /* FloatingVideoLayer.swift in Sources */,
 				CB05DBCA0F66E1735C9F0B01 /* FlowLayout.swift in Sources */,
+				02B35548858536AF61D12474 /* GIFPlayback.swift in Sources */,
 				03EEC1B4224BE0738B7AD2E3 /* GeneralSettingsTab.swift in Sources */,
 				BF3F2881681D54559338FBA4 /* GridColumnChooser.swift in Sources */,
 				DFEAB01E0704F548CDCA6807 /* GridColumnPreferences.swift in Sources */,

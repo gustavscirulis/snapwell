@@ -29,11 +29,24 @@ enum AutomationFixtures {
             }
         } else { throw CocoaError(.fileNoSuchFile) }
         let fixture = AutomationEnvironment.argument("--snapwell-fixture")
-        guard fixture == "library" || fixture == "grid" || fixture == "shuffle" else { return }
+        guard fixture == "gif" || fixture == "library" || fixture == "grid" || fixture == "shuffle" else { return }
         let blue = try imageData(red: 0, green: 122, blue: 255)
         for (id, summary, image) in [("fixture-orange", "Orange inspiration", orange),
                                      ("fixture-blue", "Blue architecture", blue)] {
-            try image.png.write(to: root.appendingPathComponent("images/\(id).png"), options: .atomic)
+            if fixture == "gif", id == "fixture-orange" {
+                let url = root.appendingPathComponent("images/\(id).gif")
+                guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, 2, nil)
+                else { throw CocoaError(.fileWriteUnknown) }
+                for png in [orange.png, blue.png] {
+                    guard let source = CGImageSourceCreateWithData(png as CFData, nil) else { throw CocoaError(.fileReadCorruptFile) }
+                    CGImageDestinationAddImageFromSource(destination, source, 0, [
+                        kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.45]
+                    ] as CFDictionary)
+                }
+                guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
+            } else {
+                try image.png.write(to: root.appendingPathComponent("images/\(id).png"), options: .atomic)
+            }
             try image.jpeg.write(to: root.appendingPathComponent("thumbnails/\(id).jpg"), options: .atomic)
             let sidecar: [String: Any] = [
                 "id": id, "type": "image", "width": 320, "height": 240,

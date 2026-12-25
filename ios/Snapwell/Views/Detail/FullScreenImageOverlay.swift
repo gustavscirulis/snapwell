@@ -181,6 +181,7 @@ struct FullScreenImageOverlay: View {
     @State private var closeFlightTask: Task<Void, Never>?
 
     // Content
+    @State private var gifURL: URL?
     @State private var image: UIImage?
     @State private var heroBitmap: UIImage?
     @State private var preparedHeroBitmap: UIImage?
@@ -644,6 +645,7 @@ struct FullScreenImageOverlay: View {
                                 .frame(width: finalFrame.width * zoomScale, height: finalFrame.height * zoomScale)
                                 .clipped()
                                 .drawingGroup(opaque: false)
+                                .gifPlayback(phase == .settled && gifURL?.lastPathComponent == item.filename ? gifURL : nil)
                         } else {
                             Rectangle()
                                 .fill(Color.snapMediaPlaceholder)
@@ -1293,6 +1295,7 @@ struct FullScreenImageOverlay: View {
             return
         }
 
+        gifURL = currentItem.isGIF ? url : nil
         let original = await ThumbnailCache.shared.loadImage(for: url).image
         guard canFinishLoad(for: currentItem.id) else { return }
         guard let original else { mediaLoadStatus = .unavailable; return }

@@ -559,7 +559,7 @@ struct ContentView: View {
     private func handleDrop(_ providers: [NSItemProvider]) {
         Task {
             var urls: [URL] = []
-            var images: [NSImage] = []
+            var images: [(NSImage, Data?)] = []
             let storagePath = MediaStorageService.shared.mediaDir.path
 
             for provider in providers {
@@ -573,10 +573,15 @@ struct ContentView: View {
                     if url.path.hasPrefix(storagePath) { continue }
                     urls.append(url)
                 }
+                else if provider.hasItemConformingToTypeIdentifier(UTType.gif.identifier),
+                        let data = await provider.loadGIFData(),
+                        let image = NSImage(data: data) {
+                    images.append((image, data))
+                }
                 // Fall back to image data (browser drags)
                 else if provider.canLoadObject(ofClass: NSImage.self),
                         let image = try? await loadImageFromProvider(provider) {
-                    images.append(image)
+                    images.append((image, nil))
                 }
             }
 
@@ -585,8 +590,8 @@ struct ContentView: View {
                 let result = await importService.importFiles(urls, into: modelContext, spaceId: appState.activeSpaceId)
                 var success = result.successCount
                 var failed = result.failureCount
-                for image in images {
-                    if await importService.importImage(image, into: modelContext, spaceId: appState.activeSpaceId) {
+                for (image, gifData) in images {
+                    if await importService.importImage(image, gifData: gifData, into: modelContext, spaceId: appState.activeSpaceId) {
                         success += 1
                     } else {
                         failed += 1
@@ -635,12 +640,30 @@ struct ContentView: View {
         }
 
         // Fall back to image data (e.g. copied from browser, Preview, screenshot)
-        if let images = pasteboard.readObjects(forClasses: [NSImage.self]) as? [NSImage], !images.isEmpty {
+        let gifType = NSPasteboard.PasteboardType(UTType.gif.identifier)
+        let items = pasteboard.pasteboardItems ?? []
+        let images: [(NSImage, Data?)]
+        if items.contains(where: { $0.types.contains(gifType) }) {
+            images = items.compactMap { item in
+                if let data = item.data(forType: gifType), data.isGIF, let image = NSImage(data: data) {
+                    return (image, data)
+                }
+                for type in item.types where NSImage.imageTypes.contains(type.rawValue) {
+                    if let data = item.data(forType: type), let image = NSImage(data: data) {
+                        return (image, nil)
+                    }
+                }
+                return nil
+            }
+        } else {
+            images = (pasteboard.readObjects(forClasses: [NSImage.self]) as? [NSImage] ?? []).map { ($0, nil) }
+        }
+        if !images.isEmpty {
             syncWatcher.beginLocalChange()
             Task {
                 var success = 0
-                for image in images {
-                    if await importService.importImage(image, into: modelContext, spaceId: appState.activeSpaceId) {
+                for (image, gifData) in images {
+                    if await importService.importImage(image, gifData: gifData, into: modelContext, spaceId: appState.activeSpaceId) {
                         success += 1
                     }
                 }

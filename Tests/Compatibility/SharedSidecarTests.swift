@@ -88,3 +88,29 @@ struct SharedSidecarTests {
     }
 
 }
+
+enum GIFFixture {
+    // One red pixel for 80 ms, then one blue pixel for 160 ms.
+    static let data = Data(base64Encoded: "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAIAAAALAAAAAABAAEAAAICRAEAIfkEABAAAAAsAAAAAAEAAQAAAgJMAQA7")!
+}
+
+@Suite("GIF playback")
+struct GIFPlaybackTests {
+    @Test("An existing GIF loops with its original delays and distinct frames")
+    func existingOriginal() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).GIF")
+        try GIFFixture.data.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let source = await GIFDecoder(url: url)
+        let decoder = try #require(source)
+        var pixels: [Data] = []
+        for delay in [80, 160, 80] {
+            let frame = await decoder.next(maxPixels: 32)
+            let (image, duration) = try #require(frame)
+            #expect(duration == .milliseconds(delay))
+            pixels.append(try #require(image.dataProvider?.data) as Data)
+        }
+        #expect(pixels[0] != pixels[1])
+        #expect(pixels[0] == pixels[2])
+    }
+}

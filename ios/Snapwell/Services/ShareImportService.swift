@@ -91,7 +91,7 @@ enum ShareImportService {
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   json["id"] as? String == id,
                   let type = json["type"] as? String, ["image", "video"].contains(type),
-                  let ext = mediaExtension(for: jsonURL) else { continue }
+                  let ext = mediaExtension(for: jsonURL, destination: imagesDir) else { continue }
             let mediaFilename = "\(id).\(ext)"
 
             let srcMedia = pendingImages.appendingPathComponent(mediaFilename)
@@ -170,12 +170,24 @@ enum ShareImportService {
     }
 
     /// Read the sidecar JSON to determine whether this is a video or image.
-    static func mediaExtension(for sidecarURL: URL) -> String? {
+    static func mediaExtension(for sidecarURL: URL, destination: URL? = nil) -> String? {
         guard let data = try? Data(contentsOf: sidecarURL),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = json["type"] as? String else {
             return nil
         }
-        return type == "video" ? "mp4" : "png"
+        if type == "video" { return "mp4" }
+        // Sidecars intentionally keep the image type. A retry may have only the published file.
+        let name = sidecarURL.deletingPathExtension().lastPathComponent
+        let staging = sidecarURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("images")
+        let fm = FileManager.default
+        if fm.fileExists(atPath: staging.appendingPathComponent("\(name).gif").path) { return "gif" }
+        if fm.fileExists(atPath: staging.appendingPathComponent("\(name).png").path) { return "png" }
+        if let destination,
+           ICloudFile.downloadState(of: destination.appendingPathComponent("\(name).gif"), isUsingiCloud: true) != .notPresent {
+            return "gif"
+        }
+        return "png"
     }
 }

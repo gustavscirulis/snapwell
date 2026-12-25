@@ -11,6 +11,7 @@ class MediaItem {
     @Attribute(.unique) var id: String
     var mediaType: MediaType
     var filename: String
+    var isGIF: Bool { filename.lowercased().hasSuffix(".gif") }
     var width: Int
     var height: Int
     var createdAt: Date

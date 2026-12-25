@@ -3,7 +3,7 @@ import Foundation
 import AVFoundation
 
 enum PickedMedia {
-    case image(UIImage)
+    case image(UIImage, gifData: Data? = nil)
     case video(URL)
 }
 
@@ -28,8 +28,8 @@ enum ImageImportService {
         var failure = 0
         for (index, item) in items.enumerated() {
             switch item {
-            case .image(let image):
-                let result = await importImages([image], to: rootURL, spaceId: spaceId)
+            case .image(let image, let gifData):
+                let result = await writeImages([(image, gifData)], to: rootURL, spaceId: spaceId)
                 success += result.successCount
                 failure += result.failureCount
             case .video(let stagedURL):
@@ -118,9 +118,13 @@ enum ImageImportService {
     }
 
     /// Import an array of UIImages into the Snapwell iCloud container.
-    /// Writes each image as PNG + sidecar JSON to `rootURL/images/` and `rootURL/metadata/`.
+    /// Images without an original GIF representation are stored as PNG.
     /// If `spaceId` is provided, the sidecar will reference that space membership.
     static func importImages(_ images: [UIImage], to rootURL: URL, spaceId: String? = nil) async -> ImportResult {
+        await writeImages(images.map { ($0, nil) }, to: rootURL, spaceId: spaceId)
+    }
+
+    private static func writeImages(_ images: [(UIImage, Data?)], to rootURL: URL, spaceId: String?) async -> ImportResult {
         let fm = FileManager.default
         let imagesDir = rootURL.appendingPathComponent("images", isDirectory: true)
         let metadataDir = rootURL.appendingPathComponent("metadata", isDirectory: true)
@@ -131,21 +135,22 @@ enum ImageImportService {
         var success = 0
         var failure = 0
 
-        for image in images {
+        for (image, gifData) in images {
             let ok = autoreleasepool { () -> Bool in
                 let id = UUID().uuidString
 
-                guard let pngData = image.pngData() else { return false }
+                let ext = gifData == nil ? "png" : "gif"
+                guard let data = gifData ?? image.pngData() else { return false }
 
                 let width = Int(image.size.width * image.scale)
                 let height = Int(image.size.height * image.scale)
 
-                let imageURL = imagesDir.appendingPathComponent("\(id).png")
+                let imageURL = imagesDir.appendingPathComponent("\(id).\(ext)")
                 let metadataURL = metadataDir.appendingPathComponent("\(id).json")
                 let thumbnailURL = rootURL.appendingPathComponent("thumbnails/\(id).jpg")
 
                 do {
-                    try pngData.write(to: imageURL, options: .atomic)
+                    try data.write(to: imageURL, options: .atomic)
                     try SharedThumbnailWriter.writeIfMissing(from: imageURL, to: thumbnailURL, isUsingiCloud: true)
                 } catch {
                     #if DEBUG

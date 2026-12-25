@@ -145,6 +145,52 @@ final class SnapwellUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'media-'")).firstMatch.waitForExistence(timeout: 10))
     }
 
+    func testExistingGIFPlayback() throws {
+        launch("gif")
+        let card = media("fixture-orange")
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        #if os(macOS)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
+        try assertGIFPlays(in: card)
+        media("fixture-blue").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
+        XCTAssertEqual(try hasOrangeCenter(card), true)
+        #else
+        card.tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 10))
+        try assertGIFPlays(in: app)
+        #endif
+    }
+
+    private func assertGIFPlays(in element: XCUIElement) throws {
+        let deadline = Date().addingTimeInterval(8)
+        var sawBlue = false
+        repeat {
+            if let orange = try hasOrangeCenter(element) {
+                if sawBlue && orange { return }
+                if !orange { sawBlue = true }
+            }
+        } while Date() < deadline
+        XCTFail("Expected the orange poster to turn blue and loop back to orange")
+    }
+
+    private func hasOrangeCenter(_ element: XCUIElement) throws -> Bool? {
+        let screenshot = element.screenshot().image
+        #if os(macOS)
+        let image = try XCTUnwrap(screenshot.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        #else
+        let image = try XCTUnwrap(screenshot.cgImage)
+        #endif
+        let center = CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)
+        let pixel = try XCTUnwrap(image.cropping(to: center))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+            bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let rgb = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        if rgb[0] > 200 && rgb[2] < 80 { return true }
+        if rgb[2] > 200 && rgb[0] < 80 { return false }
+        return nil
+    }
+
     func testThumbnailOpensAndClosesDetail() {
         launch("library")
         let thumbnail = media("fixture-orange")

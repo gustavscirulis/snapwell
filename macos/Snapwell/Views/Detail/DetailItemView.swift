@@ -102,6 +102,7 @@ struct DetailItemView: View {
 
     @State private var items: [MediaItem]
     @State private var currentIndex: Int
+    @State private var gifURL: URL?
     @State private var image: NSImage?
     @State private var heroImage: NSImage?
     @State private var preparedHeroImage: NSImage?
@@ -441,6 +442,7 @@ struct DetailItemView: View {
                     } else if let image {
                         ZoomableImageView(
                             image: image,
+                            gifURL: phase == .settled && gifURL?.lastPathComponent == currentItem.filename ? gifURL : nil,
                             frameSize: CGSize(width: imageFrame.width, height: imageFrame.height),
                             windowSize: windowSize,
                             zoomScale: $zoomScale,
@@ -768,6 +770,7 @@ struct DetailItemView: View {
             startVideoPlayer(url: mediaURL)
             return
         }
+        gifURL = item.isGIF ? mediaURL : nil
         let loaded = await loadFullResImageFor(item, at: mediaURL)
         guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
         mediaLoadStatus = loaded ? .idle : .unavailable
