@@ -1,5 +1,6 @@
 {
   "build": 21,
+  "build_id": "ddde0241-d8ba-4b79-8334-0050e982cae4",
   "changes": [
     {
       "id": "animated-gifs-ios",
@@ -19,8 +20,12 @@
     }
   ],
   "locale": "en-US",
+  "notes_sha256": "8e31c1ada6f8d34c2aca0654e39a244ceda8e984e057ce5cb9f6081c878b23b1",
   "platform": "ios",
-  "status": "prepared",
+  "source_commit": "5b69ca1395350b6ae3a5bab8bb66e48baa25978f",
+  "status": "submitted",
+  "submission_id": "9988cfb9-7568-46e1-9641-3acb10dcff06",
+  "submitted_at": "2026-12-25T20:39:28.874207+00:00",
   "superseded": [
     {
       "build": 20,
@@ -30,5 +35,6 @@
       "submitted_at": "2026-12-25T15:46:29.827911+00:00"
     }
   ],
-  "version": "1.1.4"
+  "version": "1.1.4",
+  "version_id": "4300876f-631d-47d1-88a6-977ff649f44f"
 }
