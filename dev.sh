@@ -566,7 +566,7 @@ choose_ios_action() {
 # Noninteractive entrypoints share the same archive/upload implementation.
 if [[ $# -gt 0 ]]; then
     case "$1" in
-        doctor|test|release)
+        doctor|test|test-app|release)
             exec python3 "$SCRIPT_DIR/scripts/automation.py" "$@"
             ;;
         _archive-upload)
@@ -579,7 +579,7 @@ if [[ $# -gt 0 ]]; then
             esac
             exit
             ;;
-        *) printf 'Usage: ./dev.sh [doctor|test|release] [options]\n' >&2; exit 2 ;;
+        *) printf 'Usage: ./dev.sh [doctor|test|test-app|release] [options]\n' >&2; exit 2 ;;
     esac
 fi
 

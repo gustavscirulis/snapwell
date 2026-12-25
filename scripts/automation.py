@@ -17,9 +17,9 @@ import time
 import uuid
 
 try:
-    from scripts import native_validation, release_state
+    from scripts import native_validation, release_state, test_app
 except ImportError:
-    import native_validation, release_state
+    import native_validation, release_state, test_app
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTEXT = ROOT / '.context'
@@ -34,6 +34,38 @@ def run(args, *, capture=False, cwd=ROOT, env=None, timeout=1800):
             raise RuntimeError(f'{args[0]} failed ({result.returncode}):\n{result.stderr[-6000:]}\n{result.stdout[-2000:]}')
         raise RuntimeError(f'{args[0]} failed ({result.returncode})')
     return result.stdout if capture else None
+
+
+def xcodegen():
+    """Homebrew's link hides XcodeGen's bundled presets, so run the installed file it points to."""
+    location = shutil.which('xcodegen')
+    if not location:
+        raise RuntimeError('XcodeGen not found. Install it with: brew install xcodegen')
+    return os.path.realpath(location)
+
+
+def generate_mac_project(root):
+    run([xcodegen(), 'generate', '--spec', 'macos/project.yml', '--project', 'macos'], cwd=root)
+    run(['bash', 'macos/scripts/post-xcodegen.sh'], cwd=root)
+    if 'SDKROOT = macosx' not in (root / 'macos/Snapwell.xcodeproj/project.pbxproj').read_text():
+        raise RuntimeError('XcodeGen left out its preset build settings. Put a complete XcodeGen install first on PATH '
+                           'and discard the generated project changes.')
+
+
+def keep_awake():
+    """Stop the Mac sleeping until this command exits."""
+    if shutil.which('caffeinate'):
+        subprocess.Popen(['caffeinate', '-dims', '-w', str(os.getpid())],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def trial_app(args):
+    if args.old_builds:
+        test_app.print_old_builds(ROOT)
+    elif args.delete_build:
+        test_app.delete_builds(ROOT, args.delete_build)
+    else:
+        test_app.build_and_install(ROOT, args, run, generate_mac_project)
 
 
 def write_json(path, data):
@@ -77,8 +109,13 @@ def simulator():
                   for device in group if device.get('deviceTypeIdentifier') == device_type
                   and device.get('isAvailable')]
     if not candidates:
+        # Some Xcode installs support this model without creating a device for it.
+        runtimes = json.loads(run(['xcrun', 'simctl', 'list', 'runtimes', 'available', '-j'], capture=True))['runtimes']
+        candidates = [(runtime['identifier'], None) for runtime in runtimes if '.iOS-' in runtime['identifier']
+                      and any(supported['identifier'] == device_type for supported in runtime.get('supportedDeviceTypes', []))]
+    if not candidates:
         raise RuntimeError('No available iPhone 17 Pro simulator. Add one in Xcode Devices and Simulators, or select a dedicated device with --simulator <UDID>.')
-    runtime, template = sorted(candidates, key=lambda pair: tuple(map(int, re.findall(r'\d+', pair[0]))))[-1]
+    runtime, _ = sorted(candidates, key=lambda pair: tuple(map(int, re.findall(r'\d+', pair[0]))))[-1]
     name = 'Snapwell-' + hashlib.sha256(str(ROOT).encode()).hexdigest()[:8]
     identifier = run(['xcrun', 'simctl', 'create', name, device_type, runtime], capture=True).strip()
     write_json(record, {'id': identifier, 'name': name})
@@ -213,6 +250,9 @@ def test(args):
     if args.platform == 'changed' and not platforms and args.suite not in ('tools', 'core'):
         print('No affected native platforms; native tests skipped (documentation/site-only changes).')
         return
+    free = shutil.disk_usage(ROOT).free / 1_000_000_000
+    if platforms and free < 6 * len(platforms):
+        print(f'Warning: {free:.1f} GB free. Native tests need about {6 * len(platforms)} GB and may stop midway.', file=sys.stderr)
     directory = CONTEXT / 'testing' / (dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:6])
     directory.mkdir(parents=True)
     results = []
@@ -228,8 +268,7 @@ def test(args):
             try:
                 # Fingerprint the generated project that Xcode will actually test.
                 if platform == 'macos':
-                    run(['xcodegen', 'generate', '--spec', 'macos/project.yml', '--project', 'macos'])
-                    run(['bash', 'macos/scripts/post-xcodegen.sh'])
+                    generate_mac_project(ROOT)
                 inputs = native_validation.fingerprint(ROOT, platform)
                 if complete_native:
                     native_validation.pending(ROOT, platform, inputs)
@@ -441,8 +480,7 @@ def set_version(platform, version, build):
         text = re.sub(r'CURRENT_PROJECT_VERSION = \d+;', f'CURRENT_PROJECT_VERSION = {build};', text)
     path.write_text(text)
     if platform == 'macos':
-        run(['xcodegen', 'generate', '--spec', 'macos/project.yml', '--project', 'macos'])
-        run(['bash', 'macos/scripts/post-xcodegen.sh'])
+        generate_mac_project(ROOT)
 
 
 def notes_text(path):
@@ -768,6 +806,13 @@ def main():
     tests.set_defaults(reuse_passing=True)
     tests.add_argument('--simulator')
     tests.add_argument('--dry-run', action='store_true')
+    trial = commands.add_parser('test-app', help='Build one signed test app at a fixed path and open it')
+    trial.add_argument('--pr', type=int, help='Build this pull request instead of the current checkout')
+    trial.add_argument('--no-open', action='store_true')
+    trial.add_argument('--dry-run', action='store_true')
+    cleaning = trial.add_mutually_exclusive_group()
+    cleaning.add_argument('--old-builds', action='store_true', help='List old build folders and their sizes')
+    cleaning.add_argument('--delete-build', action='append', metavar='PATH', help='Delete one listed build folder')
     releases = commands.add_parser('release')
     releases.add_argument('action', choices=('prepare', 'publish', 'upload', 'submit', 'verify', 'cleanup', 'status', 'withdraw'))
     releases.add_argument('--platform', choices=('macos', 'ios', 'all'), required=True)
@@ -781,6 +826,8 @@ def main():
             if CONTEXT.is_symlink():
                 raise RuntimeError('Private context directory must not be a symlink')
             release_state.protect(CONTEXT)
+            if args.command != 'doctor':
+                keep_awake()
 
         if args.command == 'release':
             requests = release_requests(args)
@@ -792,7 +839,8 @@ def main():
                 else:
                     release_with_backup(args)
         else:
-            {'doctor': doctor, 'test': test}[args.command](args)
+            {'doctor': doctor, 'test': test,
+             'test-app': trial_app}[args.command](args)
     except (RuntimeError, subprocess.TimeoutExpired, OSError, ValueError) as error:
         print(f'Error: {error}', file=sys.stderr)
         return 1

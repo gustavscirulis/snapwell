@@ -57,6 +57,24 @@ when focused checks are insufficient. If a required native check is blocked, exp
 blocker and hand off that same focused command. Required checks must pass against the latest
 relevant code; builds, skips and unavailable services are not passes.
 
+## The test app
+
+When someone needs to try a Mac change, run `./dev.sh test-app` (or `--pr NUMBER`) and give them
+**Snapwell Test** in their Applications folder. Don't hand over a build-folder path.
+
+- It is a signed Debug build at `~/Applications/Snapwell Test.app`. Each build replaces the last,
+  so Claude and ChatGPT stay connected after the first Connect.
+- It keeps the `co.snapwell` identity, so it opens the person's **real library**. It has no library
+  or media of its own. `--pr` therefore only builds branches of this repository, never forks.
+- Every checkout shares one build folder in `~/Library/Caches/co.snapwell.test-app/`.
+- The command quits Snapwell before swapping the app, and keeps the working app if the build fails.
+  Don't run it while someone is using Snapwell or recording the screen.
+
+`./dev.sh test-app --old-builds` lists build folders in other checkouts with their sizes and what
+still uses them. Show the list to the user, and only after they agree run
+`./dev.sh test-app --delete-build PATH`. It refuses folders that a connected AI app or running
+program uses, or that changed in the last hour. Check that no other task needs the folder first.
+
 ## Isolation
 
 All native test actions use **Automation**, not Debug/Release. This configuration defines
