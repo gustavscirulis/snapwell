@@ -223,6 +223,26 @@ struct LibraryBridgeTests {
         #expect(sidecars.readSpaces().map(\.id) == ["phone"])
     }
 
+    @Test("A file that arrives during the sync isn't overwritten, because the sync may have missed it")
+    func arrivesDuringSync() async throws {
+        @MainActor final class Arrival { var action: () -> Void = {} }
+        let arrival = Arrival()
+        let fixture = try Fixture(isUsingiCloud: true, syncWait: .milliseconds(300), sync: { arrival.action() })
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.container.mainContext.insert(Space(id: "inbox", name: "Inbox", order: 0))
+        let sidecars = MetadataSidecarService(storage: fixture.storage)
+        let spacesFile = fixture.root.appendingPathComponent("spaces.json")
+        try Data().write(to: ICloudFile.placeholderURL(for: spacesFile))
+        // Same Space, with guidance that the store hasn't read.
+        let phoneSpace = SidecarSpace(
+            id: "inbox", name: "Inbox", order: 0, createdAt: .now, customPrompt: "From iPhone", useCustomPrompt: true)
+        arrival.action = { sidecars.writeSpaceSidecars([phoneSpace]) }
+
+        #expect(await fixture.service.respond(to: .init(tool: .createSpace, arguments: .init(name: "New"))).isError)
+        #expect(try fixture.container.mainContext.fetchCount(FetchDescriptor<Space>()) == 1)
+        #expect(sidecars.readSpaces().allSatisfy { $0.customPrompt == "From iPhone" })
+    }
+
     @Test("Changes need an open library window, which keeps the store in sync")
     func noWindow() async throws {
         let fixture = try Fixture(syncWait: .milliseconds(100), hasWindow: false)

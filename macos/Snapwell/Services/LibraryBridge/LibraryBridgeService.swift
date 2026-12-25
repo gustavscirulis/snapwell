@@ -298,7 +298,13 @@ final class LibraryBridgeService {
         while missing.contains(where: { state(of: $0) == .downloading }), ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(250))
         }
+        // Check on both sides: a file that arrives during the sync may not have been read by it.
+        try requireDownloaded(files)
         await sync()
+        try requireDownloaded(files)
+    }
+
+    private func requireDownloaded(_ files: [URL]) throws {
         guard !files.contains(where: { state(of: $0) == .downloading }) else {
             throw LookupError(message: "Nothing was changed. The latest details are still downloading from iCloud. "
                 + "Try again shortly.")
