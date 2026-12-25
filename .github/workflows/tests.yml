@@ -37,10 +37,12 @@ jobs:
       - name: Boot simulator in the background
         if: matrix.platform == 'ios'
         run: |
-          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys,re
-          d=json.load(sys.stdin)['devices']
-          c=[(tuple(map(int,re.findall(r'\d+',r))),x['udid']) for r,g in d.items() if '.iOS-' in r for x in g if x['name']=='iPhone 17 Pro']
+          runtime=$(xcrun simctl list runtimes available -j | python3 -c "import json,sys
+          t='com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro'
+          c=[(tuple(map(int,r['version'].split('.'))),r['identifier']) for r in json.load(sys.stdin)['runtimes'] if any(d['identifier']==t for d in r.get('supportedDeviceTypes',[]))]
           print(sorted(c)[-1][1])")
+          echo "$runtime"
+          id=$(xcrun simctl create SnapwellCI com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")
           echo "DEST=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"
