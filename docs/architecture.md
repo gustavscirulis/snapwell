@@ -115,6 +115,8 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
   text only. Search waits up to 12 seconds for online-only thumbnails,
   because macOS can remove them when the disk is nearly full, and notes any that are missing. `view_reference` returns a larger image and
   downloads an online-only original, as opening it in the app does. Videos return a still frame.
+- ChatGPT doesn't show tool images to the user, so it saves copies and links them. The server
+  instructions ask for the project folder, because links to a temporary folder didn't open.
 - Images are JPEGs of at most 100 KB because Claude limits a tool result to about 150,000 characters.
 - `AIAppSetup` gives Claude a generated `.mcpb` that contains only settings and points at the
   helper. For ChatGPT it adds one table to `~/.codex/config.toml` after the user grants that folder.

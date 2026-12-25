@@ -34,7 +34,8 @@ struct MCPMessageHandler: Sendable {
                 including a still for each video. Compare those first, because descriptions can match \
                 loosely, then use view_reference for a larger image of only the items you need. \
                 Items can be in several spaces, which are the user's collections. Add media or \
-                change spaces only when the user asks.
+                change spaces only when the user asks. If you need a file to show the user an image, \
+                save it in the current project folder, because images in temporary folders may not open.
                 """
             ])
         case "ping":
