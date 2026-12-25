@@ -42,6 +42,10 @@ commit. To run them again after a change, remove the label and add it again. Eac
 result is saved with a fingerprint of the code it tested, and a release on the Mac finds and
 reuses it. See [release validation](workflows/release-automation.md#validation-reuse).
 
+In a full run, a test that fails gets one more try, because UI tests can run out of time on these
+small machines. The log says "Passed only on its second try" for each one: fix a test that keeps
+appearing there. The quick run on every push never retries.
+
 Read a failed job with `gh api repos/{owner}/{repo}/actions/jobs/{job_id}/logs`. The log lists
 failed tests and compiler errors.
 

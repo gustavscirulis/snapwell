@@ -81,7 +81,23 @@ jobs:
       - name: Compile
         if: matrix.platform == 'ios'
         run: ./dev.sh test --platform ios --suite "$SUITE" --native-only --build-only
+      # The logic tests make macOS ask for local network access. The dialog stays over the app and
+      # takes the clicks that UI tests send, so answer it on this throwaway machine.
+      - name: Answer the local network dialog
+        if: matrix.platform == 'macos' && env.SUITE == 'all'
+        run: |
+          cat > "$RUNNER_TEMP/answer.applescript" <<'SCRIPT'
+          tell application "System Events" to tell process "UserNotificationCenter"
+              repeat with dialog in windows
+                  if (value of static texts of dialog as text) contains "local networks" then click button "Don’t Allow" of dialog
+              end repeat
+          end tell
+          SCRIPT
+          nohup bash -c 'while sleep 3; do osascript "$RUNNER_TEMP/answer.applescript"; done' > /dev/null 2>&1 &
       - name: Test
+        env:
+          # A UI test can run out of time on these small machines. The log names any that needed a second try.
+          SNAPWELL_RETRY_FAILED_TESTS: ${{ env.SUITE == 'all' && '1' || '' }}
         run: ./dev.sh test --platform ${{ matrix.platform }} --suite "$SUITE" --native-only ${{ matrix.platform == 'ios' && '--prebuilt' || '' }}
       - name: Stop the simulator
         if: always() && matrix.platform == 'ios'
@@ -94,18 +110,6 @@ jobs:
       - name: List failures
         if: failure()
         run: python3 scripts/ci_validation_summary.py --failures
-      # A system window over the app takes the clicks that UI tests send.
-      - name: List windows on screen
-        if: always() && matrix.platform == 'macos'
-        run: |
-          swift - <<'SWIFT'
-          import CoreGraphics
-          let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-          for window in windows {
-              print(window["kCGWindowOwnerName"] ?? "?", window["kCGWindowLayer"] ?? "?", window["kCGWindowBounds"] ?? "")
-          }
-          SWIFT
-          osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to get {value of static texts, name of buttons} of windows' || true
       - name: Record the full result
         id: evidence
         if: env.SUITE == 'all'

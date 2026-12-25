@@ -813,7 +813,11 @@ final class SnapwellUITests: XCTestCase {
         let minimum = 1
         let maximum = UIDevice.current.userInterfaceIdiom == .pad ? 8 : 4
         #endif
-        slider.adjust(toNormalizedSliderPosition: CGFloat(count - minimum) / CGFloat(maximum - minimum))
+        // Adjusting is best effort: on a busy machine the drag can stop a step short.
+        for _ in 0..<3 {
+            slider.adjust(toNormalizedSliderPosition: CGFloat(count - minimum) / CGFloat(maximum - minimum))
+            if waitForGridColumns(count, timeout: 4) { break }
+        }
         assertGridColumnsSelected(count)
         #if os(macOS)
         app.activate()
@@ -821,6 +825,10 @@ final class SnapwellUITests: XCTestCase {
     }
 
     private func assertGridColumnsSelected(_ count: Int) {
+        XCTAssertTrue(waitForGridColumns(count, timeout: 10), "Expected \(count) grid columns")
+    }
+
+    private func waitForGridColumns(_ count: Int, timeout: TimeInterval) -> Bool {
         let slider = app.sliders["grid-columns-slider"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             // NSSlider exposes its numeric AX value; iOS exposes the spoken description.
@@ -828,7 +836,7 @@ final class SnapwellUITests: XCTestCase {
             guard let value = slider.value as? String else { return false }
             return Double(value) == Double(count) || value == (count == 1 ? "1 column" : "\(count) columns")
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
     }
 
     private func closeGridSettings() {

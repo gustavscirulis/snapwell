@@ -17,6 +17,15 @@ spec.loader.exec_module(automation)
 
 
 class AutomationTests(unittest.TestCase):
+    def test_tests_that_needed_a_second_try_are_named_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'ios.log'
+            log.write_text("Test Case '-[UI testGrid]' failed (3.0 seconds).\nTest Case '-[UI testGrid]' passed (2.0 seconds).\n"
+                           '✘ Test "Imports" failed after 0.2 seconds with 1 issue.\n✘ Test "Imports" failed after 0.1 seconds.\n'
+                           "Test Case '-[UI testOther]' passed (2.0 seconds).\n")
+            self.assertEqual(automation.retried_tests(log), ['"Imports"', '-[UI testGrid]'])
+            self.assertEqual(automation.retried_tests(Path(directory) / 'missing.log'), [])
+
     def test_simulator_is_created_when_xcode_supports_the_model_without_a_device(self):
         with tempfile.TemporaryDirectory() as directory:
             model = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro'

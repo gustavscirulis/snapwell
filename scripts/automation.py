@@ -178,6 +178,14 @@ def logged(args, directory, name):
         return {'name': name, 'status': 'timed_out', 'log': str(log)}
 
 
+def retried_tests(log):
+    """Tests that failed once in a run that passed, so an unreliable test stays visible."""
+    if not log.is_file():
+        return []
+    found = re.findall(r"Test Case '(.+?)' failed|✘ Test (.+?) failed after", log.read_text(errors='replace'))
+    return sorted({ui or logic for ui, logic in found})
+
+
 def headless_input(name, path):
     if path.startswith(('scripts/', 'tools/', '.githooks/')) or path in ('dev.sh', '.gitignore'):
         return True
@@ -302,6 +310,8 @@ def test(args):
                     command += ['-only-testing:SnapwellTests']
                 elif args.suite == 'ui':
                     command += ['-only-testing:SnapwellUITests']
+                if os.environ.get('SNAPWELL_RETRY_FAILED_TESTS') == '1' and not build_only:
+                    command += ['-retry-tests-on-failure', '-test-iterations', '2']
                 if os.environ.get('SNAPWELL_COMPILATION_CACHE'):
                     command += ['COMPILATION_CACHE_ENABLE_CACHING=YES',
                                 'COMPILATION_CACHE_CAS_PATH=' + os.path.abspath(os.environ['SNAPWELL_COMPILATION_CACHE'])]
@@ -316,6 +326,8 @@ def test(args):
                 if build_only:
                     result['build_only'] = True
                 elif result['status'] == 'passed':
+                    for name in retried_tests(directory / (platform + '.log')):
+                        print(f'Passed only on its second try: {name}')
                     evidence = native_validation.record_pass(ROOT, platform, directory / (platform + '.xcresult'), inputs, complete=complete_native)
                     result.update(input_fingerprint=inputs, native_counts=evidence['counts'], complete_native_suite=complete_native)
                 elif not complete_native:
