@@ -1,4 +1,4 @@
-• Connect Claude, ChatGPT and other AI apps to your library in Settings > MCP. They can search it, add images, GIFs and videos, and organise items into Spaces. They can't delete anything.
+• Connect Claude, ChatGPT and other AI apps to your library in Settings > MCP. They can search it, add images, GIFs and videos, and organize items into Spaces. They can't delete anything.
 • Hover over a downloaded GIF to preview it, or open it to play full screen. GIFs already in your library work too.
 • Delete media that is only in iCloud without downloading it first. Trash now keeps deleted items for the full 30 days.
 • Visible iCloud thumbnails load first, with separate settings for keeping thumbnails and originals on this Mac. Large libraries scroll with fewer freezes.
