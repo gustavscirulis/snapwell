@@ -13,6 +13,7 @@ struct SearchResult {
 @MainActor
 final class SearchIndexService {
     private(set) var generation = 0
+    var isEmpty: Bool { docLengths.isEmpty }
 
     // MARK: - BM25 Parameters
 

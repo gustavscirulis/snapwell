@@ -6,16 +6,17 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Environment(GridColumnPreferences.self) private var gridColumns
     @Environment(LibraryShufflePreferences.self) private var libraryShuffle
+    @Environment(SearchIndexService.self) private var searchService
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \MediaItem.createdAt, order: .reverse) private var allItems: [MediaItem]
     @Query(sort: \Space.order) private var spaces: [Space]
     @State private var appState = AppState()
     @State private var videoPreview = VideoPreviewManager()
     @State private var importService = ImportService()
-    @State private var searchService = SearchIndexService()
     @State private var spaceIconCoordinator = SpaceIconSuggestionCoordinator()
 
     @State private var syncWatcher = SyncWatcher()
+    @State private var bridgeSyncID = UUID()
     @State private var isDragTargeted = false
     @State private var pendingEditSpaceId: String?
     @State private var electronImportURL: URL?
@@ -318,6 +319,8 @@ struct ContentView: View {
 
             // Sync items that arrived via iCloud while app was closed
             await syncWatcher.initialSync(context: modelContext)
+            guard !Task.isCancelled else { return }
+            LibraryBridgeService.windowSyncs[bridgeSyncID] = { await syncWatcher.resyncFromDisk() }
             backfillSpaceIcons()
             DataCleanupService.cleanOrphanedRecords(context: modelContext)
             DataCleanupService.cleanOrphanedSidecars()
@@ -338,6 +341,7 @@ struct ContentView: View {
             }
 
             syncWatcher.startWatching(context: modelContext)
+            ImportQueue.shared.start(context: modelContext)
 
             // Auto-download evicted iCloud files if user has opted in
             if UserDefaults.standard.bool(forKey: "keepFilesLocal") {
@@ -351,6 +355,7 @@ struct ContentView: View {
             for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
                 KeySyncService.syncFromiCloud()
                 await syncWatcher.resyncFromDisk()
+                ImportQueue.shared.scan(context: modelContext)
                 backfillSpaceIcons()
                 await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext)
             }
@@ -369,6 +374,10 @@ struct ContentView: View {
                       let item = allItems.first(where: { $0.id == itemId }) else { continue }
                 searchService.addToIndex(item: item)
             }
+        }
+        .onDisappear { LibraryBridgeService.windowSyncs[bridgeSyncID] = nil }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryBridgeChangedSpaces)) { notification in
+            handleSpacesChangedByAIApp(notification.object as? [LibraryBridgeSpaceChange] ?? [])
         }
         .task {
             for await _ in NotificationCenter.default.notifications(named: .willResetAllData) {
@@ -1173,6 +1182,33 @@ struct ContentView: View {
                     item, context: modelContext,
                     downloadIfNeeded: MediaStorageService.shared.keepsOriginalsDownloaded
                 )
+            }
+        }
+    }
+
+    /// The change is already saved. Match what the same edit in this window does: Undo,
+    /// icons for new Spaces, and new analysis for Spaces with custom guidance.
+    private func handleSpacesChangedByAIApp(_ changes: [LibraryBridgeSpaceChange]) {
+        syncWatcher.beginLocalChange()
+        syncWatcher.endLocalChange()
+        guard !changes.isEmpty else {
+            backfillSpaceIcons()
+            return
+        }
+        appState.pushSpaceChangeBatch(changes.map {
+            SpaceChangeInfo(itemId: $0.itemId, previousSpaceIds: $0.previousSpaceIds)
+        })
+        let guided = Set(spaces.filter { $0.useCustomPrompt && $0.customPrompt != nil }.map(\.id))
+        let ids = Set(changes.filter { $0.addedSpaceId.map(guided.contains) ?? false }.map(\.itemId))
+        let items = allItems.filter { ids.contains($0.id) }
+        guard !items.isEmpty else { return }
+        Task {
+            for item in items {
+                let success = await importService.analyzeItem(
+                    item, context: modelContext,
+                    downloadIfNeeded: MediaStorageService.shared.keepsOriginalsDownloaded
+                )
+                if !success { break }
             }
         }
     }

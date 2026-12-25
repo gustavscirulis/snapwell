@@ -73,6 +73,46 @@ struct ImportServiceIntegrationTests {
         }
     }
 
+    @Test("A link from an AI app can't reach local files or this Mac")
+    @MainActor func publicLinkRefusesLocalAddresses() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let importer = ImportService(storage: storage, sidecarService: sidecarService)
+        for link in ["https://127.0.0.1/a.png", "file:///System/Library/a.png"] {
+            await #expect(throws: RemoteMediaDownload.DownloadError.notPublic) {
+                _ = try await importer.importPublicLink(try #require(URL(string: link)), into: context, spaceId: nil)
+            }
+        }
+        #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 0)
+    }
+
+    @Test("The queue folder imports finished media once and leaves other files alone")
+    @MainActor func importQueue() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let importer = ImportService(storage: storage, sidecarService: sidecarService)
+        let png = try createTestPNG()
+        defer { try? FileManager.default.removeItem(at: png) }
+        let good = storage.queueDir.appendingPathComponent("good.png")
+        let broken = storage.queueDir.appendingPathComponent("broken.png")
+        let notes = storage.queueDir.appendingPathComponent("notes.txt")
+        try FileManager.default.copyItem(at: png, to: good)
+        try Data("not an image".utf8).write(to: broken)
+        try Data("notes".utf8).write(to: notes)
+
+        let patient = ImportQueue(storage: storage, importService: importer, settleTime: 60)
+        #expect(await patient.importSettledFiles(context: context))
+        #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 0)
+
+        let queue = ImportQueue(storage: storage, importService: importer, settleTime: 0)
+        #expect(await queue.importSettledFiles(context: context) == false)
+        #expect(await queue.importSettledFiles(context: context) == false)
+        let items = try context.fetch(FetchDescriptor<MediaItem>())
+        #expect(items.count == 1)
+        #expect(items.allSatisfy { storage.mediaExists(filename: $0.filename) })
+        #expect(!FileManager.default.fileExists(atPath: good.path))
+        #expect(FileManager.default.fileExists(atPath: broken.path))
+        #expect(FileManager.default.fileExists(atPath: notes.path))
+    }
+
     @Test("Import creates MediaItem in SwiftData")
     @MainActor func importFileCreatesMediaItem() async throws {
         let pngURL = try createTestPNG()
@@ -222,7 +262,7 @@ struct ImportServiceIntegrationTests {
 
         let importService = ImportService(storage: storage, sidecarService: sidecarService)
         await #expect(throws: ImportService.ImportError.self) {
-            try await importService.importSingleFile(tempFile, into: context, spaceId: nil)
+            _ = try await importService.importSingleFile(tempFile, into: context, spaceId: nil)
         }
     }
 }

@@ -767,9 +767,18 @@ final class SyncWatcher {
 
         // Phase 1: Read JSON on background thread (use wrapper format for all-space guidance)
         let sidecarService = self.sidecarService
-        guard let spacesFile = await Task.detached(operation: {
-            sidecarService.readSpacesFileIfValid()
-        }).value, !Task.isCancelled, self.context === context else { return }
+        func modificationDate() -> Date? {
+            (try? FileManager.default.attributesOfItem(atPath: spacesURL.path))?[.modificationDate] as? Date
+        }
+        var loaded: SidecarSpacesFile?
+        var loadedDate: Date?
+        repeat {
+            loadedDate = modificationDate()
+            loaded = await Task.detached { sidecarService.readSpacesFileIfValid() }.value
+            guard !Task.isCancelled, self.context === context else { return }
+            // A Space saved during the read is missing from it, and must not be removed below.
+        } while modificationDate() != loadedDate
+        guard let spacesFile = loaded else { return }
 
         let sidecarSpaces = spacesFile.spaces
 

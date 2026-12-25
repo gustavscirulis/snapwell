@@ -18,6 +18,11 @@ struct SettingsView: View {
                     Label("Storage", systemImage: "externaldrive.connected.to.line.below")
                 }
 
+            MCPSettingsTab()
+                .tabItem {
+                    Label("MCP", systemImage: "point.3.connected.trianglepath.dotted")
+                }
+
             #if DEBUG
             DeveloperSettingsTab()
                 .tabItem {

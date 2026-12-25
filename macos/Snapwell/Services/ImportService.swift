@@ -113,7 +113,8 @@ final class ImportService {
         }
     }
 
-    func importSingleFile(_ url: URL, into context: ModelContext, spaceId: String?, sourceURL: String? = nil, analyze: Bool = true) async throws {
+    @discardableResult
+    func importSingleFile(_ url: URL, into context: ModelContext, spaceId: String?, sourceURL: String? = nil, analyze: Bool = true) async throws -> MediaItem {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
 
@@ -166,7 +167,7 @@ final class ImportService {
                 _ = try? ThumbnailService.generateThumbnail(from: posterFrame, id: id, storage: storage)
             }
         } else {
-            _ = try? await ThumbnailService.generateThumbnail(from: storage.mediaURL(filename: filename), id: id)
+            _ = try? await ThumbnailService.generateThumbnail(from: storage.mediaURL(filename: filename), id: id, storage: storage)
         }
 
         // Create SwiftData model
@@ -195,6 +196,7 @@ final class ImportService {
                 await self?.analyzeItem(item, context: context)
             }
         }
+        return item
     }
 
     @discardableResult
@@ -398,6 +400,27 @@ final class ImportService {
         try await importSingleFile(tempFile, into: context, spaceId: spaceId, sourceURL: sourceURL)
     }
 
+    /// Import a link that an AI app supplied. Unlike a link the user pastes, it is only
+    /// followed to public sites, and its size is limited.
+    func importPublicLink(_ url: URL, into context: ModelContext, spaceId: String?) async throws -> MediaItem {
+        var mediaURL = url
+        if TwitterVideoService.isTwitterURL(url) {
+            switch try await TwitterVideoService.extractMediaURL(from: url) {
+            case .video(let resolved), .image(let resolved): mediaURL = resolved
+            }
+        }
+        let (download, contentType) = try await RemoteMediaDownload.download(mediaURL)
+        defer { try? FileManager.default.removeItem(at: download) }
+        guard let ext = Self.fileExtension(
+            from: contentType, urlPathExtension: mediaURL.pathExtension.lowercased()) else {
+            throw ImportError.notMedia
+        }
+        let file = download.appendingPathExtension(ext)
+        try FileManager.default.moveItem(at: download, to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        return try await importSingleFile(file, into: context, spaceId: spaceId, sourceURL: url.absoluteString)
+    }
+
     /// Map a Content-Type MIME string to a file extension. Falls back to URL path extension.
     static func fileExtension(from contentType: String?, urlPathExtension: String?) -> String? {
         if let mime = contentType?.lowercased().split(separator: ";").first?.trimmingCharacters(in: .whitespaces) {
@@ -412,12 +435,14 @@ final class ImportService {
         case unsupportedFileType(String)
         case cannotReadDimensions
         case downloadFailed(Int)
+        case notMedia
 
         var errorDescription: String? {
             switch self {
             case .unsupportedFileType(let ext): return "Unsupported file type: .\(ext)"
             case .cannotReadDimensions: return "Cannot read image dimensions"
             case .downloadFailed(let code): return "Download failed (HTTP \(code))"
+            case .notMedia: return "The link isn't an image, GIF or video that Snapwell supports."
             }
         }
     }

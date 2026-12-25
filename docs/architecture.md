@@ -11,7 +11,7 @@ All apps read/write the same structure. iOS syncs via iCloud.
 ├── thumbnails/ (generated: {id}.jpg)
 ├── spaces.json (space definitions + guidance config)
 ├── .trash/     (auto-emptied after 30 days)
-└── queue/      (mobile import staging, auto-watched by Mac)
+└── queue/      (drop folder, imported by the Mac app)
 ```
 
 ## iOS app
@@ -80,6 +80,48 @@ and neighboring items static. The shared ImageIO decoder reads one frame at a ti
 **`isAnalyzing` is transient** — it's persisted on `MediaItem` but represents in-flight state. Both apps reset stuck flags on launch. Don't add more persisted transient flags; track ephemeral state on coordinators instead.
 
 **One-time nudges (iOS)**: eligibility and "already seen" state live in `NudgeStore` (pure logic over `UserDefaults`, injectable for tests); `MainView.evaluateNudges()` runs after every `loadContent()` and presents at most one. Add new nudges as `Nudge` cases with a rule in `nextNudge`, ordered by priority — never stack two modals.
+
+## MCP server (Mac)
+
+AI apps look up the library and add to it through `snapwell-mcp`, an MCP server that ships in
+`Snapwell.app/Contents/MacOS`. Desktop clients start it and use stdio; there is no network listener.
+
+- The helper (`macos/SnapwellMCP`) has its own sandbox and only the shared app group. It handles
+  the protocol and forwards each tool call to the app over a Unix socket in the group container.
+  It must never print anything else to stdout.
+- `LibraryBridgeServer` owns the socket. `LibraryBridgeService` answers from the main SwiftData
+  context and the app-level `SearchIndexService` shared with the library window. It never deletes
+  anything.
+- `add_media`, `update_spaces` and `create_space` are the only tools that write. `add_media` takes a public HTTPS media link or X post and runs
+  the normal `ImportService` pipeline, including sidecars and analysis. An agent can be steered by
+  text it reads, so `RemoteMediaDownload` refuses other schemes, sign-ins, custom ports and any
+  address on this Mac or its local network, checks every redirect, sends no cookies and stops at
+  100 MB. The same link is never added twice. For files on
+  the Mac it accepts no path. Without a link it returns the `queue/` folder, so an agent can only
+  add files that it can already read itself.
+- `update_spaces` moves up to 50 existing items in or out of Spaces, and `create_space` adds an empty
+  one. Renaming, reordering and deleting Spaces stay in the app. Before
+  saving, both download the files they will rewrite, sync the open library window and check that the
+  store matches those files, so they can't undo another device's changes. Without a window they refuse. `ContentView` then adds Undo, Space icons and re-analysis for Spaces with guidance.
+- `ImportQueue` imports supported files from `queue/` once they stop changing, then removes them.
+  It works whether or not the MCP server is on. Files that fail stay in the folder, and online-only
+  files are skipped so that a second Mac doesn't import them too.
+- Access is off by default (`aiAppAccessEnabled`, device-local). The socket file exists only while
+  access is on, including after the app quits, so the helper knows whether to open Snapwell in the
+  background or explain that access is off.
+- Searches leave out Spaces hidden from All Media unless the request names the Space.
+- Search returns one numbered sheet of up to 12 thumbnails, because some clients drop all but the
+  first image in a result. Agents can pass `thumbnails: false` for
+  text only. Search waits up to 12 seconds for online-only thumbnails,
+  because macOS can remove them when the disk is nearly full, and notes any that are missing. `view_reference` returns a larger image and
+  downloads an online-only original, as opening it in the app does. Videos return a still frame.
+- ChatGPT doesn't show tool images to the user, so it saves copies and links them. The server
+  instructions ask for the project folder, because links to a temporary folder didn't open.
+- Images are JPEGs of at most 100 KB because Claude limits a tool result to about 150,000 characters.
+- `AIAppSetup` gives Claude a generated `.mcpb` that contains only settings and points at the
+  helper. For ChatGPT it adds one table to `~/.codex/config.toml` after the user grants that folder.
+  Other apps get an `mcpServers` JSON snippet to paste, or the helper path alone.
+- Automation builds never open the real socket. Tests use temporary sockets.
 
 ## Common gotchas
 

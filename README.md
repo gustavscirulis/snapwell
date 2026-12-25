@@ -54,7 +54,7 @@ Snapwell stores files in `~/Documents/Snapwell/` or iCloud Drive:
 - `thumbnails/` — Generated thumbnails
 - `spaces.json` — Space definitions and AI prompt configuration
 - `.trash/` — Deleted items (auto-emptied after 30 days)
-- `queue/` — iOS import staging, auto-watched by the Mac app
+- `queue/` — Drop images, GIFs or videos here and the Mac app imports them
 
 ## Development
 

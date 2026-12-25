@@ -26,6 +26,8 @@ final class MediaStorageService: Sendable {
     let trashMediaDir: URL
     let trashMetadataDir: URL
     let trashThumbnailDir: URL
+    /// Media dropped here is imported by `ImportQueue`.
+    let queueDir: URL
     let isUsingiCloud: Bool
     private let keepFilesLocal: @Sendable () -> Bool
     var keepsOriginalsDownloaded: Bool { keepFilesLocal() }
@@ -46,9 +48,10 @@ final class MediaStorageService: Sendable {
         trashMediaDir = baseURL.appendingPathComponent(".trash/images", isDirectory: true)
         trashMetadataDir = baseURL.appendingPathComponent(".trash/metadata", isDirectory: true)
         trashThumbnailDir = baseURL.appendingPathComponent(".trash/thumbnails", isDirectory: true)
+        queueDir = baseURL.appendingPathComponent("queue", isDirectory: true)
 
         let fm = FileManager.default
-        for dir in [baseURL, mediaDir, metadataDir, thumbnailDir, trashMediaDir, trashMetadataDir, trashThumbnailDir] {
+        for dir in [baseURL, mediaDir, metadataDir, thumbnailDir, trashMediaDir, trashMetadataDir, trashThumbnailDir, queueDir] {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
     }

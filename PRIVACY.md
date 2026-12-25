@@ -1,6 +1,6 @@
 # Snapwell Privacy Policy
 
-**Last updated:** November 16, 2026
+**Last updated:** December 25, 2026
 
 Snapwell is a local-first media library app. Your privacy is fundamental to how Snapwell is built.
 
@@ -28,6 +28,12 @@ Images and sampled video frames are sent directly from your device to the provid
 On Mac, you can instead choose Ollama. Snapwell then sends images and sampled video frames only to Ollama running at `localhost` on that Mac. Items saved on iOS remain unanalyzed until they sync to the Mac. Ollama models are installed and managed separately by you.
 
 When a selected on-device provider is unavailable, Snapwell leaves the media unanalyzed and retries later. It never sends that media to a cloud provider automatically. You can disable cloud analysis by removing your API key, or disable local analysis by choosing another provider, turning off Apple Intelligence, or stopping Ollama.
+
+## MCP Server (Optional, Mac)
+
+Snapwell includes an MCP server that lets AI apps on your Mac, such as Claude and ChatGPT, search, view, add to and organise your Snapwell library. This is off by default. When you turn it on in Settings > MCP, apps you connect can request descriptions, tags, Space names, source links and resized images. They can also ask Snapwell to add an image, GIF or video from a public web link, which Snapwell downloads directly from that site (or through X's public post service for X posts). AI apps that can already use files on your Mac can also add them by copying them into Snapwell's `queue` folder. They can create Spaces and move items in and out of them. They cannot delete items, and Snapwell does not give them access to other files on your Mac.
+
+Snapwell answers these requests on your Mac and does not send your library to its own servers. The AI app receives whatever it requests and normally sends it to the company that runs it, such as Anthropic or OpenAI, under that company's privacy policy. Turn the setting off to stop all access.
 
 ## Data Collection
 
