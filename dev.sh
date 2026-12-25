@@ -515,6 +515,8 @@ publish_mac() {
     codesign --verify --deep --strict "$archive_path/Products/Applications/Snapwell.app"
     lipo "$archive_path/Products/Applications/Snapwell.app/Contents/MacOS/Snapwell" -verify_arch arm64
     lipo "$archive_path/Products/Applications/Snapwell.app/Contents/MacOS/Snapwell" -verify_arch x86_64
+    lipo "$archive_path/Products/Applications/Snapwell.app/Contents/MacOS/snapwell-mcp" -verify_arch arm64
+    lipo "$archive_path/Products/Applications/Snapwell.app/Contents/MacOS/snapwell-mcp" -verify_arch x86_64
     printf "${GREEN}✓ Verified macOS %s (build %s)${RESET}\n" "$archived_version" "$archived_build"
 
     cp "$project_dir/ExportOptions.plist" "$upload_options"

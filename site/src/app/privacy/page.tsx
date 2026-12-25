@@ -37,7 +37,7 @@ export default function PrivacyPage() {
         </Link>
 
         <h1 className="t-h2">Privacy Policy</h1>
-        <p className="mt-4 text-sm text-muted">Last updated — November 17, 2026</p>
+        <p className="mt-4 text-sm text-muted">Last updated — December 25, 2026</p>
 
         <div className="mt-12 space-y-10 text-[15px] leading-relaxed text-muted [&_h2]:mb-3 [&_h2]:text-lg [&_h2]:font-medium [&_h2]:text-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-accent [&_strong]:font-medium [&_strong]:text-foreground/80 [&_ul]:list-disc [&_ul]:space-y-1.5 [&_ul]:pl-5">
           <section>
@@ -86,6 +86,31 @@ export default function PrivacyPage() {
               If Apple Intelligence or Ollama is unavailable, Snapwell leaves
               the item unanalyzed and retries later. It never sends media to a
               cloud provider automatically.
+            </p>
+          </section>
+
+          <section>
+            <h2>AI apps you connect (Mac)</h2>
+            <p>
+              Snapwell for Mac includes an optional MCP server that lets AI
+              apps on your Mac, such as Claude and ChatGPT, search and view your
+              library, add media to it, and organize it into Spaces. It is{" "}
+              <strong>off by default</strong>, and AI apps can&rsquo;t delete
+              anything through it.
+            </p>
+            <p className="mt-3">
+              The server runs only on your Mac and has no network listener.
+              What a connected app reads, including images, descriptions,
+              tags, source links, and Space names, is handled by that app and may be sent to its
+              provider under{" "}
+              <strong>that provider&rsquo;s privacy policy</strong>. It never
+              passes through Snapwell infrastructure. You can turn access off
+              at any time in Settings &gt; MCP.
+            </p>
+            <p className="mt-3">
+              When a connected app adds media from a public web link, Snapwell
+              downloads the file directly from that site, or through X&rsquo;s
+              public post service for X posts.
             </p>
           </section>
 

@@ -1,2 +1,3 @@
 • Play GIFs full screen or preview them with an iPad pointer. Import animated GIFs from Photos, Files, or the share sheet.
+• Delete media that is only in iCloud without downloading it first. Trash now keeps deleted items for the full 30 days.
 • Snapwell loads visible iCloud thumbnails first. Choose whether to keep thumbnails or originals downloaded on this device, with size estimates when available.

@@ -517,6 +517,52 @@ def finish_submission(args, manifest, receipt, receipt_path, path, manifest_path
     print(f'Submitted {args.platform} {args.version} build {manifest["build"]}. Apple will publish automatically after approval. Commit the updated release record.')
 
 
+def withdraw(args, manifest, manifest_path):
+    """Cancel a submission that is still in review and prepare a new build of the same version."""
+    if manifest['status'] != 'submitted':
+        raise RuntimeError('Only a submitted release can be withdrawn.')
+
+    def remote_version(remote):
+        version = next((item for item in remote['versions'] if item['id'] == manifest['version_id']), None)
+        if not version or version['attributes']['versionString'] != args.version:
+            raise RuntimeError('Apple does not show the recorded version; inspect before withdrawing.')
+        return version, version['attributes'].get('appVersionState', version['attributes'].get('appStoreState'))
+
+    remote = asc('inspect', args.platform, local_build=manifest['build'])
+    version, state = remote_version(remote)
+    linked_build = ((version.get('relationships', {}).get('build', {}).get('data') or {}).get('id'))
+    in_review = ('WAITING_FOR_REVIEW', 'IN_REVIEW')
+    editable = ('PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED')
+    if state not in in_review + editable:
+        raise RuntimeError(f'Version {args.version} is {state} and can no longer take a new build; prepare the next version instead.')
+    if state in in_review and linked_build != manifest['build_id']:
+        raise RuntimeError('The version in review has a different build; inspect before withdrawing.')
+    replacement = {'platform': args.platform, 'version': args.version, 'build': remote['next_build'],
+                   'locale': manifest['locale'], 'status': 'prepared',
+                   'changes': manifest['changes'] + pending_changes(args.platform),
+                   'superseded': manifest.get('superseded', []) + [
+                       {key: manifest[key] for key in ('build', 'build_id', 'submission_id', 'submitted_at', 'source_commit')}]}
+    if args.dry_run:
+        print(json.dumps({'current_state': state, 'cancels_review': state in in_review, 'replacement': replacement}, indent=2))
+        return
+    if state in in_review:
+        asc('withdraw', args.platform, version_id=manifest['version_id'], submission_id=manifest['submission_id'])
+        deadline = time.monotonic() + args.wait_minutes * 60
+        while True:
+            _, state = remote_version(asc('status', args.platform))
+            if state in editable:
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f'Apple is still cancelling the review ({state}). Rerun release withdraw to resume.')
+            time.sleep(10)
+    # The manifest changes last, so an interrupted run can be repeated.
+    release_state.supersede(CONTEXT / 'releases' / args.platform / args.version, ROOT, manifest['build'])
+    set_version(args.platform, args.version, replacement['build'])
+    write_json(manifest_path, replacement)
+    print(f'Withdrew {args.platform} {args.version} build {manifest["build"]} ({state}) and prepared build {replacement["build"]}. '
+          'Agent: update the notes for the combined changes, then commit the prepared release.')
+
+
 def release(args):
     if args.locale is not None and not re.fullmatch(r'[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*', args.locale):
         raise RuntimeError('Invalid release locale')
@@ -548,6 +594,9 @@ def release(args):
         raise RuntimeError('Release manifest does not match requested platform/version.')
     if not isinstance(manifest.get('locale'), str) or not re.fullmatch(r'[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*', manifest['locale']):
         raise RuntimeError('Invalid manifest locale')
+    if args.action == 'withdraw':
+        withdraw(args, manifest, manifest_path)
+        return
     if not args.dry_run:
         release_state.restore(CONTEXT / 'releases' / args.platform / args.version, ROOT)
     if args.action in ('verify', 'cleanup'):
@@ -720,7 +769,7 @@ def main():
     tests.add_argument('--simulator')
     tests.add_argument('--dry-run', action='store_true')
     releases = commands.add_parser('release')
-    releases.add_argument('action', choices=('prepare', 'publish', 'upload', 'submit', 'verify', 'cleanup', 'status'))
+    releases.add_argument('action', choices=('prepare', 'publish', 'upload', 'submit', 'verify', 'cleanup', 'status', 'withdraw'))
     releases.add_argument('--platform', choices=('macos', 'ios', 'all'), required=True)
     releases.add_argument('--version')
     releases.add_argument('--locale')

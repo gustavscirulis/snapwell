@@ -266,6 +266,25 @@ public final class AppleClient {
         return try await submitID(id)
     }
 
+    /// Cancel exactly the recorded review, and only when it holds nothing but this version.
+    public func withdraw(platform: String, versionID: String, submissionID: String) async throws {
+        let review = try await request("/v1/reviewSubmissions/\(submissionID)")
+        let attributes = (review["data"] as? JSON)?["attributes"] as? JSON
+        let state = attributes?["state"] as? String ?? "UNKNOWN"
+        guard attributes?["platform"] as? String == platform else { throw ReleaseError("Review belongs to another platform") }
+        if state == "CANCELING" { return }
+        guard ["WAITING_FOR_REVIEW", "IN_REVIEW"].contains(state) else {
+            throw ReleaseError("Review can't be cancelled: \(state)")
+        }
+        let items = try await pages("/v1/reviewSubmissions/\(submissionID)/items?include=appStoreVersion&limit=200")
+        guard items.count == 1,
+              (((items[0]["relationships"] as? JSON)?["appStoreVersion"] as? JSON)?["data"] as? JSON)?["id"] as? String == versionID else {
+            throw ReleaseError("Review contains other items; inspect before cancelling")
+        }
+        _ = try await request("/v1/reviewSubmissions/\(submissionID)", method: "PATCH", body: ["data": [
+            "type": "reviewSubmissions", "id": submissionID, "attributes": ["canceled": true]]])
+    }
+
     private func addItem(submissionID id: String, versionID: String) async throws {
         _ = try await request("/v1/reviewSubmissionItems", method: "POST", body: ["data": [
             "type": "reviewSubmissionItems", "relationships": [

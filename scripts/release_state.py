@@ -78,6 +78,25 @@ def restore(directory, repository):
             atomic_private(directory / name, source.read_bytes())
 
 
+def supersede(directory, repository, build):
+    """Set a withdrawn attempt's evidence aside so that a replacement build starts clean."""
+    private = private_root(repository) / directory.parent.name / directory.name
+    for location in (directory, private):
+        names = [name for name in EVIDENCE if (location / name).exists() or (location / name).is_symlink()]
+        if not names:
+            continue
+        target = location / 'superseded' / f'build-{build}'
+        if (location.is_symlink() or target.parent.is_symlink() or target.is_symlink()
+                or any((location / name).is_symlink() for name in names)):
+            raise RuntimeError('Release evidence must not be a symlink')
+        if any((target / name).exists() for name in names):
+            raise RuntimeError('Evidence for this build was already set aside; inspect before overwriting')
+        protect(target.parent)
+        protect(target)
+        for name in names:
+            os.replace(location / name, target / name)
+
+
 def cleanup(directory, repository, receipt, audit, dry_run=False):
     """Remove exports/temporary files only after audited submission and evidence backup."""
     if (receipt.get('uploaded') is not True or audit.get('notes_verified') is not True

@@ -213,3 +213,34 @@ func releaseAuditRequiresExactRemoteSubmission(_ scenario: String) async throws 
         await #expect(throws: ReleaseError.self) { try await audit() }
     }
 }
+
+@Test(arguments: ["waiting", "canceling", "platform", "complete", "extra-item", "other-version"])
+func withdrawCancelsOnlyTheRecordedReview(_ scenario: String) async throws {
+    var mutations: [JSON] = []
+    let client = AppleClient(token: { "test" }, transport: { request in
+        var body: JSON = [:]
+        if request.httpMethod == "PATCH" {
+            #expect(request.url!.path == "/v1/reviewSubmissions/review")
+            mutations.append(try JSONSerialization.jsonObject(with: request.httpBody!) as! JSON)
+        } else if request.url!.path.hasSuffix("/items") {
+            let item: JSON = ["relationships": ["appStoreVersion": ["data": ["id": scenario == "other-version" ? "other" : "version"]]]]
+            body = ["data": scenario == "extra-item" ? [item, item] : [item]]
+        } else {
+            let state = scenario == "canceling" ? "CANCELING" : scenario == "complete" ? "COMPLETE" : "WAITING_FOR_REVIEW"
+            body = ["data": ["attributes": ["platform": scenario == "platform" ? "MAC_OS" : "IOS", "state": state]]]
+        }
+        return (try JSONSerialization.data(withJSONObject: body), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    })
+    func withdraw() async throws {
+        try await client.withdraw(platform: "IOS", versionID: "version", submissionID: "review")
+    }
+    if ["waiting", "canceling"].contains(scenario) {
+        try await withdraw()
+    } else {
+        await #expect(throws: ReleaseError.self) { try await withdraw() }
+    }
+    #expect(mutations.count == (scenario == "waiting" ? 1 : 0))
+    if let sent = mutations.first {
+        #expect(((sent["data"] as? JSON)?["attributes"] as? JSON)?["canceled"] as? Bool == true)
+    }
+}

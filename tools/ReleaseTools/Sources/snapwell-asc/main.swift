@@ -6,7 +6,7 @@ import ReleaseCore
         do {
             umask(0o077)
             let args = Array(CommandLine.arguments.dropFirst())
-            guard let command = args.first else { throw ReleaseError("Expected inspect, stage, submit, verify, or status") }
+            guard let command = args.first else { throw ReleaseError("Expected inspect, stage, submit, verify, withdraw, or status") }
             var options: [String: String] = [:]
             var index = 1
             while index < args.count {
@@ -67,6 +67,11 @@ import ReleaseCore
                         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                         try data.write(to: url, options: .atomic)
                     })
+            case "withdraw":
+                guard let versionID = options["version-id"], let submissionID = options["submission-id"] else {
+                    throw ReleaseError("withdraw needs --version-id and --submission-id")
+                }
+                try await client.withdraw(platform: apiPlatform, versionID: versionID, submissionID: submissionID)
             default: throw ReleaseError("Unknown command: \(command)")
             }
             let data = try JSONSerialization.data(withJSONObject: output, options: [.prettyPrinted, .sortedKeys])

@@ -1,6 +1,6 @@
 {
-  "build": 20,
-  "build_id": "34a9aed9-24ef-478f-9171-9fedb863d145",
+  "build": 21,
+  "build_id": "ddde0241-d8ba-4b79-8334-0050e982cae4",
   "changes": [
     {
       "id": "animated-gifs-ios",
@@ -9,15 +9,32 @@
     {
       "id": "thumbnail-priority",
       "text": "Load visible iCloud previews first. Settings now separates thumbnail and original downloads and shows estimated storage for each when all file sizes in that category are known."
+    },
+    {
+      "id": "delete-online-only-media",
+      "text": "Delete media whose original is only in iCloud, without opening or downloading it first."
+    },
+    {
+      "id": "trash-retention",
+      "text": "Keep deleted media in Trash for the full 30 days, however old the file is."
     }
   ],
   "locale": "en-US",
-  "notes_sha256": "a3da8ba6f719f380ff31b3c9acc29294b984247f66112681e59c200f3c905d08",
+  "notes_sha256": "8e31c1ada6f8d34c2aca0654e39a244ceda8e984e057ce5cb9f6081c878b23b1",
   "platform": "ios",
-  "source_commit": "82b0238969c6004749eebf2daf700c81a7002219",
+  "source_commit": "5b69ca1395350b6ae3a5bab8bb66e48baa25978f",
   "status": "submitted",
-  "submission_id": "5d414479-19fe-429e-9fc4-514ff6dca96c",
-  "submitted_at": "2026-12-25T15:46:29.827911+00:00",
+  "submission_id": "9988cfb9-7568-46e1-9641-3acb10dcff06",
+  "submitted_at": "2026-12-25T20:39:28.874207+00:00",
+  "superseded": [
+    {
+      "build": 20,
+      "build_id": "34a9aed9-24ef-478f-9171-9fedb863d145",
+      "source_commit": "82b0238969c6004749eebf2daf700c81a7002219",
+      "submission_id": "5d414479-19fe-429e-9fc4-514ff6dca96c",
+      "submitted_at": "2026-12-25T15:46:29.827911+00:00"
+    }
+  ],
   "version": "1.1.4",
   "version_id": "4300876f-631d-47d1-88a6-977ff649f44f"
 }

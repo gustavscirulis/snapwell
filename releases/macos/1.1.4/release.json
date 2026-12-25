@@ -1,6 +1,6 @@
 {
-  "build": 22,
-  "build_id": "d11e5dbd-7270-4dde-b85a-b10e3c13da15",
+  "build": 23,
+  "build_id": "f7a69fe6-0db9-46aa-b4f0-4b1eb4700142",
   "changes": [
     {
       "id": "animated-gifs",
@@ -13,15 +13,40 @@
     {
       "id": "thumbnail-priority",
       "text": "Load visible iCloud previews first. Settings now separates thumbnail and original downloads and shows estimated storage for each when all file sizes in that category are known."
+    },
+    {
+      "id": "mcp-server",
+      "text": "Connect Claude, ChatGPT and other AI apps to your library with the built-in MCP server, so they can search it, view it, add images, GIFs and videos from web links, X posts or files on your Mac, and organise items into Spaces. Set it up in Settings > MCP. They can't delete anything."
+    },
+    {
+      "id": "import-queue",
+      "text": "Drop images, GIFs or videos into the `queue` folder in your Snapwell storage folder, and Snapwell imports them automatically."
+    },
+    {
+      "id": "delete-online-only-media",
+      "text": "Delete media whose original is only in iCloud, without opening or downloading it first."
+    },
+    {
+      "id": "trash-retention",
+      "text": "Keep deleted media in Trash for the full 30 days, however old the file is."
     }
   ],
   "locale": "en-US",
-  "notes_sha256": "6bdde0fb887e0b93840b2f0b3d1fb7b74fa9171f9809dbe586f5c2b9eccd2de8",
+  "notes_sha256": "728018ef88d8cf4e548dfdea8e7e87cda88d42a055e3033f44de9a8e51a5aa31",
   "platform": "macos",
-  "source_commit": "82b0238969c6004749eebf2daf700c81a7002219",
+  "source_commit": "5b69ca1395350b6ae3a5bab8bb66e48baa25978f",
   "status": "submitted",
-  "submission_id": "7a15d0a3-1ff7-402e-8fb7-3816342f70c1",
-  "submitted_at": "2026-12-25T15:45:13.380057+00:00",
+  "submission_id": "89ea3670-2456-4723-861f-cb3aa59d6fbc",
+  "submitted_at": "2026-12-25T20:36:31.743271+00:00",
+  "superseded": [
+    {
+      "build": 22,
+      "build_id": "d11e5dbd-7270-4dde-b85a-b10e3c13da15",
+      "source_commit": "82b0238969c6004749eebf2daf700c81a7002219",
+      "submission_id": "7a15d0a3-1ff7-402e-8fb7-3816342f70c1",
+      "submitted_at": "2026-12-25T15:45:13.380057+00:00"
+    }
+  ],
   "version": "1.1.4",
   "version_id": "065266a8-400f-4849-a8a7-e8c0e0b13c35"
 }

@@ -517,6 +517,69 @@ class ReleasePipelineTests(unittest.TestCase):
 
 
 
+class WithdrawTests(unittest.TestCase):
+    def setUp(self):
+        ReleasePipelineTests.setUp(self)
+        self.args.action = 'withdraw'
+        self.manifest.update(status='submitted', build_id='build', version_id='version', submission_id='review',
+                             submitted_at='then', source_commit='commit', notes_sha256='hash',
+                             changes=[{'id': 'first', 'text': 'First.'}])
+        automation.write_json(self.directory/'release.json', self.manifest)
+        (automation.ROOT/'CHANGELOG.md').write_text('## Unreleased\n### iOS\n- [first] First.\n- [second] Second.\n')
+        self.save_upload_receipt = lambda: automation.write_json(self.receipt, {'uploaded': True})
+        self.save_upload_receipt()
+        self.state = 'WAITING_FOR_REVIEW'
+        self.commands = []
+        self.enterContext(patch.object(automation, 'asc', side_effect=self.apple))
+        self.set_version = self.enterContext(patch.object(automation, 'set_version'))
+        self.enterContext(patch.object(automation.time, 'sleep'))
+
+    def apple(self, command, platform, **options):
+        self.commands.append(command)
+        if command == 'withdraw':
+            self.assertEqual((options['version_id'], options['submission_id']), ('version', 'review'))
+            self.state = 'DEVELOPER_REJECTED'
+            return {}
+        return {'next_build': 10, 'versions': [{'id': 'version',
+            'attributes': {'versionString': '1.2.3', 'appVersionState': self.state},
+            'relationships': {'build': {'data': {'id': 'build'}}}}]}
+
+    def saved(self):
+        return json.loads((self.directory/'release.json').read_text())
+
+    def test_withdraw_cancels_then_prepares_next_build_with_all_changes(self):
+        automation.release(self.args)
+        saved = self.saved()
+        self.assertEqual((saved['status'], saved['build']), ('prepared', 10))
+        self.assertEqual([change['id'] for change in saved['changes']], ['first', 'second'])
+        self.assertEqual(saved['superseded'][0]['submission_id'], 'review')
+        self.assertNotIn('build_id', saved)
+        self.set_version.assert_called_once_with('ios', '1.2.3', 10)
+        self.assertFalse(self.receipt.exists())
+        self.assertTrue((self.receipt.parent/'superseded/build-9/receipt.json').is_file())
+
+    def test_dry_run_changes_nothing(self):
+        self.args.dry_run = True
+        with contextlib.redirect_stdout(io.StringIO()):
+            automation.release(self.args)
+        self.assertEqual(self.commands, ['inspect'])
+        self.assertEqual(self.saved(), self.manifest)
+        self.assertTrue(self.receipt.exists())
+
+    def test_resumes_after_cancellation_without_cancelling_again(self):
+        self.state = 'DEVELOPER_REJECTED'
+        automation.release(self.args)
+        self.assertEqual(self.commands, ['inspect'])
+        self.assertEqual(self.saved()['build'], 10)
+
+    def test_approved_version_is_never_withdrawn(self):
+        for self.state in ('PENDING_APPLE_RELEASE', 'PROCESSING_FOR_DISTRIBUTION', 'READY_FOR_DISTRIBUTION'):
+            with self.assertRaisesRegex(RuntimeError, 'next version'):
+                automation.release(self.args)
+        self.assertNotIn('withdraw', self.commands)
+        self.assertEqual(self.saved(), self.manifest)
+
+
 class CoordinatedUploadTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(automation.native_validation, 'passing_evidence', return_value=None))
