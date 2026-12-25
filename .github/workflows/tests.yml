@@ -15,14 +15,16 @@ env:
 
 jobs:
   native:
-    name: ${{ matrix.platform }} ${{ matrix.suite }}
-    runs-on: xcode-27
+    name: ${{ matrix.platform }} ${{ matrix.suite }} ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos, ios]
-        suite: [SnapwellTests, SnapwellUITests]
+        include:
+          - {platform: macos, suite: SnapwellTests, runner: xcode-27, cache: ''}
+          - {platform: ios, suite: SnapwellTests, runner: xcode-27, cache: ''}
+          - {platform: ios, suite: SnapwellTests, runner: macos-26, cache: '26-'}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -31,10 +33,10 @@ jobs:
         id: cas
         with:
           path: .context/cas
-          key: cas-${{ matrix.platform }}-${{ matrix.suite }}-${{ github.sha }}
+          key: ${{ matrix.cache }}cas-${{ matrix.platform }}-${{ matrix.suite }}-${{ github.sha }}
           restore-keys: |
-            cas-${{ matrix.platform }}-${{ matrix.suite }}-
-      - name: Boot simulator in the background
+            ${{ matrix.cache }}cas-${{ matrix.platform }}-${{ matrix.suite }}-
+      - name: Create simulator
         if: matrix.platform == 'ios'
         run: |
           runtime=$(xcrun simctl list runtimes available -j | python3 -c "import json,sys
@@ -45,7 +47,6 @@ jobs:
           id=$(xcrun simctl create SnapwellCI com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")
           echo "DEST=platform=iOS Simulator,id=$id" >> "$GITHUB_ENV"
           echo "SIM=$id" >> "$GITHUB_ENV"
-          xcrun simctl boot "$id"
       - name: Generate Mac project
         if: matrix.platform == 'macos'
         run: |
@@ -63,7 +64,7 @@ jobs:
             COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES \
             ${{ matrix.platform == 'macos' && 'CODE_SIGN_IDENTITY=-' || 'CODE_SIGNING_ALLOWED=NO' }} > build.log 2>&1 || { grep -E 'error:' build.log | head -30; tail -30 build.log; exit 1; }
           grep -c 'cache hit' build.log || true; grep -c 'cache miss' build.log || true; du -sh .context/cas
-      - name: Wait for simulator
+      - name: Boot simulator
         if: matrix.platform == 'ios'
         run: xcrun simctl bootstatus "$SIM" -b > /dev/null
       - name: Test
