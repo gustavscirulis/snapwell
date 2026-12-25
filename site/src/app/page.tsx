@@ -23,21 +23,6 @@ const steps = [
   },
 ];
 
-const aiAppUses = [
-  {
-    title: "Search and see",
-    body: "Find references by what’s in them, and look at the images themselves.",
-  },
-  {
-    title: "Add media",
-    body: "Save images, GIFs, and videos from web links, X posts, or files on your Mac.",
-  },
-  {
-    title: "Organize",
-    body: "Sort items into Spaces, move them around, and create new ones.",
-  },
-];
-
 const library = [
   {
     src: "/library/ui.webp",
@@ -221,27 +206,17 @@ export default function Home() {
         {/* ── MCP ───────────────────────────────────────────── */}
         <section className="px-6 pt-24 md:pt-32">
           <div className="mx-auto max-w-6xl">
-            <h2 className="t-h2">Use your library in Claude and ChatGPT</h2>
+            <h2 className="t-h2">Use your library in Claude, ChatGPT, and more</h2>
             <p className="t-body mt-5 text-muted">
-              Snapwell for Mac has a built-in MCP server. Connect the Claude or
-              ChatGPT desktop app, and both work with the library you already
-              have. It&rsquo;s off until you turn it on, and AI apps can&rsquo;t
-              delete anything.
+              Snapwell for Mac has a built-in MCP server, so AI apps can search
+              your library, add to it, and organize it. It&rsquo;s off until you
+              turn it on, and they can&rsquo;t delete anything.
             </p>
 
             <McpVisual />
 
-            <div className="mt-12 grid gap-10 border-t border-border pt-10 md:grid-cols-3 md:gap-12">
-              {aiAppUses.map((use) => (
-                <div key={use.title}>
-                  <h3 className="t-h3">{use.title}</h3>
-                  <p className="t-body mt-2.5 text-muted">{use.body}</p>
-                </div>
-              ))}
-            </div>
-
             <p className="mt-10 text-sm text-muted">
-              Also works with other Mac apps that support local MCP servers.{" "}
+              Works with Mac desktop apps that support local MCP servers.{" "}
               <a
                 href={MCP_GUIDE}
                 className="text-foreground underline decoration-border-hover transition-colors hover:decoration-foreground"

@@ -6,6 +6,12 @@ const shelves = [
   { src: "/mcp/plant-shelf.webp", alt: "Staggered wood shelves full of plants", width: 427, height: 640 },
 ];
 
+const apps = [
+  { src: "/mcp/camera-app.webp", alt: "Camera app with analog dials and a viewfinder", width: 800, height: 800 },
+  { src: "/mcp/food-app.webp", alt: "Food diary app with a grid of meal photos", width: 620, height: 620 },
+  { src: "/mcp/bill-app.webp", alt: "Bill splitting app with pastel cards", width: 800, height: 800 },
+];
+
 function ClaudeMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
@@ -18,6 +24,14 @@ function ChatGPTMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
       <path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z" />
+    </svg>
+  );
+}
+
+function RaycastMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
+      <path d="M6.004 15.492v2.504L0 11.992l1.258-1.249Zm2.504 2.504H6.004L12.008 24l1.253-1.253zm14.24-4.747L24 11.997 12.003 0 10.75 1.251 15.491 6h-2.865L9.317 2.692 8.065 3.944l2.06 2.06H8.691v9.31H18v-1.432l2.06 2.06 1.252-1.252-3.312-3.32V8.506ZM6.63 5.372 5.38 6.625l1.342 1.343 1.251-1.253Zm10.655 10.655-1.247 1.251 1.342 1.343 1.253-1.251zM3.944 8.059 2.692 9.31l3.312 3.314v-2.506zm9.936 9.937h-2.504l3.314 3.312 1.25-1.252z" />
     </svg>
   );
 }
@@ -54,31 +68,42 @@ function Answer({ action, children }: { action: string; children: React.ReactNod
   );
 }
 
-/* One chat takes something out of the library, the other puts something in.
-   The saved image is a link, because the MCP server can't receive an image
-   that is attached to a chat. */
+function Prompt({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="mt-6 ml-auto w-fit max-w-[88%] rounded-xl bg-[#2c2c32] px-4 py-2.5">
+      {children}
+    </p>
+  );
+}
+
+function Photos({ images }: { images: typeof shelves }) {
+  return (
+    <div className="mt-4 grid max-w-[420px] grid-cols-3 gap-2">
+      {images.map((image) => (
+        <Image
+          key={image.src}
+          src={image.src}
+          alt={image.alt}
+          width={image.width}
+          height={image.height}
+          quality={90}
+          sizes="420px"
+          className="aspect-square w-full rounded-[10px] object-cover first:col-span-2 first:row-span-2 first:h-full"
+        />
+      ))}
+    </div>
+  );
+}
+
+/* One app per capability: find, save, organize. The saved image is a link,
+   because saving an image attached to a chat isn't confirmed to work. */
 export function McpVisual() {
   return (
-    <div className="mt-12 grid gap-5 lg:grid-cols-2 lg:gap-6">
+    <div className="mt-12 grid gap-5 lg:grid-cols-3">
       <Chat mark={<ClaudeMark className="h-6 w-6" />} app="Claude">
-        <p className="mt-6 ml-auto w-fit max-w-[88%] rounded-xl bg-[#2c2c32] px-4 py-2.5">
-          Find wood shelf ideas in my Snapwell library
-        </p>
+        <Prompt>Find wood shelf ideas in Snapwell</Prompt>
         <Answer action="Searched Snapwell">These three fit best:</Answer>
-        <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-2.5">
-          {shelves.map((shelf) => (
-            <Image
-              key={shelf.src}
-              src={shelf.src}
-              alt={shelf.alt}
-              width={shelf.width}
-              height={shelf.height}
-              quality={90}
-              sizes="320px"
-              className="aspect-square w-full rounded-[10px] object-cover"
-            />
-          ))}
-        </div>
+        <Photos images={shelves} />
       </Chat>
 
       <Chat mark={<ChatGPTMark className="h-6 w-6" />} app="ChatGPT">
@@ -90,7 +115,7 @@ export function McpVisual() {
             height={818}
             quality={90}
             sizes="560px"
-            className="aspect-[9/5] w-full object-cover"
+            className="w-full"
           />
           <p className="px-4 pt-2.5 text-[13px] text-muted">Post on x.com</p>
           <p className="px-4 pt-0.5 pb-3">Save this to Snapwell</p>
@@ -98,6 +123,12 @@ export function McpVisual() {
         <Answer action="Added to Snapwell">
           Saved. Snapwell will describe and tag it, so you can find it later.
         </Answer>
+      </Chat>
+
+      <Chat mark={<RaycastMark className="h-6 w-6" />} app="Raycast">
+        <Prompt>Group my app designs in a Space</Prompt>
+        <Answer action="Organized Snapwell">Done. They&rsquo;re in Mobile apps:</Answer>
+        <Photos images={apps} />
       </Chat>
     </div>
   );

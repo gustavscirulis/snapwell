@@ -203,12 +203,11 @@ decoration and does not belong here.
   Never wrapped in a card, never given a background panel.
 - **Fact list** — a two-column `<dl>` with hairline row separators; term at 14px
   medium in `foreground`, definition in `muted`.
-- **AI chats** — the MCP section only. A Claude and a ChatGPT chat side by side,
-  each with its logo and one example prompt: Claude finds images in the library,
-  ChatGPT saves one to it. Flat `#17171a` with a shadow, no border, and no input
-  field, so nothing looks interactive. Prompts show only what the MCP server can
-  do: it saves from links, not from images attached to a chat. No image appears
-  anywhere else on the page.
+- **AI chats** — the MCP section only. Three chats, one per capability, each with
+  its app's logo and one example prompt: Claude finds, ChatGPT saves, Raycast
+  organizes. They stack below `lg`. Flat `#17171a` with a shadow, no border, and
+  no input field, so nothing looks interactive. Prompts show only what the MCP
+  server is known to do. No image appears anywhere else on the page.
 - **Demo video** — muted, looping, `playsInline`, with a poster frame. Under
   `prefers-reduced-motion: reduce` it does not autoplay and shows an explicit
   play control over the poster.
