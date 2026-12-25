@@ -1,4 +1,5 @@
 @preconcurrency import AppKit
+import AVFoundation
 import Foundation
 import SwiftData
 import UniformTypeIdentifiers
@@ -19,6 +20,8 @@ final class ImportService {
     let sidecarService: MetadataSidecarService
 
     var analysisAlertError: String?
+    private var backlog: [MediaItem] = []
+    private var backlogTask: Task<Void, Never>?
 
     init(
         storage: MediaStorageService = .shared,
@@ -55,7 +58,8 @@ final class ImportService {
         let unanalyzed = (try? context.fetch(FetchDescriptor<MediaItem>()))?.filter {
             $0.analysisResult == nil && $0.analysisError == nil && !$0.isAnalyzing
         } ?? []
-        await analyzeUnanalyzedItems(from: unanalyzed, context: context)
+        // The import is finished. Analysis can take much longer, and nothing should wait for it.
+        Task { await analyzeUnanalyzedItems(from: unanalyzed, context: context) }
         return ImportResult(successCount: successCount, failureCount: failureCount)
     }
 
@@ -199,8 +203,47 @@ final class ImportService {
         return item
     }
 
+    // Shared by every window and the import queue, which each have their own ImportService.
+    private static var runningAnalyses: [UUID: (itemID: String, task: Task<Bool, Never>)] = [:]
+    private static var repeatRequests = Set<String>()
+
+    /// Stops work on an item that is being deleted.
+    static func cancelAnalysis(of itemID: String) {
+        repeatRequests.remove(itemID)
+        for analysis in runningAnalyses.values where analysis.itemID == itemID { analysis.task.cancel() }
+    }
+
+    /// Returns false when analysing more items would fail for the same reason.
+    /// With `repeatIfBusy`, an item that is already being analysed is analysed again afterwards,
+    /// so guidance added in the meantime applies.
     @discardableResult
-    func analyzeItem(_ item: MediaItem, context: ModelContext, downloadIfNeeded: Bool = false) async -> Bool {
+    func analyzeItem(
+        _ item: MediaItem, context: ModelContext, downloadIfNeeded: Bool = false, repeatIfBusy: Bool = false
+    ) async -> Bool {
+        guard !item.isRemoved else { return true }
+        let itemID = item.id
+        if item.isAnalyzing, repeatIfBusy {
+            Self.repeatRequests.insert(itemID)
+            return true
+        }
+
+        let key = UUID()
+        let task = Task { await performAnalysis(of: item, context: context, downloadIfNeeded: downloadIfNeeded) }
+        Self.runningAnalyses[key] = (itemID, task)
+        let canContinue = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        Self.runningAnalyses[key] = nil
+
+        guard !item.isRemoved, !item.isAnalyzing, Self.repeatRequests.remove(itemID) != nil,
+              canContinue, !Task.isCancelled else { return canContinue }
+        return await analyzeItem(item, context: context, downloadIfNeeded: downloadIfNeeded)
+    }
+
+    private func performAnalysis(of item: MediaItem, context: ModelContext, downloadIfNeeded: Bool) async -> Bool {
+        let itemID = item.id
         // Prevent duplicate analysis (e.g. SyncWatcher detecting our own sidecar write)
         guard !item.isAnalyzing else {
             print("[Analysis] Skipping \(item.id) — already analyzing")
@@ -231,10 +274,10 @@ final class ImportService {
                 return false
             }
             guard await storage.localMediaURL(filename: item.filename) != nil else {
-                if !Task.isCancelled, !item.isDeleted {
+                if !Task.isCancelled, !item.isRemoved {
                     analysisAlertError = "Couldn't download the original from iCloud."
                 }
-                return false
+                return item.isRemoved
             }
         }
 
@@ -251,7 +294,7 @@ final class ImportService {
         } else {
             model = storedModel
         }
-        guard !Task.isCancelled, !item.isAnalyzing, !item.isDeleted else { return true }
+        guard !Task.isCancelled, !item.isRemoved, !item.isAnalyzing else { return true }
         print("[Analysis] Starting analysis with \(provider.rawValue)/\(model) for \(item.id)")
 
         item.isAnalyzing = true
@@ -279,7 +322,11 @@ final class ImportService {
                 result = try await runAnalysis(item, storage: storage, provider: provider, model: fallback, guidance: guidance, spaceContext: spaceContext)
             }
 
-            print("[Analysis] Success for \(item.id): \(result.patterns.count) patterns")
+            guard !item.isRemoved else {
+                print("[Analysis] Discarded the result for \(itemID) because it was deleted")
+                return true
+            }
+            print("[Analysis] Success for \(itemID): \(result.patterns.count) patterns")
             item.analysisResult = result
             item.isAnalyzing = false
             item.analysisError = nil
@@ -288,8 +335,13 @@ final class ImportService {
             NotificationCenter.default.post(name: .searchIndexItemChanged, object: nil, userInfo: ["itemId": item.id])
             return true
         } catch {
-            print("[Analysis] Failed for \(item.id): \(error)")
+            guard !item.isRemoved else { return true }
+            print("[Analysis] Failed for \(itemID): \(error)")
             item.isAnalyzing = false
+            guard !Task.isCancelled else {
+                context.saveOrLog()
+                return true
+            }
             if let analysisError = error as? AIAnalysisService.AnalysisError,
                case .appleIntelligenceUnavailable = analysisError {
                 item.analysisError = nil
@@ -299,8 +351,15 @@ final class ImportService {
                 analysisAlertError = error.localizedDescription
             }
             context.saveOrLog()
-            return false
+            return Self.affectsOnlyThisItem(error)
         }
+    }
+
+    /// A file that can't be read says nothing about the next one. Provider, account and network errors do.
+    static func affectsOnlyThisItem(_ error: Error) -> Bool {
+        if error is ImportError || error is VideoFrameExtractor.VideoError { return true }
+        if case .imageConversionFailed? = error as? AIAnalysisService.AnalysisError { return true }
+        return [AVFoundationErrorDomain, NSCocoaErrorDomain].contains((error as NSError).domain)
     }
 
     private func runAnalysis(
@@ -311,6 +370,7 @@ final class ImportService {
         guidance: String?,
         spaceContext: String?
     ) async throws -> AnalysisResult {
+        guard !item.isRemoved else { throw CancellationError() }
         if item.isVideo {
             let frames = try await VideoFrameExtractor.extractAnalysisFrames(from: storage.mediaURL(filename: item.filename))
             return try await analysisService.analyzeVideo(frames: frames, provider: provider, model: model, guidance: guidance, spaceContext: spaceContext)
@@ -338,18 +398,35 @@ final class ImportService {
             $0.analysisResult == nil && $0.analysisError == nil && !$0.isAnalyzing
                 && (!storage.isUsingiCloud || storage.mediaDownloadState(filename: $0.filename) == .downloaded)
         }
-        guard !unanalyzed.isEmpty else { return }
+        let waiting = Set(backlog.map(\.id))
+        backlog += unanalyzed.filter { !waiting.contains($0.id) }
 
-        print("[Analysis] Batch analyzing \(unanalyzed.count) unanalyzed items")
-        for item in unanalyzed {
-            let success = await analyzeItem(item, context: context)
-            if !success { break }
-            try? await Task.sleep(for: .milliseconds(300))
+        // Imports, sync and activation can all ask at once. Work through one list, one item at a time.
+        if backlogTask == nil, !backlog.isEmpty {
+            print("[Analysis] Batch analyzing \(backlog.count) unanalyzed items")
+            backlogTask = Task {
+                await drainBacklog(context: context)
+                backlogTask = nil
+            }
+        }
+        await backlogTask?.value
+    }
+
+    private func drainBacklog(context: ModelContext) async {
+        while let item = backlog.first {
+            backlog.removeFirst()
+            // It may have been deleted, or analysed on another device, while it waited.
+            guard !item.isRemoved, item.analysisResult == nil, item.analysisError == nil else { continue }
+            guard await analyzeItem(item, context: context) else {
+                backlog = []
+                return
+            }
+            await Task.yield()
         }
     }
 
-    /// Retry the affected items first. Only after every retry succeeds do we resume the
-    /// untouched queue; a repeated failure remains on that item and stops the batch again.
+    /// Retry the affected items first, then resume the untouched queue. A failure that would
+    /// affect every item, such as a missing connection, stops the batch again.
     func retryFailedItems(
         _ items: [MediaItem],
         continuingWith allItems: [MediaItem],

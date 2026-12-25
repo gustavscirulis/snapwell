@@ -220,6 +220,84 @@ struct OllamaClientTests {
         #expect(downloaded.analysisResult?.provider == "ollama")
     }
 
+    private static let analysisBody =
+        #"{"message":{"content":"{\"imageContext\":\"A photo\",\"imageSummary\":\"Photo\",\"patterns\":[]}"}}"#
+
+    @Test("One unreadable file doesn't stop the batch")
+    @MainActor func unreadableFileDoesNotStopBatch() async throws {
+        let tempRoot = try IntegrationTestSupport.makeTempRoot()
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let storage = MediaStorageService(baseURL: tempRoot)
+        let context = ModelContext(try TestContainer.create())
+        let broken = MediaItem(id: "broken", mediaType: .image, filename: "broken.png", width: 2, height: 2)
+        let good = MediaItem(id: "good", mediaType: .image, filename: "good.png", width: 2, height: 2)
+        context.insert(broken)
+        context.insert(good)
+        try context.save()
+        try storage.saveMedia(data: Data([0, 1]), filename: broken.filename)
+        try storage.saveMedia(data: Self.testPNGData(), filename: good.filename)
+        let service = ImportService(
+            storage: storage, sidecarService: MetadataSidecarService(storage: storage),
+            analysisService: AIAnalysisService(ollamaClient: makeClient { Self.response(for: $0, body: Self.analysisBody) }),
+            providerOverride: .ollama, modelOverride: "gemma3:4b"
+        )
+
+        await service.analyzeUnanalyzedItems(from: [broken, good], context: context)
+
+        #expect(broken.analysisError != nil)
+        #expect(good.analysisResult?.imageSummary == "Photo")
+    }
+
+    @Test("Imports finish before analysis, which repeats on request and ends when the item is deleted",
+          arguments: [true, false])
+    @MainActor func analysisOutlivesImport(deletes: Bool) async throws {
+        let tempRoot = try IntegrationTestSupport.makeTempRoot()
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let storage = MediaStorageService(baseURL: tempRoot)
+        let sidecars = MetadataSidecarService(storage: storage)
+        let context = ModelContext(try TestContainer.create())
+        let source = tempRoot.appendingPathComponent("source.png")
+        try Self.testPNGData().write(to: source)
+
+        let requested = AsyncStream<Void>.makeStream()
+        let gate = DispatchSemaphore(value: 0)
+        let service = ImportService(
+            storage: storage, sidecarService: sidecars,
+            analysisService: AIAnalysisService(ollamaClient: makeClient { request in
+                requested.continuation.yield(())
+                guard gate.wait(timeout: .now() + 5) == .success else { throw URLError(.timedOut) }
+                return Self.response(for: request, body: Self.analysisBody)
+            }),
+            providerOverride: .ollama, modelOverride: "gemma3:4b"
+        )
+
+        #expect(await service.importFiles([source], into: context).successCount == 1)
+        let item = try #require(context.fetch(FetchDescriptor<MediaItem>()).first)
+        let id = item.id
+        var requests = requested.stream.makeAsyncIterator()
+        #expect(await requests.next() != nil)
+        #expect(item.isAnalyzing)
+
+        if deletes {
+            try storage.moveToTrash(filename: item.filename, id: id)
+            ImportService.cancelAnalysis(of: id)
+            context.delete(item)
+            try context.save()
+            gate.signal()
+            await service.analyzeUnanalyzedItems(from: [], context: context)
+            #expect(sidecars.readSidecar(id: id) == nil)
+            #expect(try context.fetch(FetchDescriptor<MediaItem>()).isEmpty)
+        } else {
+            #expect(await service.analyzeItem(item, context: context, repeatIfBusy: true))
+            gate.signal()
+            #expect(await requests.next() != nil)
+            gate.signal()
+            await service.analyzeUnanalyzedItems(from: [], context: context)
+            #expect(item.analysisResult?.imageSummary == "Photo")
+            #expect(!item.isAnalyzing)
+        }
+    }
+
     @Test("A failed item stops the batch and a successful retry resumes untouched items")
     @MainActor func retryResumesQueue() async throws {
         let tempRoot = try IntegrationTestSupport.makeTempRoot()

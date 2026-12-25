@@ -20,7 +20,7 @@ SOURCES = [
     'macos/Snapwell/Services/MetadataSidecarService.swift',
     'macos/Snapwell/Services/MediaStorageService.swift',
     'macos/Snapwell/Services/LibraryAvailability.swift',
-    'macos/Snapwell/Services/SearchIndexService.swift',
+    'Shared/SearchIndexService.swift',
     'macos/Snapwell/Services/LibraryBridge/LibraryBridgeProtocol.swift',
     'macos/Snapwell/Services/LibraryBridge/LibraryBridgeClient.swift',
     'macos/Snapwell/Services/LibraryBridge/LibraryBridgeServer.swift',
