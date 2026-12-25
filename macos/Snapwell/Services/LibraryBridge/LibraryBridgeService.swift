@@ -5,7 +5,7 @@ import ImageIO
 import SwiftData
 import UniformTypeIdentifiers
 
-/// Read-only library lookups for AI apps. Never changes media, sidecars or Spaces.
+/// Library lookups for AI apps, and adding new media. Never changes or deletes existing items.
 @MainActor
 final class LibraryBridgeService {
     /// Claude limits a whole tool result to about 150,000 characters. Base64 adds a third.
@@ -16,8 +16,17 @@ final class LibraryBridgeService {
     private let context: ModelContext
     private let search: SearchIndexService
     private let storage: MediaStorageService
+    private let importLink: ImportLink
+    private var linksBeingAdded: Set<String> = []
 
-    init(context: ModelContext, search: SearchIndexService, storage: MediaStorageService) {
+    /// Saves a public link through the normal import, optionally in the Space with the given ID.
+    typealias ImportLink = @MainActor (URL, _ spaceId: String?) async throws -> MediaItem
+
+    init(
+        context: ModelContext, search: SearchIndexService, storage: MediaStorageService,
+        importLink: @escaping ImportLink
+    ) {
+        self.importLink = importLink
         self.context = context
         self.search = search
         self.storage = storage
@@ -30,6 +39,7 @@ final class LibraryBridgeService {
             case .listSpaces: return try listSpaces()
             case .get: return try json(Details(item(request.arguments.id)))
             case .view: return try await view(item(request.arguments.id))
+            case .add: return try await addMedia(request.arguments)
             }
         } catch let error as LookupError {
             return .failure(error.message)
@@ -56,6 +66,15 @@ final class LibraryBridgeService {
         try context.fetch(FetchDescriptor<Space>(sortBy: [SortDescriptor(\.order)]))
     }
 
+    private func space(named name: String) throws -> Space {
+        let spaces = try spaces()
+        guard let space = spaces.first(where: { $0.id == name })
+                ?? spaces.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
+            throw LookupError(message: "No space is called \"\(name)\". Use list_spaces to see them.")
+        }
+        return space
+    }
+
     private func listSpaces() throws -> LibraryBridgeResponse {
         try json(spaces().map { SpaceSummary(id: $0.id, name: $0.name, itemCount: $0.items.count) })
     }
@@ -65,11 +84,7 @@ final class LibraryBridgeService {
             FetchDescriptor<MediaItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))
         var items: [MediaItem]
         if let name = arguments.space, !name.isEmpty {
-            let spaces = try spaces()
-            guard let space = spaces.first(where: { $0.id == name })
-                    ?? spaces.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
-                throw LookupError(message: "No space is called \"\(name)\". Use list_spaces to see them.")
-            }
+            let space = try space(named: name)
             items = allItems.filter { $0.belongs(to: space.id) }
         } else {
             // Match All Media, which leaves out Spaces the user has hidden from it.
@@ -114,6 +129,42 @@ final class LibraryBridgeService {
         let previews = shown.prefix(thumbnailCount).map(thumbnailFile)
         response.jpeg = await Self.thumbnailSheet(of: previews)
         return response
+    }
+
+    // MARK: - Adding
+
+    private func addMedia(_ arguments: LibraryBridgeRequest.Arguments) async throws -> LibraryBridgeResponse {
+        guard let link = arguments.url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: link), url.scheme?.lowercased() == "https" else {
+            throw LookupError(message: "Provide a public https:// link to an image, GIF or video, or to an X post.")
+        }
+        let space = try arguments.space.flatMap { $0.isEmpty ? nil : try space(named: $0) }
+
+        // Agents retry, so the same link never adds a second copy.
+        let sourceURL: String? = url.absoluteString
+        var descriptor = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.sourceURL == sourceURL })
+        descriptor.fetchLimit = 1
+        if let existing = try context.fetch(descriptor).first {
+            return try json(Added(status: "already_in_library", item: Summary(existing)))
+        }
+        guard linksBeingAdded.insert(url.absoluteString).inserted else {
+            throw LookupError(message: "This link is already being added.")
+        }
+        defer { linksBeingAdded.remove(url.absoluteString) }
+
+        do {
+            let item = try await importLink(url, space?.id)
+            // An empty index is built in full by the next search.
+            if !search.isEmpty { search.addToIndex(item: item) }
+            return try json(Added(status: "added", item: Summary(item)))
+        } catch {
+            throw LookupError(message: "Snapwell couldn't add this link. \(error.localizedDescription)")
+        }
+    }
+
+    private struct Added: Encodable {
+        let status: String
+        let item: Summary
     }
 
     // MARK: - Images

@@ -26,6 +26,7 @@ SOURCES = [
     'macos/Snapwell/Services/LibraryBridge/LibraryBridgeServer.swift',
     'macos/Snapwell/Services/LibraryBridge/LibraryBridgeService.swift',
     'macos/Snapwell/Services/LibraryBridge/MCPMessageHandler.swift',
+    'macos/Snapwell/Services/LibraryBridge/RemoteMediaDownload.swift',
     'macos/Snapwell/Services/LibraryBridge/AIAppSetup.swift',
     'Shared/Sync/ICloudFile.swift',
     'Shared/Sync/DownloadRequester.swift',

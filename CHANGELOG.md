@@ -7,7 +7,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
-- [mcp-server] Connect Claude, ChatGPT and other AI apps to your library with the built-in MCP server, so they can search and view it. Set it up in Settings > MCP. They can't change anything.
+- [mcp-server] Connect Claude, ChatGPT and other AI apps to your library with the built-in MCP server, so they can search it, view it and add images, GIFs and videos from web links and X posts. Set it up in Settings > MCP. They can't change or delete what's already there.
 - [animated-gifs] Hover over a downloaded GIF to preview it, or open it to play full screen. Existing GIFs work too.
 - [mac-grid-hang] Reduce freezes when scrolling deep into a large library.
 

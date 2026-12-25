@@ -24,6 +24,7 @@ struct LibraryBridgeRequest: Codable, Equatable, Sendable {
         case get = "get_reference"
         case view = "view_reference"
         case listSpaces = "list_spaces"
+        case add = "add_media"
     }
 
     var tool: Tool
@@ -36,6 +37,7 @@ struct LibraryBridgeRequest: Codable, Equatable, Sendable {
         var limit: Int?
         var id: String?
         var thumbnails: Bool?
+        var url: String?
     }
 }
 

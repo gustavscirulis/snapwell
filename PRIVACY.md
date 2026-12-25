@@ -31,9 +31,9 @@ When a selected on-device provider is unavailable, Snapwell leaves the media una
 
 ## MCP Server (Optional, Mac)
 
-Snapwell includes an MCP server that lets AI apps on your Mac, such as Claude and ChatGPT, search and view your Snapwell library. This is off by default. When you turn it on in Settings > MCP, apps you connect can request descriptions, tags, Space names, source links and resized images. They cannot change your library.
+Snapwell includes an MCP server that lets AI apps on your Mac, such as Claude and ChatGPT, search, view and add to your Snapwell library. This is off by default. When you turn it on in Settings > MCP, apps you connect can request descriptions, tags, Space names, source links and resized images. They can also ask Snapwell to add an image, GIF or video from a public web link, which Snapwell downloads directly from that site (or through X's public post service for X posts). They cannot change or delete existing items, or read other files on your Mac.
 
-Snapwell answers these requests on your Mac and does not send anything to its own servers. The AI app receives whatever it requests and normally sends it to the company that runs it, such as Anthropic or OpenAI, under that company's privacy policy. Turn the setting off to stop all access.
+Snapwell answers these requests on your Mac and does not send your library to its own servers. The AI app receives whatever it requests and normally sends it to the company that runs it, such as Anthropic or OpenAI, under that company's privacy policy. Turn the setting off to stop all access.
 
 ## Data Collection
 

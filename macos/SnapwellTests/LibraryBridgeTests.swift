@@ -23,7 +23,17 @@ struct LibraryBridgeTests {
                 for: MediaItem.self, Space.self, AnalysisResult.self,
                 configurations: ModelConfiguration(isStoredInMemoryOnly: true))
             service = LibraryBridgeService(
-                context: container.mainContext, search: SearchIndexService(), storage: storage)
+                context: container.mainContext, search: SearchIndexService(), storage: storage
+            ) { [container] url, spaceId in
+                guard url.lastPathComponent != "broken" else { throw RemoteMediaDownload.DownloadError.failed(404) }
+                let item = MediaItem(mediaType: .image, filename: "added.png", width: 1, height: 1)
+                container.mainContext.insert(item)
+                item.sourceURL = url.absoluteString
+                if let space = try container.mainContext.fetch(FetchDescriptor<Space>()).first(where: { $0.id == spaceId }) {
+                    item.addSpace(space)
+                }
+                return item
+            }
         }
 
         @MainActor @discardableResult
@@ -80,6 +90,53 @@ struct LibraryBridgeTests {
         #expect(try await fixture.ids(.init(type: "video")) == ["clip"])
         #expect(await fixture.service.respond(to: .init(tool: .search, arguments: .init(space: "missing"))).isError)
         #expect(await fixture.service.respond(to: .init(tool: .get, arguments: .init(id: "missing"))).isError)
+    }
+
+    // MARK: - Adding
+
+    @Test("Adding saves a link once, in the named Space, and never touches existing items")
+    func add() async throws {
+        let fixture = try Fixture()
+        let context = fixture.container.mainContext
+        let space = Space(name: "Buttons", order: 0)
+        context.insert(space)
+        fixture.add("existing", summary: "Forest")
+        func add(_ url: String?, space: String? = nil) async -> LibraryBridgeResponse {
+            await fixture.service.respond(to: .init(tool: .add, arguments: .init(space: space, url: url)))
+        }
+
+        let link = "https://example.com/button.png"
+        let added = await add(link, space: "buttons")
+        #expect(!added.isError && added.text.contains("\"status\":\"added\""))
+        #expect(space.items.map(\.sourceURL) == [link])
+
+        let repeated = await add(link)
+        #expect(!repeated.isError && repeated.text.contains("already_in_library"))
+        #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 2)
+
+        for url in [nil, "", "file:///etc/hosts", "/tmp/secret.png", "http://example.com/a.png"] {
+            #expect(await add(url).isError)
+        }
+        #expect(await add("https://example.com/other.png", space: "missing").isError)
+        #expect(await add("https://example.com/broken").isError)
+        #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 2)
+    }
+
+    @Test("Links to this Mac, its network or anything but HTTPS are refused", arguments: [
+        "http://example.com/a.png", "file:///etc/hosts", "https://localhost/a.png", "https://127.0.0.1/a.png",
+        "https://2130706433/a.png", "https://192.168.1.1/a.png", "https://169.254.169.254/a.png",
+        "https://[::1]/a.png", "https://[::ffff:10.0.0.1]/a.png", "https://[fe80::1]/a.png",
+        "https://user:pass@1.1.1.1/a.png", "https://1.1.1.1:8443/a.png"
+    ])
+    func refusedLinks(link: String) async throws {
+        #expect(await RemoteMediaDownload.isPublic(try #require(URL(string: link))) == false)
+    }
+
+    @Test("Public addresses are allowed")
+    func publicAddresses() async throws {
+        #expect(await RemoteMediaDownload.isPublic(try #require(URL(string: "https://1.1.1.1/a.png"))))
+        #expect(RemoteMediaDownload.isPublicAddress([0x26, 0x06, 0x47] + [UInt8](repeating: 0, count: 13)))
+        #expect(!RemoteMediaDownload.isPublicAddress([0xFD] + [UInt8](repeating: 0, count: 15)))
     }
 
     @Test("Viewing returns a JPEG inside Claude's result limit, even for noisy originals")

@@ -6,32 +6,34 @@ struct MCPSettingsTab: View {
     @State private var claudeStatus: String?
     @State private var chatGPTStatus: String?
     @State private var didCopy = false
+    @State private var claudeIcon = AIAppSetup.appIcon(AIAppSetup.claudeBundleIDs)
+    @State private var chatGPTIcon = AIAppSetup.appIcon(AIAppSetup.chatGPTBundleIDs)
 
     var body: some View {
         Form {
             Section {
-                Toggle("Enable MCP server", isOn: $isEnabled)
+                Toggle("MCP server", isOn: $isEnabled)
                     .accessibilityIdentifier("mcp-server-toggle")
+                if isEnabled, !server.isRunning {
+                    Text("Couldn't start. Quit and reopen Snapwell.")
+                        .foregroundStyle(.orange)
+                }
             } footer: {
-                Text("Lets Claude, ChatGPT and other AI apps on this Mac search and view your library, but not change it. "
-                     + "Anything they view is sent to the company that runs the app, such as Anthropic or OpenAI.")
+                Text("AI apps you connect can search, view and add to your library. What they view goes to their provider.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            if isEnabled, !server.isRunning {
-                Text("Snapwell couldn't start the MCP server. Quit and reopen Snapwell, then try again.")
-                    .foregroundStyle(.orange)
-            }
-
             Section("Connect") {
-                row("Claude", detail: claudeStatus ?? "Click Install when Claude opens.") {
-                    Button("Add to Claude") { addToClaude() }
+                row("Claude", icon: claudeIcon, status: claudeStatus) {
+                    Button("Add") { addToClaude() }
+                        .accessibilityLabel("Add to Claude")
                 }
-                row("ChatGPT", detail: chatGPTStatus ?? "Click Allow, then reopen ChatGPT.") {
-                    Button("Add to ChatGPT…") { addToChatGPT() }
+                row("ChatGPT", icon: chatGPTIcon, status: chatGPTStatus) {
+                    Button("Add") { addToChatGPT() }
+                        .accessibilityLabel("Add to ChatGPT")
                 }
-                row("Other apps", detail: "Add a STDIO server with this command.") {
+                row("Other apps", icon: nil, status: nil) {
                     Button(didCopy ? "Copied" : "Copy Command") {
                         AIAppSetup.copyHelperPath()
                         didCopy = true
@@ -39,23 +41,40 @@ struct MCPSettingsTab: View {
                 }
             }
             .disabled(!isEnabled)
-
-            Section {
-                Text("Then ask something like “Find onboarding screens in my Snapwell library.”")
-                    .foregroundStyle(.secondary)
-            }
-            .disabled(!isEnabled)
         }
         .formStyle(.grouped)
         .onChange(of: isEnabled) { _, enabled in server.setEnabled(enabled) }
     }
 
-    private func row(_ title: String, detail: String, @ViewBuilder button: () -> some View) -> some View {
+    private func row(
+        _ title: String, icon: NSImage?, status: String?, @ViewBuilder button: () -> some View
+    ) -> some View {
         LabeledContent {
             button()
         } label: {
-            Text(title)
-            Text(detail)
+            HStack(spacing: 10) {
+                Group {
+                    if let icon {
+                        Image(nsImage: icon).resizable()
+                    } else {
+                        Image(systemName: "app.dashed")
+                            .font(.system(size: 20))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 28, height: 28)
+                .opacity(isEnabled ? 1 : 0.5)
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    if let status {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
     }
 
@@ -74,7 +93,7 @@ struct MCPSettingsTab: View {
         Task {
             do {
                 guard try await AIAppSetup.addToChatGPT() else { return }
-                chatGPTStatus = "Added. Quit and reopen ChatGPT to finish."
+                chatGPTStatus = "Quit and reopen ChatGPT to finish."
             } catch {
                 chatGPTStatus = error.localizedDescription
             }

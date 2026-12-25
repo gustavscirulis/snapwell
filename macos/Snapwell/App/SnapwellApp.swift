@@ -59,8 +59,11 @@ struct SnapwellApp: App {
         _libraryShuffle = State(initialValue: LibraryShufflePreferences())
 
         let searchService = SearchIndexService()
+        let context = container.mainContext
+        let importService = ImportService()
         let bridgeService = LibraryBridgeService(
-            context: container.mainContext, search: searchService, storage: .shared)
+            context: context, search: searchService, storage: .shared
+        ) { try await importService.importPublicLink($0, into: context, spaceId: $1) }
         // Automation builds have no app group and must stay isolated from the real channel.
         let libraryBridge = LibraryBridgeServer(
             socketURL: AutomationEnvironment.isEnabled ? nil : LibraryBridge.socketURL

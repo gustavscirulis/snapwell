@@ -16,7 +16,7 @@ enum AIAppSetup {
             case .wrongFolder:
                 "Choose the folder named .codex in your home folder. Open ChatGPT once if you don't see it."
             case .unsupportedConfiguration:
-                "Snapwell couldn't update ChatGPT's settings safely. Use the command below to add it in ChatGPT."
+                "Snapwell couldn't update ChatGPT's settings safely. Use Copy Command below to add it in ChatGPT."
             }
         }
     }
@@ -25,12 +25,23 @@ enum AIAppSetup {
         Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/snapwell-mcp")
     }
 
+    static let claudeBundleIDs = ["com.anthropic.claudefordesktop"]
+    static let chatGPTBundleIDs = ["com.openai.codex", "com.openai.chat"]
+
+    /// The installed app's own icon, or nil when the app isn't on this Mac.
+    static func appIcon(_ bundleIDs: [String]) -> NSImage? {
+        bundleIDs.lazy
+            .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+            .first
+            .map { NSWorkspace.shared.icon(forFile: $0.path) }
+    }
+
     // MARK: - Claude
 
     /// Hands Claude a small extension file. Claude shows its own review and Install button.
     static func addToClaude() async throws {
         guard let claude = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: "com.anthropic.claudefordesktop") else { throw SetupError.claudeNotInstalled }
+            withBundleIdentifier: claudeBundleIDs[0]) else { throw SetupError.claudeNotInstalled }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("Snapwell.mcpb")
         try claudeExtension(helperPath: helperURL.path, version: version).write(to: file, options: .atomic)
@@ -46,7 +57,7 @@ enum AIAppSetup {
             "name": "snapwell",
             "display_name": "Snapwell",
             "version": version,
-            "description": "Search and view the references saved in your Snapwell library.",
+            "description": "Search, view and add to the references in your Snapwell library.",
             "author": ["name": "Snapwell", "url": "https://snapwell.co"],
             "server": [
                 "type": "binary",

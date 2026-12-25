@@ -8,7 +8,7 @@ struct LibraryBridgeClient: Sendable {
 
     let socketURL: URL?
     var launchTimeout: TimeInterval = 20
-    var responseTimeout = 60
+    var responseTimeout = 90
     let launchApp: @Sendable () -> Void
 
     func call(_ request: LibraryBridgeRequest) -> LibraryBridgeResponse {

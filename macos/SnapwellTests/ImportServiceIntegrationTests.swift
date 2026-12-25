@@ -73,6 +73,18 @@ struct ImportServiceIntegrationTests {
         }
     }
 
+    @Test("A link from an AI app can't reach local files or this Mac")
+    @MainActor func publicLinkRefusesLocalAddresses() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let importer = ImportService(storage: storage, sidecarService: sidecarService)
+        for link in ["https://127.0.0.1/a.png", "file:///System/Library/a.png"] {
+            await #expect(throws: RemoteMediaDownload.DownloadError.notPublic) {
+                try await importer.importPublicLink(try #require(URL(string: link)), into: context, spaceId: nil)
+            }
+        }
+        #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 0)
+    }
+
     @Test("Import creates MediaItem in SwiftData")
     @MainActor func importFileCreatesMediaItem() async throws {
         let pngURL = try createTestPNG()

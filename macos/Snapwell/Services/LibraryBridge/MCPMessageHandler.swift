@@ -1,6 +1,6 @@
 import Foundation
 
-/// The subset of the Model Context Protocol that a read-only, tools-only stdio server needs.
+/// The subset of the Model Context Protocol that a tools-only stdio server needs.
 /// Uses the `initialize` handshake; newer clients probe `server/discover`, get "method not
 /// found" and fall back to it.
 struct MCPMessageHandler: Sendable {
@@ -32,7 +32,8 @@ struct MCPMessageHandler: Sendable {
                 Snapwell is the user's personal library of saved design references, screenshots, \
                 images and videos. search_references returns a numbered sheet of thumbnails, \
                 including a still for each video. Compare those first, because descriptions can match \
-                loosely, then use view_reference for a larger image of only the items you need.
+                loosely, then use view_reference for a larger image of only the items you need. \
+                Use add_media only when the user asks you to save something.
                 """
             ])
         case "ping":
@@ -97,7 +98,16 @@ struct MCPMessageHandler: Sendable {
             tool(.get, "Get reference details",
                  "Get one item's full description, patterns, spaces, dimensions and source link, without the image.",
                  ["id": id], required: ["id"]),
-            tool(.listSpaces, "List spaces", "List the user's spaces, which are collections of items.", [:])
+            tool(.listSpaces, "List spaces", "List the user's spaces, which are collections of items.", [:]),
+            tool(.add, "Add media",
+                 "Save an image, GIF or video to the user's Snapwell library from a public web link. Use it only "
+                 + "when the user asks. Snapwell describes the item shortly after it is added. It can't change or "
+                 + "delete items, or read files on the user's Mac.",
+                 [
+                    "url": property("string", "An https:// link to the media file itself, or to an X post that contains media. "
+                        + "Not a link to another kind of web page."),
+                    "space": property("string", "Also put it in this existing space. Accepts a name or ID from list_spaces.")
+                 ], required: ["url"], addsMedia: true)
         ]
     }
 
@@ -107,7 +117,7 @@ struct MCPMessageHandler: Sendable {
 
     private static func tool(
         _ tool: LibraryBridgeRequest.Tool, _ title: String, _ description: String,
-        _ properties: [String: Any], required: [String] = []
+        _ properties: [String: Any], required: [String] = [], addsMedia: Bool = false
     ) -> [String: Any] {
         [
             "name": tool.rawValue,
@@ -115,8 +125,8 @@ struct MCPMessageHandler: Sendable {
             "description": description,
             "inputSchema": ["type": "object", "properties": properties, "required": required],
             "annotations": [
-                "title": title, "readOnlyHint": true, "destructiveHint": false,
-                "idempotentHint": true, "openWorldHint": false
+                "title": title, "readOnlyHint": !addsMedia, "destructiveHint": false,
+                "idempotentHint": true, "openWorldHint": addsMedia
             ]
         ]
     }
