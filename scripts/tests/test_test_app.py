@@ -96,7 +96,7 @@ class TestAppTests(unittest.TestCase):
                 for path in (folder[name] / 'Build', folder[name]):
                     test_app.os.utime(path, (1, 1))
         root = checkouts / 'old'
-        usage = (f'{folder["connected"]}/Build/x', str(folder['running']))
+        usage = (f'{folder["connected"]}/Build/x', f'{folder["running"]}/Build/app')
         with patch.object(test_app.Path, 'home', return_value=home), \
              patch.object(test_app, 'usage_text', return_value=usage), \
              contextlib.redirect_stdout(io.StringIO()):

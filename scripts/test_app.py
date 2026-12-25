@@ -167,7 +167,7 @@ def old_builds(root, home=None):
         newest = max((item.stat().st_mtime for item in (folder, *folder.iterdir()) if item.exists()), default=0)
         if str(folder) + '/' in connected:
             use = 'a connected AI app uses it'
-        elif str(folder) in running:
+        elif str(folder) + '/' in running:
             use = 'a running program uses it'
         elif time.time() - newest < 3600:
             use = 'changed in the last hour'
