@@ -81,7 +81,7 @@ and neighboring items static. The shared ImageIO decoder reads one frame at a ti
 
 **One-time nudges (iOS)**: eligibility and "already seen" state live in `NudgeStore` (pure logic over `UserDefaults`, injectable for tests); `MainView.evaluateNudges()` runs after every `loadContent()` and presents at most one. Add new nudges as `Nudge` cases with a rule in `nextNudge`, ordered by priority — never stack two modals.
 
-## AI app access (Mac)
+## MCP server (Mac)
 
 AI apps look up the library through `snapwell-mcp`, a read-only MCP server that ships in
 `Snapwell.app/Contents/MacOS`. Desktop clients start it and use stdio; there is no network listener.

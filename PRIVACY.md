@@ -29,9 +29,9 @@ On Mac, you can instead choose Ollama. Snapwell then sends images and sampled vi
 
 When a selected on-device provider is unavailable, Snapwell leaves the media unanalyzed and retries later. It never sends that media to a cloud provider automatically. You can disable cloud analysis by removing your API key, or disable local analysis by choosing another provider, turning off Apple Intelligence, or stopping Ollama.
 
-## AI App Access (Optional, Mac)
+## MCP Server (Optional, Mac)
 
-You can let AI apps on your Mac, such as Claude and ChatGPT, search and view your Snapwell library. This is off by default. When you turn it on in Settings > AI Apps, apps you connect can request descriptions, tags, Space names, source links and resized images. They cannot change your library.
+Snapwell includes an MCP server that lets AI apps on your Mac, such as Claude and ChatGPT, search and view your Snapwell library. This is off by default. When you turn it on in Settings > MCP, apps you connect can request descriptions, tags, Space names, source links and resized images. They cannot change your library.
 
 Snapwell answers these requests on your Mac and does not send anything to its own servers. The AI app receives whatever it requests and normally sends it to the company that runs it, such as Anthropic or OpenAI, under that company's privacy policy. Turn the setting off to stop all access.
 

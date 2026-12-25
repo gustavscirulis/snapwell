@@ -3,7 +3,7 @@ import Foundation
 /// Used by the helper to reach the app. Opens Snapwell once when access is on but it isn't running.
 struct LibraryBridgeClient: Sendable {
     static let accessOffMessage =
-        "Snapwell isn't sharing its library. Open Snapwell > Settings > AI Apps and turn on access."
+        "Snapwell's MCP server is off. Open Snapwell > Settings > MCP and turn it on."
     static let unavailableMessage = "Snapwell didn't respond. Open Snapwell on this Mac and try again."
 
     let socketURL: URL?

@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct AIAppsSettingsTab: View {
+struct MCPSettingsTab: View {
     @Environment(LibraryBridgeServer.self) private var server
     @AppStorage(LibraryBridgeServer.enabledKey) private var isEnabled = false
     @State private var claudeStatus: String?
@@ -10,41 +10,41 @@ struct AIAppsSettingsTab: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Let AI apps search my library", isOn: $isEnabled)
-                    .accessibilityIdentifier("ai-app-access-toggle")
+                Toggle("Enable MCP server", isOn: $isEnabled)
+                    .accessibilityIdentifier("mcp-server-toggle")
             } footer: {
-                Text("AI apps on this Mac can search and view your library, but can't change it. "
+                Text("Lets Claude, ChatGPT and other AI apps on this Mac search and view your library, but not change it. "
                      + "Anything they view is sent to the company that runs the app, such as Anthropic or OpenAI.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             if isEnabled, !server.isRunning {
-                Text("Snapwell couldn't start sharing. Quit and reopen Snapwell, then try again.")
+                Text("Snapwell couldn't start the MCP server. Quit and reopen Snapwell, then try again.")
                     .foregroundStyle(.orange)
             }
 
-            if isEnabled {
-                Section("Connect") {
-                    row("Claude", detail: claudeStatus ?? "Click Install when Claude opens.") {
-                        Button("Add to Claude") { addToClaude() }
-                    }
-                    row("ChatGPT", detail: chatGPTStatus ?? "Click Allow, then reopen ChatGPT.") {
-                        Button("Add to ChatGPT…") { addToChatGPT() }
-                    }
-                    row("Other apps", detail: "Add a local (STDIO) MCP server with this command.") {
-                        Button(didCopy ? "Copied" : "Copy Command") {
-                            AIAppSetup.copyHelperPath()
-                            didCopy = true
-                        }
-                    }
+            Section("Connect") {
+                row("Claude", detail: claudeStatus ?? "Click Install when Claude opens.") {
+                    Button("Add to Claude") { addToClaude() }
                 }
-
-                Section {
-                    Text("Then ask something like “Find onboarding screens in my Snapwell library.”")
-                        .foregroundStyle(.secondary)
+                row("ChatGPT", detail: chatGPTStatus ?? "Click Allow, then reopen ChatGPT.") {
+                    Button("Add to ChatGPT…") { addToChatGPT() }
+                }
+                row("Other apps", detail: "Add a STDIO server with this command.") {
+                    Button(didCopy ? "Copied" : "Copy Command") {
+                        AIAppSetup.copyHelperPath()
+                        didCopy = true
+                    }
                 }
             }
+            .disabled(!isEnabled)
+
+            Section {
+                Text("Then ask something like “Find onboarding screens in my Snapwell library.”")
+                    .foregroundStyle(.secondary)
+            }
+            .disabled(!isEnabled)
         }
         .formStyle(.grouped)
         .onChange(of: isEnabled) { _, enabled in server.setEnabled(enabled) }

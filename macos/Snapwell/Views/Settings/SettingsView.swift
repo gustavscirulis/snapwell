@@ -18,9 +18,9 @@ struct SettingsView: View {
                     Label("Storage", systemImage: "externaldrive.connected.to.line.below")
                 }
 
-            AIAppsSettingsTab()
+            MCPSettingsTab()
                 .tabItem {
-                    Label("AI Apps", systemImage: "point.3.connected.trianglepath.dotted")
+                    Label("MCP", systemImage: "point.3.connected.trianglepath.dotted")
                 }
 
             #if DEBUG
