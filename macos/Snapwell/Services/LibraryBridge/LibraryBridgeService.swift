@@ -17,6 +17,7 @@ final class LibraryBridgeService {
     private let search: SearchIndexService
     private let storage: MediaStorageService
     private let importLink: ImportLink
+    private let thumbnailWait: Duration
     private var linksBeingAdded: Set<String> = []
 
     /// Saves a public link through the normal import, optionally in the Space with the given ID.
@@ -24,8 +25,9 @@ final class LibraryBridgeService {
 
     init(
         context: ModelContext, search: SearchIndexService, storage: MediaStorageService,
-        importLink: @escaping ImportLink
+        thumbnailWait: Duration = .seconds(12), importLink: @escaping ImportLink
     ) {
+        self.thumbnailWait = thumbnailWait
         self.importLink = importLink
         self.context = context
         self.search = search
@@ -118,15 +120,23 @@ final class LibraryBridgeService {
         let limit = min(max(arguments.limit ?? Self.maxThumbnails, 1), 50)
         let shown = Array(items.prefix(limit))
         let thumbnailCount = arguments.thumbnails == false ? 0 : Self.maxThumbnails
+        let previews = await thumbnailFiles(for: Array(shown.prefix(thumbnailCount)))
+        var notes: [String] = []
+        if !matchedAllWords, !items.isEmpty {
+            notes.append("No item matched every word, so these are partial matches.")
+        }
+        if previews.contains(where: { $0 == nil }) {
+            notes.append("Empty thumbnails aren't on this Mac yet and may still be downloading from iCloud. "
+                + "Search again shortly, or use view_reference.")
+        }
         var response = try json(SearchResults(
             totalMatches: items.count,
-            note: matchedAllWords || items.isEmpty ? nil : "No item matched every word, so these are partial matches.",
+            note: notes.isEmpty ? nil : notes.joined(separator: " "),
             items: shown.enumerated().map { index, item in
                 Summary(item, thumbnailNumber: index < thumbnailCount ? index + 1 : nil)
             }
         ))
         // One numbered sheet rather than separate images, because some clients drop all but the first.
-        let previews = shown.prefix(thumbnailCount).map(thumbnailFile)
         response.jpeg = await Self.thumbnailSheet(of: previews)
         return response
     }
@@ -215,12 +225,31 @@ final class LibraryBridgeService {
         ICloudFile.downloadState(of: url, isUsingiCloud: storage.isUsingiCloud)
     }
 
-    /// Search doesn't wait for iCloud. A missing thumbnail is requested, so it can appear next time.
-    private func thumbnailFile(for item: MediaItem) -> ImageFile? {
+    /// macOS can remove any of these from the Mac, so search waits briefly for online-only thumbnails.
+    private func thumbnailFiles(for items: [MediaItem]) async -> [ImageFile?] {
+        // Read the models before waiting, because an item can be deleted meanwhile.
+        let thumbnails = items.map { storage.thumbnailURL(id: $0.id) }
+        var files = items.map(localPreview)
+        let pending = files.indices.filter { files[$0] == nil && state(of: thumbnails[$0]) == .downloading }
+        guard !pending.isEmpty else { return files }
+
+        // Pauses the library's background downloads, so they don't compete with these.
+        DownloadRequester.shared.beginForegroundTransfer()
+        defer { DownloadRequester.shared.endForegroundTransfer() }
+        for index in pending { DownloadRequester.shared.requestDownload(for: thumbnails[index], force: true) }
+        let deadline = ContinuousClock.now + thumbnailWait
+        while pending.contains(where: { state(of: thumbnails[$0]) == .downloading }), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        for index in pending where state(of: thumbnails[index]) == .downloaded {
+            files[index] = ImageFile(url: thumbnails[index], isThumbnail: true)
+        }
+        return files
+    }
+
+    private func localPreview(for item: MediaItem) -> ImageFile? {
         let thumbnail = storage.thumbnailURL(id: item.id)
-        let thumbnailState = state(of: thumbnail)
-        if thumbnailState == .downloaded { return ImageFile(url: thumbnail, isThumbnail: true) }
-        if thumbnailState == .downloading { DownloadRequester.shared.requestDownload(for: thumbnail) }
+        if state(of: thumbnail) == .downloaded { return ImageFile(url: thumbnail, isThumbnail: true) }
         guard !item.isVideo, storage.mediaDownloadState(filename: item.filename) == .downloaded else { return nil }
         return ImageFile(url: storage.mediaURL(filename: item.filename))
     }
@@ -228,7 +257,9 @@ final class LibraryBridgeService {
     private func localThumbnailURL(id: String) async -> URL? {
         let thumbnail = storage.thumbnailURL(id: id)
         if state(of: thumbnail) == .downloading {
-            DownloadRequester.shared.requestDownload(for: thumbnail)
+            DownloadRequester.shared.beginForegroundTransfer()
+            defer { DownloadRequester.shared.endForegroundTransfer() }
+            DownloadRequester.shared.requestDownload(for: thumbnail, force: true)
             let deadline = ContinuousClock.now + .seconds(20)
             while state(of: thumbnail) == .downloading, ContinuousClock.now < deadline {
                 try? await Task.sleep(for: .milliseconds(250))

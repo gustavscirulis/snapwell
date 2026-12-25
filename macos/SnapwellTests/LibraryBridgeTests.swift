@@ -16,14 +16,15 @@ struct LibraryBridgeTests {
         let storage: MediaStorageService
         let service: LibraryBridgeService
 
-        @MainActor init() throws {
+        @MainActor init(isUsingiCloud: Bool = false, thumbnailWait: Duration = .seconds(12)) throws {
             root = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-\(UUID().uuidString)")
-            storage = MediaStorageService(baseURL: root)
+            storage = MediaStorageService(baseURL: root, isUsingiCloud: isUsingiCloud)
             container = try ModelContainer(
                 for: MediaItem.self, Space.self, AnalysisResult.self,
                 configurations: ModelConfiguration(isStoredInMemoryOnly: true))
             service = LibraryBridgeService(
-                context: container.mainContext, search: SearchIndexService(), storage: storage
+                context: container.mainContext, search: SearchIndexService(), storage: storage,
+                thumbnailWait: thumbnailWait
             ) { [container] url, spaceId in
                 guard url.lastPathComponent != "broken" else { throw RemoteMediaDownload.DownloadError.failed(404) }
                 let item = MediaItem(mediaType: .image, filename: "added.png", width: 1, height: 1)
@@ -183,6 +184,30 @@ struct LibraryBridgeTests {
 
         let noImages = await fixture.service.respond(to: .init(tool: .search, arguments: .init(query: "missing")))
         #expect(noImages.jpeg == nil && !noImages.isError)
+    }
+
+    @Test("Search waits for an online-only thumbnail, and says so when it doesn't arrive")
+    func onlineOnlyThumbnail() async throws {
+        func search(arrives: Bool) async throws -> LibraryBridgeResponse {
+            let fixture = try Fixture(isUsingiCloud: true, thumbnailWait: arrives ? .seconds(12) : .milliseconds(300))
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            fixture.add("cloud", summary: "Forest")
+            let thumbnail = fixture.storage.thumbnailURL(id: "cloud")
+            try Data().write(to: ICloudFile.placeholderURL(for: thumbnail))
+            let ready = fixture.root.appendingPathComponent("ready.jpg")
+            try writeNoise(to: ready, width: 40, height: 30)
+            async let response = fixture.service.respond(to: .init(tool: .search, arguments: .init(query: "forest")))
+            if arrives {
+                try await Task.sleep(for: .milliseconds(400))
+                try FileManager.default.moveItem(at: ready, to: thumbnail)
+            }
+            return await response
+        }
+
+        let arrived = try await search(arrives: true)
+        #expect(arrived.jpeg != nil && !arrived.text.contains("iCloud"))
+        let missing = try await search(arrives: false)
+        #expect(missing.jpeg == nil && missing.text.contains("iCloud"))
     }
 
     @Test("The spare white edge on older cached thumbnails is removed")

@@ -108,7 +108,8 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
 - Searches leave out Spaces hidden from All Media unless the request names the Space.
 - Search returns one numbered sheet of up to 12 thumbnails, because some clients drop all but the
   first image in a result. Agents can pass `thumbnails: false` for
-  text only. Search never waits for iCloud. `view_reference` returns a larger image and
+  text only. Search waits up to 12 seconds for online-only thumbnails,
+  because macOS can remove them when the disk is nearly full, and notes any that are missing. `view_reference` returns a larger image and
   downloads an online-only original, as opening it in the app does. Videos return a still frame.
 - Images are JPEGs of at most 100 KB because Claude limits a tool result to about 150,000 characters.
 - `AIAppSetup` gives Claude a generated `.mcpb` that contains only settings and points at the
