@@ -16,7 +16,7 @@ enum AIAppSetup {
             case .wrongFolder:
                 "Choose the folder named .codex in your home folder. Open ChatGPT once if you don't see it."
             case .unsupportedConfiguration:
-                "Snapwell couldn't update ChatGPT's settings safely. Click Set Up next to Other apps, then add the command in ChatGPT."
+                "Snapwell couldn't update ChatGPT's settings safely. Click Connect next to Other apps, copy the command and add it in ChatGPT."
             }
         }
     }

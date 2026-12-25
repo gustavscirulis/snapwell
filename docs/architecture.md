@@ -120,7 +120,7 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
 - Images are JPEGs of at most 100 KB because Claude limits a tool result to about 150,000 characters.
 - `AIAppSetup` gives Claude a generated `.mcpb` that contains only settings and points at the
   helper. For ChatGPT it adds one table to `~/.codex/config.toml` after the user grants that folder.
-  Other apps get the helper path or an `mcpServers` JSON snippet to paste, each with instructions.
+  Other apps get an `mcpServers` JSON snippet to paste, or the helper path alone.
 - Automation builds never open the real socket. Tests use temporary sockets.
 
 ## Common gotchas
