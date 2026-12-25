@@ -100,9 +100,9 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
   the Mac it accepts no path. Without a link it returns the `queue/` folder, so an agent can only
   add files that it can already read itself.
 - `update_spaces` moves up to 50 existing items in or out of Spaces, and `create_space` adds an empty
-  one. Renaming, reordering and deleting Spaces stay in the app. Both tools wait for the library's
-  first sync and refuse to overwrite an online-only sidecar, so they can't undo another device's
-  changes. `ContentView` then adds Undo, Space icons and re-analysis for Spaces with guidance.
+  one. Renaming, reordering and deleting Spaces stay in the app. Before
+  saving, both download the files they will rewrite, sync the open library window and check that the
+  store matches those files, so they can't undo another device's changes. Without a window they refuse. `ContentView` then adds Undo, Space icons and re-analysis for Spaces with guidance.
 - `ImportQueue` imports supported files from `queue/` once they stop changing, then removes them.
   It works whether or not the MCP server is on. Files that fail stay in the folder, and online-only
   files are skipped so that a second Mac doesn't import them too.

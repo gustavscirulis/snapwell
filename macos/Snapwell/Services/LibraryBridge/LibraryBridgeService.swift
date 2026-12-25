@@ -20,11 +20,14 @@ final class LibraryBridgeService {
     private let thumbnailWait: Duration
     private var linksBeingAdded: Set<String> = []
 
-    private let isLibrarySynced: @MainActor () -> Bool
+    private let librarySync: @MainActor () -> LibrarySync?
+    private let syncWait: Duration
 
-    /// Set by the library window after its first sync. Until then the store can be older than the
-    /// files on disk, and saving from it could undo changes made on another device.
-    static var hasCompletedInitialSync = false
+    /// Reads changes that iCloud has delivered since the last sync into the store.
+    typealias LibrarySync = @MainActor () async -> Void
+
+    /// One entry for each open library window that has finished its first sync.
+    static var windowSyncs: [UUID: LibrarySync] = [:]
 
     /// Saves a public link through the normal import, optionally in the Space with the given ID.
     typealias ImportLink = @MainActor (URL, _ spaceId: String?) async throws -> MediaItem
@@ -32,10 +35,12 @@ final class LibraryBridgeService {
     init(
         context: ModelContext, search: SearchIndexService, storage: MediaStorageService,
         thumbnailWait: Duration = .seconds(12),
-        isLibrarySynced: @escaping @MainActor () -> Bool = { LibraryBridgeService.hasCompletedInitialSync },
+        syncWait: Duration = .seconds(20),
+        librarySync: @escaping @MainActor () -> LibrarySync? = { LibraryBridgeService.windowSyncs.values.first },
         importLink: @escaping ImportLink
     ) {
-        self.isLibrarySynced = isLibrarySynced
+        self.syncWait = syncWait
+        self.librarySync = librarySync
         self.thumbnailWait = thumbnailWait
         self.importLink = importLink
         self.context = context
@@ -217,7 +222,9 @@ final class LibraryBridgeService {
         guard [arguments.addTo, arguments.removeFrom].contains(where: { $0?.isEmpty == false }) else {
             throw LookupError(message: "Provide add_to, remove_from or both.")
         }
-        try await waitForSync()
+        // An item can be in a Space that this Mac hasn't read yet, so spaces.json has to be current too.
+        try await syncBeforeSaving([spacesURL] + ids.map { sidecarURL(try item($0)) })
+        try requireCurrentSpaces()
 
         // Check everything first, so a mistake never leaves the change half done.
         let addTo = try arguments.addTo.flatMap { $0.isEmpty ? nil : try space(named: $0) }
@@ -226,7 +233,13 @@ final class LibraryBridgeService {
             throw LookupError(message: "add_to and remove_from are the same space.")
         }
         let items = try ids.map { try item($0) }
-        try requireLocal(items.map { storage.metadataDir.appendingPathComponent("\($0.id).json") })
+        let sidecars = MetadataSidecarService(storage: storage)
+        let knownSpaces = Set(try spaces().map(\.id))
+        try requireCaughtUp(items.allSatisfy { item in
+            guard state(of: sidecarURL(item)) == .downloaded else { return true }
+            guard let saved = sidecars.readSidecar(id: item.id) else { return false }
+            return Set(saved.normalizedSpaceIDs).intersection(knownSpaces) == Set(item.orderedSpaceIDs)
+        })
 
         var changes: [LibraryBridgeSpaceChange] = []
         var changed: [MediaItem] = []
@@ -240,7 +253,6 @@ final class LibraryBridgeService {
         }
         if !changed.isEmpty {
             try saveOrRollback()
-            let sidecars = MetadataSidecarService(storage: storage)
             for item in changed { sidecars.writeSidecar(for: item) }
             NotificationCenter.default.post(name: .libraryBridgeChangedSpaces, object: changes)
         }
@@ -254,12 +266,12 @@ final class LibraryBridgeService {
         guard (1...100).contains(name.count) else {
             throw LookupError(message: "Provide a name of up to 100 characters.")
         }
-        try await waitForSync()
+        try await syncBeforeSaving([spacesURL])
+        try requireCurrentSpaces()
         let spaces = try spaces()
         if let existing = spaces.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
             return try json(SpaceCreated(status: "already_exists", space: SpaceSummary(existing)))
         }
-        try requireLocal([storage.baseURL.appendingPathComponent("spaces.json")])
 
         let space = Space(name: name, order: (spaces.map(\.order).max() ?? -1) + 1)
         context.insert(space)
@@ -269,24 +281,48 @@ final class LibraryBridgeService {
         return try json(SpaceCreated(status: "created", space: SpaceSummary(space)))
     }
 
-    /// An AI app can open Snapwell itself, and its first request then arrives before the library has synced.
-    private func waitForSync() async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !isLibrarySynced(), ContinuousClock.now < deadline {
+    /// Saving rewrites whole files from the store, which must first hold every change another device
+    /// made to them. Callers must not suspend between this and saving.
+    private func syncBeforeSaving(_ files: [URL]) async throws {
+        let deadline = ContinuousClock.now + syncWait
+        // An AI app can open Snapwell itself, and its request then arrives before the first sync.
+        while librarySync() == nil, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        guard isLibrarySynced() else {
-            throw LookupError(message: "Snapwell is still syncing its library. Open its window and try again shortly.")
+        guard let sync = librarySync() else {
+            throw LookupError(message: "Nothing was changed. Open Snapwell's library window and try again.")
+        }
+
+        let missing = files.filter { state(of: $0) == .downloading }
+        for file in missing { DownloadRequester.shared.requestDownload(for: file, force: true) }
+        while missing.contains(where: { state(of: $0) == .downloading }), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        await sync()
+        guard !files.contains(where: { state(of: $0) == .downloading }) else {
+            throw LookupError(message: "Nothing was changed. The latest details are still downloading from iCloud. "
+                + "Try again shortly.")
         }
     }
 
-    /// An online-only file may hold changes from another device that this Mac hasn't read yet.
-    private func requireLocal(_ files: [URL]) throws {
-        let missing = files.filter { state(of: $0) == .downloading }
-        guard !missing.isEmpty else { return }
-        for file in missing { DownloadRequester.shared.requestDownload(for: file, force: true) }
-        throw LookupError(message: "Nothing was changed. Snapwell is downloading the latest details from iCloud. "
-            + "Try again in a few seconds.")
+    private func requireCurrentSpaces() throws {
+        guard state(of: spacesURL) == .downloaded else { return }
+        let saved = MetadataSidecarService(storage: storage).readSpacesFileIfValid()?.spaces
+        let stored = Set(try spaces().map { [$0.id, $0.name] })
+        try requireCaughtUp(saved.map { Set($0.map { [$0.id, $0.name] }) } == stored)
+    }
+
+    private func requireCaughtUp(_ isCaughtUp: Bool) throws {
+        guard isCaughtUp else {
+            throw LookupError(message: "Nothing was changed. Snapwell is still reading changes from iCloud. "
+                + "Try again shortly.")
+        }
+    }
+
+    private var spacesURL: URL { storage.baseURL.appendingPathComponent("spaces.json") }
+
+    private func sidecarURL(_ item: MediaItem) -> URL {
+        storage.metadataDir.appendingPathComponent("\(item.id).json")
     }
 
     private func saveOrRollback() throws {

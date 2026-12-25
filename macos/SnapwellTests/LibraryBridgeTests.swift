@@ -16,7 +16,8 @@ struct LibraryBridgeTests {
         let storage: MediaStorageService
         let service: LibraryBridgeService
 
-        @MainActor init(isUsingiCloud: Bool = false, thumbnailWait: Duration = .seconds(12), isSynced: Bool = true) throws {
+        @MainActor init(isUsingiCloud: Bool = false, thumbnailWait: Duration = .seconds(12), syncWait: Duration = .seconds(20),
+                        sync: @escaping LibraryBridgeService.LibrarySync = {}, hasWindow: Bool = true) throws {
             root = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-\(UUID().uuidString)")
             storage = MediaStorageService(baseURL: root, isUsingiCloud: isUsingiCloud)
             container = try ModelContainer(
@@ -24,7 +25,7 @@ struct LibraryBridgeTests {
                 configurations: ModelConfiguration(isStoredInMemoryOnly: true))
             service = LibraryBridgeService(
                 context: container.mainContext, search: SearchIndexService(), storage: storage,
-                thumbnailWait: thumbnailWait, isLibrarySynced: { isSynced }
+                thumbnailWait: thumbnailWait, syncWait: syncWait, librarySync: { hasWindow ? sync : nil }
             ) { [container] url, spaceId in
                 guard url.lastPathComponent != "broken" else { throw RemoteMediaDownload.DownloadError.failed(404) }
                 let item = MediaItem(mediaType: .image, filename: "added.png", width: 1, height: 1)
@@ -177,7 +178,7 @@ struct LibraryBridgeTests {
 
     @Test("Nothing is overwritten while a sidecar is only in iCloud")
     func onlineOnlySidecar() async throws {
-        let fixture = try Fixture(isUsingiCloud: true)
+        let fixture = try Fixture(isUsingiCloud: true, syncWait: .milliseconds(300))
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         fixture.container.mainContext.insert(Space(name: "Inbox", order: 0))
         let item = fixture.add("cloud", summary: "Forest")
@@ -189,6 +190,45 @@ struct LibraryBridgeTests {
         #expect(response.isError && response.text.contains("iCloud"))
         #expect(item.spaces.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: sidecar.path))
+    }
+
+    @Test("Nothing is saved until the store has read changes from another device")
+    func unreadRemoteChanges() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let context = fixture.container.mainContext
+        let sidecars = MetadataSidecarService(storage: fixture.storage)
+        let inbox = Space(name: "Inbox", order: 0), buttons = Space(name: "Buttons", order: 1)
+        context.insert(inbox)
+        context.insert(buttons)
+        let item = fixture.add("item", summary: "Forest", space: inbox)
+        sidecars.writeSidecar(for: item)
+        sidecars.writeSpaces(from: context)
+        func addToButtons() async -> LibraryBridgeResponse {
+            await fixture.service.respond(to: .init(tool: .updateSpaces, arguments: .init(ids: ["item"], addTo: "Buttons")))
+        }
+
+        // The sidecar now holds a Space the store doesn't, as after an edit on the iPhone.
+        item.clearSpaces()
+        #expect(await addToButtons().isError)
+        #expect(sidecars.readSidecar(id: "item")?.spaceIds == [inbox.id])
+
+        // The same for spaces.json.
+        item.setMembership([inbox])
+        let phoneSpace = SidecarSpace(id: "phone", name: "Phone", order: 2, createdAt: .now, customPrompt: nil, useCustomPrompt: false)
+        sidecars.writeSpaceSidecars([phoneSpace])
+
+        #expect(await addToButtons().isError)
+        #expect(await fixture.service.respond(to: .init(tool: .createSpace, arguments: .init(name: "New"))).isError)
+        #expect(sidecars.readSpaces().map(\.id) == ["phone"])
+    }
+
+    @Test("Changes need an open library window, which keeps the store in sync")
+    func noWindow() async throws {
+        let fixture = try Fixture(syncWait: .milliseconds(100), hasWindow: false)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        #expect(await fixture.service.respond(to: .init(tool: .createSpace, arguments: .init(name: "New"))).isError)
+        #expect(try fixture.container.mainContext.fetchCount(FetchDescriptor<Space>()) == 0)
     }
 
     @Test("Space arguments use the names in the tool schema")

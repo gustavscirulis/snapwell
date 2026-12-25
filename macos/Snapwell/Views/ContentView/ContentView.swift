@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var spaceIconCoordinator = SpaceIconSuggestionCoordinator()
 
     @State private var syncWatcher = SyncWatcher()
+    @State private var bridgeSyncID = UUID()
     @State private var isDragTargeted = false
     @State private var pendingEditSpaceId: String?
     @State private var electronImportURL: URL?
@@ -318,7 +319,8 @@ struct ContentView: View {
 
             // Sync items that arrived via iCloud while app was closed
             await syncWatcher.initialSync(context: modelContext)
-            LibraryBridgeService.hasCompletedInitialSync = true
+            guard !Task.isCancelled else { return }
+            LibraryBridgeService.windowSyncs[bridgeSyncID] = { await syncWatcher.resyncFromDisk() }
             backfillSpaceIcons()
             DataCleanupService.cleanOrphanedRecords(context: modelContext)
             DataCleanupService.cleanOrphanedSidecars()
@@ -373,6 +375,7 @@ struct ContentView: View {
                 searchService.addToIndex(item: item)
             }
         }
+        .onDisappear { LibraryBridgeService.windowSyncs[bridgeSyncID] = nil }
         .onReceive(NotificationCenter.default.publisher(for: .libraryBridgeChangedSpaces)) { notification in
             handleSpacesChangedByAIApp(notification.object as? [LibraryBridgeSpaceChange] ?? [])
         }
