@@ -8,14 +8,10 @@ final class MediaStorageService: Sendable {
     }
 
     enum TrashError: LocalizedError, Equatable {
-        case downloading
-        case onlineOnlyOriginal
         case missingFiles
 
         var errorDescription: String? {
             switch self {
-            case .downloading: "The item is still downloading from iCloud. Try again shortly."
-            case .onlineOnlyOriginal: "Open the online-only item in fullscreen before moving it to Trash."
             case .missingFiles: "The item's files could not be found. Refresh and try again."
             }
         }
@@ -172,32 +168,20 @@ final class MediaStorageService: Sendable {
 
     // MARK: - Trash
 
+    /// Moves an item's files to `.trash/`, including files that are only in iCloud.
     func moveToTrash(filename: String, id: String) throws {
         let fm = FileManager.default
-        let sources = [
-            mediaDir.appendingPathComponent(filename),
-            metadataDir.appendingPathComponent("\(id).json"),
-            thumbnailDir.appendingPathComponent("\(id).jpg")
-        ]
-        if mediaDownloadState(filename: filename) == .downloading {
-            guard keepsOriginalsDownloaded else { throw TrashError.onlineOnlyOriginal }
-            DownloadRequester.shared.enqueueDownloads([sources[0]], kind: .original)
-            throw TrashError.downloading
-        }
-        for source in sources.dropFirst() where fm.fileExists(atPath: ICloudFile.placeholderURL(for: source).path) {
-            DownloadRequester.shared.requestDownload(for: source)
-            throw TrashError.downloading
-        }
-        guard fm.fileExists(atPath: sources[0].path) else {
+        guard ICloudFile.entryURL(for: mediaDir.appendingPathComponent(filename)) != nil else {
             throw TrashError.missingFiles
         }
 
         // Track which files we've moved so we can roll back on failure
         var movedPairs: [(src: URL, dst: URL)] = []
 
-        func moveFile(from src: URL, to dst: URL) throws {
-            guard fm.fileExists(atPath: src.path) else { return }
-            if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
+        func moveFile(from file: URL, to destination: URL) throws {
+            guard let src = ICloudFile.entryURL(for: file) else { return }
+            while let existing = ICloudFile.entryURL(for: destination) { try fm.removeItem(at: existing) }
+            let dst = destination.deletingLastPathComponent().appendingPathComponent(src.lastPathComponent)
             try fm.moveItem(at: src, to: dst)
             movedPairs.append((src: src, dst: dst))
         }
@@ -224,14 +208,15 @@ final class MediaStorageService: Sendable {
     func restoreFromTrash(filename: String, id: String) throws {
         let fm = FileManager.default
         let trashedMedia = trashMediaDir.appendingPathComponent(filename)
-        guard fm.fileExists(atPath: trashedMedia.path) else {
+        guard ICloudFile.entryURL(for: trashedMedia) != nil else {
             throw CocoaError(.fileNoSuchFile)
         }
 
         var movedPairs: [(src: URL, dst: URL)] = []
 
-        func moveFile(from src: URL, to dst: URL) throws {
-            guard fm.fileExists(atPath: src.path) else { return }
+        func moveFile(from file: URL, to destination: URL) throws {
+            guard let src = ICloudFile.entryURL(for: file) else { return }
+            let dst = destination.deletingLastPathComponent().appendingPathComponent(src.lastPathComponent)
             try fm.moveItem(at: src, to: dst)
             movedPairs.append((src: src, dst: dst))
         }

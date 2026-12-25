@@ -143,9 +143,6 @@ struct SyncWatcherPlaceholderTests {
         let url = fixture.storage.mediaURL(filename: filename)
 
         #expect(await fixture.storage.localMediaURL(filename: filename, timeout: .zero, downloadRequester: fixture.spy) == nil)
-        #expect(throws: MediaStorageService.TrashError.onlineOnlyOriginal) {
-            try fixture.storage.moveToTrash(filename: filename, id: id)
-        }
         #expect(fixture.spy.requestedURLs.isEmpty)
 
         _ = await fixture.storage.localMediaURL(

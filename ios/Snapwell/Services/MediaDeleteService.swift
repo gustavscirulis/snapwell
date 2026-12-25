@@ -4,20 +4,17 @@ import Foundation
 /// `MediaStorageService.moveToTrash` convention and shared trash structure.
 enum MediaDeleteService {
     enum DeleteError: LocalizedError {
-        case downloading
-        case onlineOnlyOriginal
         case missingFiles
 
         var errorDescription: String? {
             switch self {
-            case .downloading: "The item is still downloading from iCloud. Try deleting it again shortly."
-            case .onlineOnlyOriginal: "Open the online-only item in fullscreen before moving it to Trash."
             case .missingFiles: "The item's files could not be found. Refresh the library and try again."
             }
         }
     }
 
     /// Move a media item's files (image/video, metadata sidecar, thumbnail) to `.trash/`.
+    /// Files that are only in iCloud move too, without being downloaded.
     /// Uses a rollback pattern: if any move fails, previously moved files are restored.
     static func moveToTrash(filename: String, id: String, rootURL: URL) throws {
         let fm = FileManager.default
@@ -29,21 +26,7 @@ enum MediaDeleteService {
         let trashImagesDir = rootURL.appendingPathComponent(".trash/images")
         let trashMetadataDir = rootURL.appendingPathComponent(".trash/metadata")
         let trashThumbnailsDir = rootURL.appendingPathComponent(".trash/thumbnails")
-        let sources = [
-            imagesDir.appendingPathComponent(filename),
-            metadataDir.appendingPathComponent("\(id).json"),
-            thumbnailsDir.appendingPathComponent("\(id).jpg")
-        ]
-        if ICloudFile.downloadState(of: sources[0], isUsingiCloud: true) == .downloading {
-            guard ICloudDownloadPreferences.keepsOriginals else { throw DeleteError.onlineOnlyOriginal }
-            DownloadRequester.shared.enqueueDownloads([sources[0]], kind: .original)
-            throw DeleteError.downloading
-        }
-        for source in sources.dropFirst() where fm.fileExists(atPath: ICloudFile.placeholderURL(for: source).path) {
-            DownloadRequester.shared.requestDownload(for: source)
-            throw DeleteError.downloading
-        }
-        guard fm.fileExists(atPath: sources[0].path) else {
+        guard ICloudFile.entryURL(for: imagesDir.appendingPathComponent(filename)) != nil else {
             throw DeleteError.missingFiles
         }
 
@@ -55,9 +38,10 @@ enum MediaDeleteService {
         // Track moved files for rollback on failure
         var movedPairs: [(src: URL, dst: URL)] = []
 
-        func moveFile(from src: URL, to dst: URL) throws {
-            guard fm.fileExists(atPath: src.path) else { return }
-            if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
+        func moveFile(from file: URL, to destination: URL) throws {
+            guard let src = ICloudFile.entryURL(for: file) else { return }
+            while let existing = ICloudFile.entryURL(for: destination) { try fm.removeItem(at: existing) }
+            let dst = destination.deletingLastPathComponent().appendingPathComponent(src.lastPathComponent)
             try fm.moveItem(at: src, to: dst)
             movedPairs.append((src: src, dst: dst))
         }

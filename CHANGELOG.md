@@ -38,6 +38,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### Both
 
+- [delete-online-only-media] Delete media whose original is only in iCloud, without opening or downloading it first.
 - [thumbnail-priority] Load visible iCloud previews first. Settings now separates thumbnail and original downloads and shows estimated storage for each when all file sizes in that category are known.
 
 - [fullscreen-metadata-scroll] Scroll to fullscreen metadata without a staggered reveal animation.
