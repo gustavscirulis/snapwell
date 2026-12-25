@@ -234,8 +234,8 @@ struct OllamaClientTests {
         context.insert(broken)
         context.insert(good)
         try context.save()
-        try storage.saveMedia(data: Data([0, 1]), filename: broken.filename)
-        try storage.saveMedia(data: Self.testPNGData(), filename: good.filename)
+        _ = try storage.saveMedia(data: Data([0, 1]), filename: broken.filename)
+        _ = try storage.saveMedia(data: Self.testPNGData(), filename: good.filename)
         let service = ImportService(
             storage: storage, sidecarService: MetadataSidecarService(storage: storage),
             analysisService: AIAnalysisService(ollamaClient: makeClient { Self.response(for: $0, body: Self.analysisBody) }),
