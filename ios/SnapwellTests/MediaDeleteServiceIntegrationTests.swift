@@ -94,24 +94,24 @@ struct MediaDeleteServiceIntegrationTests {
 
     // MARK: - Old Trash Cleanup
 
-    @Test("emptyOldTrash removes old files but keeps recent ones")
-    func emptyOldTrashRemovesOldFiles() throws {
+    @Test("emptyOldTrash counts from deletion, not from the file's modification date")
+    func emptyOldTrashCountsFromDeletion() throws {
         let fm = FileManager.default
-
-        // Create an "old" file in trash — set its modification date to 31 days ago
-        let oldFileURL = tempRoot.appendingPathComponent(".trash/images/old-1.png")
-        try IntegrationTestSupport.dummyPNGData.write(to: oldFileURL)
-        let oldDate = Date(timeIntervalSinceNow: -31 * 24 * 3600)
-        try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: oldFileURL.path)
-
-        // Create a "recent" file in trash
-        let recentFileURL = tempRoot.appendingPathComponent(".trash/images/recent-1.png")
-        try IntegrationTestSupport.dummyPNGData.write(to: recentFileURL)
+        try IntegrationTestSupport.createDummyMedia(id: "old-1", in: tempRoot)
+        let oldDate = Date(timeIntervalSinceNow: -365 * 24 * 3600)
+        try fm.setAttributes(
+            [.modificationDate: oldDate],
+            ofItemAtPath: tempRoot.appendingPathComponent("images/old-1.png").path
+        )
+        try MediaDeleteService.moveToTrash(filename: "old-1.png", id: "old-1", rootURL: tempRoot)
+        let trashed = tempRoot.appendingPathComponent(".trash/images/old-1.png")
 
         MediaDeleteService.emptyOldTrash(rootURL: tempRoot, olderThan: 30 * 24 * 3600)
+        #expect(fm.fileExists(atPath: trashed.path))
 
-        #expect(!fm.fileExists(atPath: oldFileURL.path))
-        #expect(fm.fileExists(atPath: recentFileURL.path))
+        // A cutoff in the future makes the just-trashed file count as expired.
+        MediaDeleteService.emptyOldTrash(rootURL: tempRoot, olderThan: -60)
+        #expect(!fm.fileExists(atPath: trashed.path))
     }
 
     // MARK: - Trash + Sync Interaction

@@ -142,8 +142,10 @@ sizes without downloading media or counting the bytes of hidden iCloud placehold
 Each estimate stays hidden until its scan finds at least one file and a positive size for every file.
 Background sync requests originals only while their switch is on.
 Fullscreen can fetch an online-only original on either platform.
-Sharing, analysis and Trash use local originals when the setting is off. Internal Mac
-drags can still organize online-only items.
+Sharing and analysis use local originals when the setting is off. Internal Mac
+drags can still organize online-only items. Trash and Undo move online-only files
+within the container without downloading them. The 30 days in Trash count from
+when a file entered the trash directory, not from its modification date.
 
 Visible cells register demand while waiting for an iCloud preview, even with both switches
 off. Scrolling away cancels that demand. The shared queue prioritizes visible thumbnails,

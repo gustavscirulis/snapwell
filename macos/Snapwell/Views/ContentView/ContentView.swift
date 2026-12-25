@@ -773,14 +773,11 @@ struct ContentView: View {
 
         syncWatcher.beginLocalChange()
         var trashed: [DeletedItemInfo] = []
-        var onlineOnlyCount = 0
         for item in items {
             do {
                 try MediaStorageService.shared.moveToTrash(filename: item.filename, id: item.id)
                 trashed.append(DeletedItemInfo.snapshot(of: item))
                 modelContext.delete(item)
-            } catch MediaStorageService.TrashError.onlineOnlyOriginal {
-                onlineOnlyCount += 1
             } catch {
                 print("[Delete] Failed to trash \(item.id): \(error)")
             }
@@ -800,10 +797,8 @@ struct ContentView: View {
         if trashedCount > 0 {
             appState.showToast("Moved \(trashedCount) item\(trashedCount == 1 ? "" : "s") to trash")
         }
-        if onlineOnlyCount > 0 {
-            appState.showToast("Open online-only items in fullscreen before moving them to Trash")
-        } else if trashedCount < items.count {
-            appState.showToast("Failed to trash \(items.count - trashedCount) item\(items.count - trashedCount == 1 ? "" : "s")")
+        if trashedCount < items.count {
+            appState.showToast("Couldn't move \(items.count - trashedCount) item\(items.count - trashedCount == 1 ? "" : "s") to trash")
         }
     }
 

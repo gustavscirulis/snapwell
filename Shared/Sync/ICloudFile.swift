@@ -22,6 +22,13 @@ enum ICloudFile {
             .appendingPathComponent(".\(url.lastPathComponent).icloud")
     }
 
+    /// The on-disk entry for a file: the file itself, or its placeholder when only that exists.
+    /// Moving either within the container moves the iCloud item without downloading it.
+    static func entryURL(for url: URL) -> URL? {
+        let fileManager = FileManager.default
+        return [url, placeholderURL(for: url)].first { fileManager.fileExists(atPath: $0.path) }
+    }
+
     static func downloadState(of url: URL, isUsingiCloud: Bool) -> DownloadState {
         let fileManager = FileManager.default
 

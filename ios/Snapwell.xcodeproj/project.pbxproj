@@ -28,6 +28,7 @@
 		427935C4BB83A9052AEEE6E1 /* ShareImportServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D03B2C30D0292058D69AC3B2 /* ShareImportServiceTests.swift */; };
 		5E5E4765114B409FE5994A83 /* KeySyncServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D3694D12FDBE22980A4E2CF /* KeySyncServiceTests.swift */; };
 		62A792952CC5B0204DD1ACB7 /* MediaDeleteServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0AEB8740C7475677E69AF73 /* MediaDeleteServiceTests.swift */; };
+		D1E7A0C4B25F4E3896A1C0D3 /* MediaDeleteServiceIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E7A0C4B25F4E3896A1C0D2 /* MediaDeleteServiceIntegrationTests.swift */; };
 		69A2FAEBC4355557E9BBF91D /* MediaItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EA2C659B43CBFC9C4825931 /* MediaItem.swift */; };
 		777AC6FDEA6C14A464172559 /* SidecarCodableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54ADC2195271038AAEE8E275 /* SidecarCodableTests.swift */; };
 		F0A1B2C3D4E5F60718293A4B /* SidecarWriteServiceIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A1B2C3D4E5F60718293A4C /* SidecarWriteServiceIntegrationTests.swift */; };
@@ -182,6 +183,7 @@
 		AC00000001 /* AnalysisCoordinatorTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AnalysisCoordinatorTests.swift; sourceTree = "<group>"; };
 		A0E9D3D02F7328AC00E35403 /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B0AEB8740C7475677E69AF73 /* MediaDeleteServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MediaDeleteServiceTests.swift; sourceTree = "<group>"; };
+		D1E7A0C4B25F4E3896A1C0D2 /* MediaDeleteServiceIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MediaDeleteServiceIntegrationTests.swift; sourceTree = "<group>"; };
 		B100000001 /* SnapwellApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapwellApp.swift; sourceTree = "<group>"; };
 		B100000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		B100000004 /* Space.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Space.swift; sourceTree = "<group>"; };
@@ -336,6 +338,7 @@
 				54ADC2195271038AAEE8E275 /* SidecarCodableTests.swift */,
 				F0A1B2C3D4E5F60718293A4C /* SidecarWriteServiceIntegrationTests.swift */,
 				B0AEB8740C7475677E69AF73 /* MediaDeleteServiceTests.swift */,
+				D1E7A0C4B25F4E3896A1C0D2 /* MediaDeleteServiceIntegrationTests.swift */,
 				2BC6070D4921036591CAB048 /* MediaItemTests.swift */,
 				0E95904BD87CF150598C8CF4 /* ModelRelationshipTests.swift */,
 				92BCDEF1234567890ABCDE12 /* SpaceGuidanceResolverTests.swift */,
@@ -751,6 +754,7 @@
 				777AC6FDEA6C14A464172559 /* SidecarCodableTests.swift in Sources */,
 				F0A1B2C3D4E5F60718293A4B /* SidecarWriteServiceIntegrationTests.swift in Sources */,
 				62A792952CC5B0204DD1ACB7 /* MediaDeleteServiceTests.swift in Sources */,
+				D1E7A0C4B25F4E3896A1C0D3 /* MediaDeleteServiceIntegrationTests.swift in Sources */,
 				C325B2DE9C4EBB590CE9AA5B /* MediaItemTests.swift in Sources */,
 				38FFE15933CA61B4381699B5 /* ModelRelationshipTests.swift in Sources */,
 				93BCDEF1234567890ABCDE12 /* SpaceGuidanceResolverTests.swift in Sources */,
