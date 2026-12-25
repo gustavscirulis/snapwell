@@ -100,6 +100,14 @@ class ReleaseEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'different release attempt'):
             state.backup(self.directory, self.root)
 
+    def test_superseded_evidence_is_kept_but_never_restored(self):
+        state.backup(self.directory, self.root)
+        state.supersede(self.directory, self.root, 9)
+        state.restore(self.directory, self.root)
+        self.assertFalse((self.directory / 'receipt.json').exists())
+        for location in (self.directory, self.private / 'ios/1.2.3'):
+            self.assertEqual(json.loads((location / 'superseded/build-9/receipt.json').read_text()), self.receipt)
+
     def test_durable_private_state_cannot_be_written_into_repository(self):
         with patch.dict(os.environ, SNAPWELL_RELEASE_STATE_DIR=str(self.root / 'private')):
             with self.assertRaisesRegex(RuntimeError, 'outside the repository'):

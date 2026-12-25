@@ -120,6 +120,14 @@ without discarding the original uploaded source commit. It saves submission chec
 recovers a confirmed remote submission after interruption. Do not use it to bypass failed
 validation or fabricate an upload receipt.
 
+To add changes to a version that is still waiting for review, run
+`./dev.sh release withdraw --platform macos --version 1.0.8` (add `--dry-run` first to preview).
+It cancels only the recorded review, waits for Apple to make the version editable, sets the old
+private receipts aside under `superseded/build-N`, and prepares the next build of the same version
+with the old and new changelog entries. Update the notes, commit, then publish as usual. It refuses
+once Apple has approved the version, because an approved version can't take a new build. Cancelling
+gives up the place in the review queue, so it needs a user request.
+
 The API helper compiles once per command with a separate build timeout, then executes the
 prebuilt binary for Apple requests. Swift compilation cannot consume the request timeout.
 
