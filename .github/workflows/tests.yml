@@ -96,7 +96,7 @@ jobs:
         run: python3 scripts/ci_validation_summary.py --failures
       # A system window over the app takes the clicks that UI tests send.
       - name: List windows on screen
-        if: failure() && matrix.platform == 'macos'
+        if: always() && matrix.platform == 'macos'
         run: |
           swift - <<'SWIFT'
           import CoreGraphics
@@ -105,8 +105,7 @@ jobs:
               print(window["kCGWindowOwnerName"] ?? "?", window["kCGWindowLayer"] ?? "?", window["kCGWindowBounds"] ?? "")
           }
           SWIFT
-          grep -hiE 'interrupt|not hittable|unable to|does not have' .context/testing/*/macos.log | grep -v linkd | cut -c1-240 | sort | uniq -c | sort -rn | head -40
-          grep -hA90 "Test Case.*testGridColumnsApplyToSpaces.*started" .context/testing/*/macos.log | cut -c1-240 || true
+          osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to get {value of static texts, name of buttons} of windows' || true
       - name: Record the full result
         id: evidence
         if: env.SUITE == 'all'
