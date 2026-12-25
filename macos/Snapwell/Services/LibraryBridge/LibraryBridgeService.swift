@@ -171,8 +171,10 @@ final class LibraryBridgeService {
             return try json(QueueFolder(
                 status: "nothing_added",
                 queueFolder: folder.hasPrefix(home) ? "~/" + folder.dropFirst(home.count) : folder,
-                note: "Copy image, GIF or video files into this folder. Snapwell adds each one within a few "
-                    + "seconds while it is open, then removes the copy. A file that stays there couldn't be added."))
+                note: "Copy image, GIF or video files into this folder, including the original file of an image "
+                    + "attached to the chat. Snapwell adds each one within a few seconds while it is open, then "
+                    + "removes the copy. A file that stays there couldn't be added. "
+                    + "To put it in a space, find it with search_references, then use update_spaces."))
         }
         guard let url = URL(string: link), url.scheme?.lowercased() == "https" else {
             throw LookupError(message: "Provide a public https:// link to an image, GIF or video, or to an X post.")

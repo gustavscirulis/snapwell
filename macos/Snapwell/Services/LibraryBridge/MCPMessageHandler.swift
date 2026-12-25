@@ -104,10 +104,13 @@ struct MCPMessageHandler: Sendable {
                  ["id": id], required: ["id"]),
             tool(.listSpaces, "List spaces", "List the user's spaces, which are collections of items.", [:]),
             tool(.add, "Add media",
-                 "Save an image, GIF or video to the user's Snapwell library from a public web link. Use it only "
-                 + "when the user asks. Snapwell describes the item shortly after it is added. To add files that "
-                 + "are on the user's Mac, call this without a url to get Snapwell's queue folder, then copy "
-                 + "(don't move) the files there.",
+                 "Save an image, GIF or video to the user's Snapwell library, from a public web link, a file on the "
+                 + "user's Mac or an image attached to this chat. Use it only when the user asks. Snapwell describes "
+                 + "the item shortly after it is added. For a file or an attached image, call this without a url to "
+                 + "get Snapwell's queue folder, then copy (don't move) the original file there. If the "
+                 + "conversation gives an attached image's file path, copy it right away, because temporary files "
+                 + "disappear. If you have no path on the user's Mac, never recreate the image. Ask the user to drag "
+                 + "it into Snapwell, or for its path or a link.",
                  [
                     "url": property("string", "An https:// link to the media file itself, or to an X post that contains media. "
                         + "Not a link to another kind of web page."),

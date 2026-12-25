@@ -99,6 +99,8 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
   100 MB. The same link is never added twice. For files on
   the Mac it accepts no path. Without a link it returns the `queue/` folder, so an agent can only
   add files that it can already read itself.
+  Images attached to a chat take the same route: ChatGPT and Claude don't hand files to local MCP
+  servers, but their agents often get the file's path. The tool text tells them to copy it at once.
 - `update_spaces` moves up to 50 existing items in or out of Spaces, and `create_space` adds an empty
   one. Renaming, reordering and deleting Spaces stay in the app. Before
   saving, both download the files they will rewrite, sync the open library window and check that the
