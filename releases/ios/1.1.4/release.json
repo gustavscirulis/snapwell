@@ -1,0 +1,17 @@
+{
+  "build": 20,
+  "changes": [
+    {
+      "id": "animated-gifs-ios",
+      "text": "Play GIFs full screen, preview them with an iPad pointer, and keep animation when importing from Photos, Files, or the share sheet."
+    },
+    {
+      "id": "thumbnail-priority",
+      "text": "Load visible iCloud previews first. Settings now separates thumbnail and original downloads and shows estimated storage for each when all file sizes in that category are known."
+    }
+  ],
+  "locale": "en-US",
+  "platform": "ios",
+  "status": "prepared",
+  "version": "1.1.4"
+}

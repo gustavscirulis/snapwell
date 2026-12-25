@@ -1,0 +1,3 @@
+• Hover over a downloaded GIF to preview it, or open it to play full screen. GIFs already in your library work too.
+• Snapwell loads visible iCloud thumbnails first. Choose whether to keep thumbnails or originals downloaded on this Mac, with size estimates when available.
+• Scroll through large libraries with fewer freezes.

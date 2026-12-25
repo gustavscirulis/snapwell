@@ -1,0 +1,2 @@
+• Play GIFs full screen or preview them with an iPad pointer. Import animated GIFs from Photos, Files, or the share sheet.
+• Snapwell loads visible iCloud thumbnails first. Choose whether to keep thumbnails or originals downloaded on this device, with size estimates when available.
