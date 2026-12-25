@@ -1,5 +1,6 @@
 {
   "build": 22,
+  "build_id": "d11e5dbd-7270-4dde-b85a-b10e3c13da15",
   "changes": [
     {
       "id": "animated-gifs",
@@ -15,7 +16,12 @@
     }
   ],
   "locale": "en-US",
+  "notes_sha256": "6bdde0fb887e0b93840b2f0b3d1fb7b74fa9171f9809dbe586f5c2b9eccd2de8",
   "platform": "macos",
-  "status": "prepared",
-  "version": "1.1.4"
+  "source_commit": "82b0238969c6004749eebf2daf700c81a7002219",
+  "status": "submitted",
+  "submission_id": "7a15d0a3-1ff7-402e-8fb7-3816342f70c1",
+  "submitted_at": "2026-12-25T15:45:13.380057+00:00",
+  "version": "1.1.4",
+  "version_id": "065266a8-400f-4849-a8a7-e8c0e0b13c35"
 }
