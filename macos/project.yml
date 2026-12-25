@@ -98,7 +98,7 @@ targets:
           - "$(inherited)"
           - "@executable_path/../Frameworks"
         MARKETING_VERSION: "1.1.4"
-        CURRENT_PROJECT_VERSION: 22
+        CURRENT_PROJECT_VERSION: 23
         CODE_SIGN_ENTITLEMENTS: Snapwell/Resources/Snapwell.entitlements
         SWIFT_STRICT_CONCURRENCY: complete
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
