@@ -113,7 +113,7 @@ private struct OtherAppsSetup: View {
             Text("Paste this into the app's MCP settings, then restart the app.")
 
             Text(json)
-                .font(.system(.callout, design: .monospaced))
+                .font(.system(.subheadline, design: .monospaced))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(12)
@@ -139,6 +139,7 @@ private struct OtherAppsSetup: View {
         }
         .multilineTextAlignment(.leading)
         .padding(20)
-        .frame(width: 460)
+        // Fits the path in /Applications on one line.
+        .frame(width: 580)
     }
 }
