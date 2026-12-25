@@ -24,14 +24,14 @@ struct MCPSettingsTab: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Connect") {
+            Section("Apps") {
                 row("Claude", icon: claudeIcon, status: claudeStatus) {
-                    Button("Add") { addToClaude() }
-                        .accessibilityLabel("Add to Claude")
+                    Button("Connect") { addToClaude() }
+                        .accessibilityLabel("Connect Claude")
                 }
                 row("ChatGPT", icon: chatGPTIcon, status: chatGPTStatus) {
-                    Button("Add") { addToChatGPT() }
-                        .accessibilityLabel("Add to ChatGPT")
+                    Button("Connect") { addToChatGPT() }
+                        .accessibilityLabel("Connect ChatGPT")
                 }
                 row("Other apps", icon: nil, status: nil) {
                     Button(didCopy ? "Copied" : "Copy Command") {
