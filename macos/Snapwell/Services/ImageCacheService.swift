@@ -51,16 +51,18 @@ final class ImageCacheService: @unchecked Sendable {
         return nil
     }
 
-    /// A focused detail view can keep waiting for a thumbnail already in iCloud.
+    /// Grid waits use the visible queue. Only fullscreen requests jump the queue.
     func waitForThumbnail(
         id: String,
         filename: String,
         timeout: Duration = .seconds(120),
-        pollInterval: Duration = .milliseconds(500)
+        pollInterval: Duration = .milliseconds(500),
+        foreground: Bool = true
     ) async -> ThumbnailLoadState {
         let deadline = ContinuousClock.now + timeout
         while !Task.isCancelled {
-            let state = await loadThumbnailState(id: id, filename: filename, allowOriginalFallback: false, foreground: true)
+            let state = await loadThumbnailState(id: id, filename: filename, allowOriginalFallback: false,
+                                                 requestCloudThumbnail: foreground, foreground: foreground)
             let remaining = deadline - ContinuousClock.now
             guard case .downloading = state, remaining > .zero else { return state }
             do {

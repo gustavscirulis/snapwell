@@ -3,7 +3,6 @@ import SwiftData
 
 struct StorageSettingsTab: View {
     @Query private var allItems: [MediaItem]
-    @AppStorage(ICloudDownloadPreferences.keepFilesKey) private var keepFilesLocal: Bool = false
 
     var body: some View {
         Form {
@@ -47,14 +46,7 @@ struct StorageSettingsTab: View {
         let manager = iCloudDownloadManager.shared
 
         Section("iCloud") {
-            Toggle("Keep files downloaded", isOn: $keepFilesLocal)
-                .onChange(of: keepFilesLocal) { _, enabled in
-                    if enabled {
-                        manager.downloadAll()
-                    } else {
-                        manager.stop()
-                    }
-                }
+            LibraryDownloadSettings(root: MediaStorageService.shared.baseURL)
 
             if manager.isDownloading {
                 VStack(alignment: .leading, spacing: 6) {
@@ -66,30 +58,7 @@ struct StorageSettingsTab: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            } else if keepFilesLocal {
-                let evicted = manager.countEvicted()
-                if evicted == 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                            .font(.caption)
-                        Text("All files are stored locally")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    HStack(spacing: 4) {
-                        Text("\(evicted) files in iCloud only")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Button("Download Now") {
-                            manager.downloadAll()
-                        }
-                        .controlSize(.small)
-                    }
-                }
             }
-
         }
     }
 }

@@ -49,6 +49,8 @@ struct GridItemView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.gridSpaces) private var spaces
     @State private var isHoveringGIF = false
+    @State private var thumbnailVisible = false
+    @State private var thumbnailRevision = 0
     @State private var thumbnail: UIImage?
     @State private var loadFailed = false
     @State private var globalFrame: CGRect = .zero
@@ -88,10 +90,6 @@ struct GridItemView: View {
                                 .font(.caption2)
                                 .foregroundStyle(Color.snapMutedForeground)
                         }
-                    }
-                    .onTapGesture {
-                        loadFailed = false
-                    Task { await loadThumbnail() }
                     }
             } else {
                 Rectangle()
@@ -154,6 +152,12 @@ struct GridItemView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture {
+                        if loadFailed, let url = item.thumbnailURL,
+                           iCloudDownloadMonitor.shared.state(of: url) == .downloading {
+                            loadFailed = false
+                            thumbnailRevision += 1
+                            return
+                        }
                         let frame = geo.frame(in: .global)
                         onSelect?(item, frame, thumbnail)
                     }
@@ -238,18 +242,23 @@ struct GridItemView: View {
                 Label("Delete", systemImage: "trash")
             }
         }
-        .task {
+        .onGeometryChange(for: Bool.self) { proxy in
+            guard let viewport = proxy.bounds(of: .scrollView) else { return true }
+            return viewport.intersects(CGRect(origin: .zero, size: proxy.size))
+        } action: { thumbnailVisible = $0 }
+        .task(id: thumbnailVisible ? thumbnailRevision : nil) {
+            guard thumbnailVisible, thumbnail == nil else { return }
             await loadThumbnail()
         }
         .onReceive(NotificationCenter.default.publisher(for: .libraryThumbnailsAvailable)) { notification in
             guard thumbnail == nil, let ids = notification.object as? Set<String>, ids.contains(item.id) else { return }
-            Task { await loadThumbnail() }
+            thumbnailRevision += 1
         }
         .onChange(of: isSelected) { wasSelected, isNowSelected in
             // Retry thumbnail load after returning from full-screen overlay
             // if the iCloud file has since downloaded
             if wasSelected && !isNowSelected && thumbnail == nil {
-                Task { await loadThumbnail() }
+                thumbnailRevision += 1
             }
         }
     }

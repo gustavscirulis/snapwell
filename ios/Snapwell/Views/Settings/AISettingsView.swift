@@ -7,7 +7,6 @@ struct AISettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode = AppearanceMode.system.rawValue
-    @AppStorage(ICloudDownloadPreferences.keepFilesKey) private var keepFilesLocal = false
 
     @State private var apiKeyInput = ""
     @State private var hasKey = false
@@ -83,9 +82,9 @@ struct AISettingsView: View {
                     LibraryShuffleToggle(preferences: appState.libraryShuffle)
                 }
 
-                if fileSystem.isUsingiCloud {
+                if fileSystem.isUsingiCloud, let root = fileSystem.rootURL {
                     Section("iCloud") {
-                        Toggle("Keep files downloaded", isOn: $keepFilesLocal)
+                        LibraryDownloadSettings(root: root)
                     }
                 }
 

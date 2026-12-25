@@ -28,6 +28,8 @@ struct GridItemView: View, Equatable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.gridSpaces) private var spaces
     @State private var isHovered = false
+    @State private var thumbnailVisible = false
+    @State private var thumbnailRevision = 0
     @State private var thumbnail: NSImage?
     @State private var loadFailed = false
     @State private var isDownloading = false
@@ -176,7 +178,7 @@ struct GridItemView: View, Equatable {
                         // Retry through the button rather than a tap gesture on the placeholder —
                         // a gesture inside a Button label competes with the button itself.
                         loadFailed = false
-                        Task { await loadThumbnail() }
+                        thumbnailRevision += 1
                     } else {
                         // This reader is inside the visual lift, so detail opens from the
                         // displayed bounds. The outer tracker retains the resting return target.
@@ -492,8 +494,12 @@ struct GridItemView: View, Equatable {
                 onDelete: { onDelete(effectiveIds) }
             )
         }
-        .task {
-            guard thumbnail == nil else { return }
+        .onGeometryChange(for: Bool.self) { proxy in
+            guard let viewport = proxy.bounds(of: .scrollView) else { return true }
+            return viewport.intersects(CGRect(origin: .zero, size: proxy.size))
+        } action: { thumbnailVisible = $0 }
+        .task(id: thumbnailVisible ? thumbnailRevision : nil) {
+            guard thumbnailVisible, thumbnail == nil else { return }
             await loadThumbnail()
         }
         .onDisappear {
@@ -508,7 +514,7 @@ struct GridItemView: View, Equatable {
             loadFailed = false
             isDownloading = false
             isOnlineOnly = false
-            Task { await loadThumbnail() }
+            thumbnailRevision += 1
         }
     }
 
@@ -600,25 +606,31 @@ struct GridItemView: View, Equatable {
     }
 
     private func loadThumbnail() async {
-        let state = await ImageCacheService.shared.loadThumbnailState(id: item.id, filename: item.filename)
+        let cache = ImageCacheService.shared
+        let url = MediaStorageService.shared.thumbnailURL(id: item.id)
+        var state = await cache.loadThumbnailState(id: item.id, filename: item.filename, requestCloudThumbnail: false)
         guard !Task.isCancelled else { return }
+        if case .downloading = state {
+            isDownloading = true
+            let requester = DownloadRequester.shared
+            requester.beginVisibleThumbnail(url)
+            defer { requester.endVisibleThumbnail(url) }
+            state = await cache.waitForThumbnail(
+                id: item.id, filename: item.filename, pollInterval: .milliseconds(250), foreground: false
+            )
+            guard !Task.isCancelled else { return }
+        }
         isOnlineOnly = false
         switch state {
         case .loaded(let loaded):
             thumbnail = loaded
             isDownloading = false
             loadFailed = false
-        case .downloading:
-            isDownloading = true
-            loadFailed = false
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled else { return }
-            await loadThumbnail()
         case .onlineOnly:
             isDownloading = false
             loadFailed = false
             isOnlineOnly = true
-        case .unavailable:
+        case .downloading, .unavailable:
             isDownloading = false
             loadFailed = true
         }
