@@ -23,7 +23,7 @@ jobs:
     outputs:
       native: ${{ steps.scope.outputs.native }}
       suite: ${{ steps.scope.outputs.suite }}
-      tooling: ${{ steps.scope.outputs.tooling }}
+      release-client: ${{ steps.scope.outputs.release-client }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -73,8 +73,17 @@ jobs:
           path: .context/compilation-cache
           key: compilation-${{ matrix.platform }}-${{ github.sha }}
           restore-keys: compilation-${{ matrix.platform }}-
+      # A booting iPhone simulator takes most of this machine, so compile before it starts.
+      - name: Compile
+        if: matrix.platform == 'ios'
+        run: ./dev.sh test --platform ios --suite "$SUITE" --native-only --build-only
       - name: Test
         run: ./dev.sh test --platform ${{ matrix.platform }} --suite "$SUITE" --native-only
+      - name: Test the release client and core suite
+        if: matrix.platform == 'macos' && needs.checks.outputs.release-client == 'true'
+        run: |
+          swift test --disable-sandbox --package-path tools/ReleaseTools
+          python3 scripts/test_core.py
       - name: List failures
         if: failure()
         run: python3 scripts/ci_validation_summary.py --failures
@@ -91,29 +100,21 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  tooling:
-    name: Tooling
-    needs: checks
-    if: needs.checks.outputs.tooling == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Test the Swift release client
-        run: swift test --disable-sandbox --package-path tools/ReleaseTools
-      - name: Test the core suite
-        run: python3 scripts/test_core.py
-
   # The one check to require on main: skipped platforms count as fine, failures don't.
   result:
     name: Tests passed
-    needs: [checks, native, tooling]
+    needs: [checks, native]
     if: always() && needs.checks.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - run: '[[ "$RESULTS" != *failure* && "$RESULTS" != *cancelled* ]]'
+      - name: Check the needed jobs
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHECKS: ${{ needs.checks.result }}
+          NATIVE: ${{ needs.native.result }}
+          NATIVE_NEEDED: ${{ needs.checks.outputs.native != '[]' }}
+        run: |
+          echo "Checks: $CHECKS. Mac and iPhone: $NATIVE."
+          [[ "$CHECKS" == success ]]
+          # GitHub reports a job that never got a machine as abandoned, so accept only success.
+          [[ "$NATIVE" == success || ( "$NATIVE_NEEDED" == false && "$NATIVE" == skipped ) ]]

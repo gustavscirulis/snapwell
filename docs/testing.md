@@ -29,8 +29,9 @@ The pre-commit hook runs only the privacy scan. GitHub runs the tests, so nothin
 - **Checks:** the privacy scan, and the Python tooling tests when tooling changed.
 - **Mac** and **iPhone:** logic tests, side by side, only for platforms the PR changes. Website,
   documentation and version-only changes skip both.
-- **Tooling:** the Swift release client and core suite, only when `scripts/` or `tools/` changed.
-  Every core test also runs in a hosted native suite, so it isn't repeated for app changes.
+- The Mac job also tests the Swift release client and core suite when `tools/` or
+  `scripts/test_core.py` changed. Every core test also runs in a native suite, so app changes
+  don't repeat it.
 - **Result:** one check that passes only if every needed job passed. Require this one on `main`.
 
 A new push cancels the previous run. Merging doesn't run the tests again; `test-cache.yml` only compiles `main`

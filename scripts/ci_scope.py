@@ -17,11 +17,15 @@ RUNNER = {'dev.sh', 'scripts/automation.py', 'scripts/ci_scope.py', 'scripts/ci_
 
 def choose(files, changed_inputs, full=False):
     tooling = full or any(name.startswith(('scripts/', 'tools/', '.github/')) or name == 'dev.sh' for name in files)
+    # The Swift release client and core suite share the Mac job, because hosted Macs are scarce.
+    release_client = full or any(name.startswith('tools/') or name == 'scripts/test_core.py' for name in files)
     if full or RUNNER & set(files):
         platforms = ['macos', 'ios']
     else:
         platforms = [platform for platform in ('macos', 'ios') if changed_inputs(platform)]
-    return {'native': json.dumps(platforms), 'suite': 'all' if full else 'logic', 'tooling': str(tooling).lower()}
+        if release_client and 'macos' not in platforms:
+            platforms.insert(0, 'macos')
+    return {'native': json.dumps(platforms), 'suite': 'all' if full else 'logic', 'tooling': str(tooling).lower(), 'release-client': str(release_client).lower()}
 
 
 def main():

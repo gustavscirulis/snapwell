@@ -22,3 +22,8 @@ class ScopeTests(unittest.TestCase):
 
     def test_full_run_covers_everything_even_without_native_changes(self):
         self.assertEqual(self.choose(['releases/README.md'], full=True), (['macos', 'ios'], 'all', 'true'))
+
+    def test_release_client_change_uses_the_mac_job(self):
+        self.assertEqual(self.choose(['tools/ReleaseTools/Package.swift']), (['macos'], 'logic', 'true'))
+        result = ci_scope.choose(['tools/ReleaseTools/Package.swift'], lambda platform: False)
+        self.assertEqual(result['release-client'], 'true')
