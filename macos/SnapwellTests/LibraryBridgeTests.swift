@@ -243,6 +243,14 @@ struct LibraryBridgeTests {
         #expect(sidecars.readSpaces().allSatisfy { $0.customPrompt == "From iPhone" })
     }
 
+    @Test("A Spaces list that iCloud hasn't listed yet is never replaced")
+    func unlistedSpaces() async throws {
+        let fixture = try Fixture(isUsingiCloud: true)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        #expect(await fixture.service.respond(to: .init(tool: .createSpace, arguments: .init(name: "New"))).isError)
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("spaces.json").path))
+    }
+
     @Test("Changes need an open library window, which keeps the store in sync")
     func noWindow() async throws {
         let fixture = try Fixture(syncWait: .milliseconds(100), hasWindow: false)

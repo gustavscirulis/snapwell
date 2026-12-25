@@ -312,7 +312,14 @@ final class LibraryBridgeService {
     }
 
     private func requireCurrentSpaces() throws {
-        guard state(of: spacesURL) == .downloaded else { return }
+        guard state(of: spacesURL) == .downloaded else {
+            // On a new Mac, iCloud may not have listed the file yet. Writing one now could replace it.
+            guard !storage.isUsingiCloud else {
+                throw LookupError(message: "Nothing was changed. Snapwell found no Spaces list in iCloud. "
+                    + "Try again shortly, or create the first Space in Snapwell if there are none yet.")
+            }
+            return
+        }
         let saved = MetadataSidecarService(storage: storage).readSpacesFileIfValid()?.spaces
         let stored = Set(try spaces().map { [$0.id, $0.name] })
         try requireCaughtUp(saved.map { Set($0.map { [$0.id, $0.name] }) } == stored)
