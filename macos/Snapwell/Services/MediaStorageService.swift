@@ -251,16 +251,17 @@ final class MediaStorageService: Sendable {
         }
     }
 
+    /// Deletes files that were moved to trash longer ago than the interval. Moving a file keeps
+    /// its modification date, so age comes from when it was added to the trash directory.
     func emptyOldTrash(olderThan interval: TimeInterval = 30 * 24 * 3600) {
         let fm = FileManager.default
         let cutoff = Date().addingTimeInterval(-interval)
 
         for dir in [trashMediaDir, trashMetadataDir, trashThumbnailDir] {
-            guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
+            guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.addedToDirectoryDateKey]) else { continue }
             for file in files {
-                guard let attrs = try? fm.attributesOfItem(atPath: file.path),
-                      let modified = attrs[.modificationDate] as? Date,
-                      modified < cutoff else { continue }
+                guard let trashed = try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate,
+                      trashed < cutoff else { continue }
                 try? fm.removeItem(at: file)
             }
         }

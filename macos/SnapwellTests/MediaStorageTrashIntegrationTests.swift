@@ -125,24 +125,24 @@ struct MediaStorageTrashIntegrationTests {
         #expect(FileManager.default.fileExists(atPath: storage.metadataDir.appendingPathComponent("rollback.json").path))
     }
 
-    @Test("emptyOldTrash removes expired files but keeps recent ones")
-    func emptyOldTrashRemovesExpiredFiles() throws {
+    @Test("emptyOldTrash counts from deletion, not from the file's modification date")
+    func emptyOldTrashCountsFromDeletion() throws {
         let fm = FileManager.default
-
-        // Create "old" file in trash
-        let oldURL = storage.trashMediaDir.appendingPathComponent("old-1.png")
-        try IntegrationTestSupport.dummyPNGData.write(to: oldURL)
-        let oldDate = Date(timeIntervalSinceNow: -31 * 24 * 3600)
-        try fm.setAttributes([.modificationDate: oldDate], ofItemAtPath: oldURL.path)
-
-        // Create "recent" file in trash
-        let recentURL = storage.trashMediaDir.appendingPathComponent("recent-1.png")
-        try IntegrationTestSupport.dummyPNGData.write(to: recentURL)
+        try IntegrationTestSupport.createDummyMedia(id: "old-1", in: tempRoot)
+        let oldDate = Date(timeIntervalSinceNow: -365 * 24 * 3600)
+        try fm.setAttributes(
+            [.modificationDate: oldDate],
+            ofItemAtPath: tempRoot.appendingPathComponent("images/old-1.png").path
+        )
+        try storage.moveToTrash(filename: "old-1.png", id: "old-1")
+        let trashed = tempRoot.appendingPathComponent(".trash/images/old-1.png")
 
         storage.emptyOldTrash(olderThan: 30 * 24 * 3600)
+        #expect(fm.fileExists(atPath: trashed.path))
 
-        #expect(!fm.fileExists(atPath: oldURL.path))
-        #expect(fm.fileExists(atPath: recentURL.path))
+        // A cutoff in the future makes the just-trashed file count as expired.
+        storage.emptyOldTrash(olderThan: -60)
+        #expect(!fm.fileExists(atPath: trashed.path))
     }
 
     @Test("emptyTrash removes everything")

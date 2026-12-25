@@ -10,7 +10,7 @@ All apps read/write the same structure. iOS syncs via iCloud.
 ├── metadata/   (sidecar JSON: {id}.json — same ID as media)
 ├── thumbnails/ (generated: {id}.jpg)
 ├── spaces.json (space definitions + guidance config)
-├── .trash/     (auto-emptied after 30 days)
+├── .trash/     (auto-emptied 30 days after deletion)
 └── queue/      (mobile import staging, auto-watched by Mac)
 ```
 
