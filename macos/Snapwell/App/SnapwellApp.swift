@@ -6,6 +6,9 @@ struct SnapwellApp: App {
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode = AppearanceMode.system.rawValue
     @State private var gridColumns: GridColumnPreferences
     @State private var libraryShuffle: LibraryShufflePreferences
+    /// Shared with AI apps, so lookups use the same index as the library window.
+    @State private var searchService: SearchIndexService
+    @State private var libraryBridge: LibraryBridgeServer
     let container: ModelContainer
     private static let multiSpaceStoreResetKey = "multiSpaceStoreReset_v1"
 
@@ -54,6 +57,19 @@ struct SnapwellApp: App {
         #endif
         _gridColumns = State(initialValue: GridColumnPreferences(device: .mac))
         _libraryShuffle = State(initialValue: LibraryShufflePreferences())
+
+        let searchService = SearchIndexService()
+        let bridgeService = LibraryBridgeService(
+            context: container.mainContext, search: searchService, storage: .shared)
+        // Automation builds have no app group and must stay isolated from the real channel.
+        let libraryBridge = LibraryBridgeServer(
+            socketURL: AutomationEnvironment.isEnabled ? nil : LibraryBridge.socketURL
+        ) { await bridgeService.respond(to: $0) }
+        if UserDefaults.standard.bool(forKey: LibraryBridgeServer.enabledKey) {
+            libraryBridge.setEnabled(true)
+        }
+        _searchService = State(initialValue: searchService)
+        _libraryBridge = State(initialValue: libraryBridge)
     }
 
     private static func deleteStoreFiles(at storeURL: URL) {
@@ -70,6 +86,7 @@ struct SnapwellApp: App {
         ContentView()
             .environment(gridColumns)
             .environment(libraryShuffle)
+            .environment(searchService)
             .preferredColorScheme(appearanceColorScheme)
             .task {
                 // Import an existing cross-device choice before creating and
@@ -212,6 +229,7 @@ struct SnapwellApp: App {
             SettingsView()
                 .environment(gridColumns)
                 .environment(libraryShuffle)
+                .environment(libraryBridge)
                 .preferredColorScheme(appearanceColorScheme)
         }
         .modelContainer(container)

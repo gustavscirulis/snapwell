@@ -1,0 +1,215 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import SwiftData
+import Testing
+import UniformTypeIdentifiers
+@testable import Snapwell
+
+@Suite("AI app access")
+@MainActor
+struct LibraryBridgeTests {
+    private struct Fixture {
+        let root: URL
+        let container: ModelContainer
+        let storage: MediaStorageService
+        let service: LibraryBridgeService
+
+        @MainActor init() throws {
+            root = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-\(UUID().uuidString)")
+            storage = MediaStorageService(baseURL: root)
+            container = try ModelContainer(
+                for: MediaItem.self, Space.self, AnalysisResult.self,
+                configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            service = LibraryBridgeService(
+                context: container.mainContext, search: SearchIndexService(), storage: storage)
+        }
+
+        @MainActor @discardableResult
+        func add(_ id: String, summary: String, type: MediaType = .image, space: Space? = nil) -> MediaItem {
+            let item = MediaItem(id: id, mediaType: type, filename: "\(id).png", width: 100, height: 50)
+            container.mainContext.insert(item)
+            item.analysisResult = AnalysisResult(
+                imageContext: "Context for \(id)", imageSummary: summary, patterns: [], provider: "test", model: "test")
+            if let space { item.addSpace(space) }
+            return item
+        }
+
+        @MainActor func ids(_ arguments: LibraryBridgeRequest.Arguments) async throws -> [String] {
+            let response = await service.respond(to: .init(tool: .search, arguments: arguments))
+            #expect(!response.isError)
+            let object = try #require(JSONSerialization.jsonObject(with: Data(response.text.utf8)) as? [String: Any])
+            return try #require(object["items"] as? [[String: Any]]).compactMap { $0["id"] as? String }
+        }
+    }
+
+    // MARK: - Library lookups
+
+    @Test("Search matches every word first, then falls back to partial matches")
+    func search() async throws {
+        let fixture = try Fixture()
+        fixture.add("checkout", summary: "Dark checkout form")
+        fixture.add("forest", summary: "Forest at dawn")
+
+        #expect(try await fixture.ids(.init(query: "dark checkout")) == ["checkout"])
+        #expect(try await fixture.ids(.init(query: "checkout qqqqzzzz")) == ["checkout"])
+        #expect(try await fixture.ids(.init(query: "")).count == 2)
+        #expect(try await fixture.ids(.init(limit: 1)).count == 1)
+    }
+
+    @Test("Hidden Spaces are left out unless asked for by name")
+    func hiddenSpaces() async throws {
+        let fixture = try Fixture()
+        let space = Space(name: "Private", order: 0)
+        space.hideFromAllMedia = true
+        fixture.container.mainContext.insert(space)
+        fixture.add("hidden", summary: "Forest", space: space)
+        fixture.add("visible", summary: "Forest")
+
+        #expect(try await fixture.ids(.init(query: "forest")) == ["visible"])
+        #expect(try await fixture.ids(.init(query: "forest", space: "private")) == ["hidden"])
+    }
+
+    @Test("Media type filter and unknown values")
+    func filters() async throws {
+        let fixture = try Fixture()
+        fixture.add("still", summary: "Forest")
+        fixture.add("clip", summary: "Forest", type: .video)
+
+        #expect(try await fixture.ids(.init(type: "video")) == ["clip"])
+        #expect(await fixture.service.respond(to: .init(tool: .search, arguments: .init(space: "missing"))).isError)
+        #expect(await fixture.service.respond(to: .init(tool: .get, arguments: .init(id: "missing"))).isError)
+    }
+
+    @Test("Viewing returns a JPEG inside Claude's result limit, even for noisy originals")
+    func viewImage() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        fixture.add("noise", summary: "Noise")
+        try writeNoise(to: fixture.storage.mediaURL(filename: "noise.png"), width: 1800, height: 1400)
+
+        let response = await fixture.service.respond(to: .init(tool: .view, arguments: .init(id: "noise")))
+        let jpeg = try #require(response.jpeg)
+        #expect(!response.isError)
+        #expect(jpeg.count <= LibraryBridgeService.maxImageBytes)
+        #expect(jpeg.prefix(2) == Data([0xFF, 0xD8]))
+        #expect(response.text.utf8.count + jpeg.base64EncodedString().utf8.count < 150_000)
+    }
+
+    @Test("Missing media is an error rather than an empty image")
+    func viewMissing() async throws {
+        let fixture = try Fixture()
+        fixture.add("gone", summary: "Gone")
+        let response = await fixture.service.respond(to: .init(tool: .view, arguments: .init(id: "gone")))
+        #expect(response.isError)
+        #expect(response.jpeg == nil)
+    }
+
+    private func writeNoise(to url: URL, width: Int, height: Int) throws {
+        var generator = SystemRandomNumberGenerator()
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        for index in pixels.indices { pixels[index] = UInt8.random(in: 0...255, using: &generator) }
+        let provider = try #require(CGDataProvider(data: Data(pixels) as CFData))
+        let image = try #require(CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let destination = try #require(CGImageDestinationCreateWithURL(
+            url as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+    }
+
+    // MARK: - Channel
+
+    @Test("A request crosses the socket, and switching off removes it")
+    func channel() async throws {
+        // Unix socket paths are limited to 103 bytes.
+        let socket = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString.prefix(6)).s")
+        let server = LibraryBridgeServer(socketURL: socket) { request in
+            LibraryBridgeResponse(text: request.arguments.query ?? "", jpeg: Data(repeating: 7, count: 300_000))
+        }
+        let client = LibraryBridgeClient(socketURL: socket, launchTimeout: 0) {}
+        let request = LibraryBridgeRequest(tool: .search, arguments: .init(query: "héllo"))
+
+        #expect(server.setEnabled(true))
+        let response = await Task.detached { client.call(request) }.value
+        #expect(response.text == "héllo")
+        #expect(response.jpeg?.count == 300_000)
+
+        server.setEnabled(false)
+        let refused = await Task.detached { client.call(request) }.value
+        #expect(refused == .failure(LibraryBridgeClient.accessOffMessage))
+    }
+
+    // MARK: - Protocol
+
+    private func reply(_ json: String) throws -> [String: Any]? {
+        let handler = MCPMessageHandler(version: "1.0") {
+            LibraryBridgeResponse(text: $0.arguments.id ?? $0.tool.rawValue, jpeg: Data([1, 2, 3]))
+        }
+        return try handler.response(to: Data(json.utf8)).flatMap {
+            try JSONSerialization.jsonObject(with: $0) as? [String: Any]
+        }
+    }
+
+    @Test("Handshake echoes a known version and offers one otherwise", arguments: [
+        ("2025-06-18", "2025-06-18"), ("2099-01-01", "2025-11-25")
+    ])
+    func handshake(requested: String, expected: String) throws {
+        let message = try reply(#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"\#(requested)"}}"#)
+        let result = try #require(message?["result"] as? [String: Any])
+        #expect(result["protocolVersion"] as? String == expected)
+        #expect(try reply(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
+    }
+
+    @Test("Every tool is listed as read-only")
+    func toolList() throws {
+        let result = try #require(try reply(#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#)?["result"] as? [String: Any])
+        let tools = try #require(result["tools"] as? [[String: Any]])
+        #expect(Set(tools.compactMap { $0["name"] as? String }) == Set(LibraryBridgeRequest.Tool.allCases.map(\.rawValue)))
+        #expect(tools.allSatisfy { ($0["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true })
+    }
+
+    @Test("Tool calls return text and an image block; bad calls return errors")
+    func toolCall() throws {
+        let ok = try reply(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"view_reference","arguments":{"id":"x"}}}"#)
+        let content = try #require((ok?["result"] as? [String: Any])?["content"] as? [[String: Any]])
+        #expect(content.first?["text"] as? String == "x")
+        #expect(content.last?["mimeType"] as? String == "image/jpeg")
+
+        let unknown = try reply(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delete"}}"#)
+        #expect((unknown?["error"] as? [String: Any])?["code"] as? Int == -32602)
+        let invalid = try reply(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_reference","arguments":{"id":5}}}"#)
+        #expect((invalid?["result"] as? [String: Any])?["isError"] as? Bool == true)
+        let discover = try reply(#"{"jsonrpc":"2.0","id":4,"method":"server/discover"}"#)
+        #expect((discover?["error"] as? [String: Any])?["code"] as? Int == -32601)
+        #expect((try reply("{")?["error"] as? [String: Any])?["code"] as? Int == -32700)
+    }
+
+    // MARK: - Setup
+
+    @Test("ChatGPT settings keep every other line and stay stable when repeated")
+    func codexConfiguration() throws {
+        let original = "model = \"x\" # keep\n\n[mcp_servers.other]\ncommand = \"other\"\n"
+        let added = try AIAppSetup.codexConfiguration(adding: "/A/snapwell-mcp", to: original)
+        #expect(added == original + "\n[mcp_servers.snapwell]\ncommand = \"/A/snapwell-mcp\"\n")
+        #expect(try AIAppSetup.codexConfiguration(adding: "/A/snapwell-mcp", to: added) == added)
+
+        let customised = added + "enabled = false\n\n[features]\ncommand = \"untouched\"\n"
+        let moved = try AIAppSetup.codexConfiguration(adding: "/B/snapwell-mcp", to: customised)
+        #expect(moved == customised.replacingOccurrences(of: "/A/", with: "/B/"))
+        #expect(throws: AIAppSetup.SetupError.unsupportedConfiguration) {
+            try AIAppSetup.codexConfiguration(adding: "/A", to: "mcp_servers = { }\n")
+        }
+    }
+
+    @Test("Claude extension is a valid ZIP that points at the helper")
+    func claudeExtension() throws {
+        #expect(StoredZip.crc32(Data("123456789".utf8)) == 0xCBF4_3926)
+        let archive = try AIAppSetup.claudeExtension(helperPath: "/A/snapwell-mcp", version: "1.2.3")
+        #expect(archive.prefix(4) == Data([0x50, 0x4B, 0x03, 0x04]))
+        #expect(archive.range(of: Data(#""command" : "/A/snapwell-mcp""#.utf8)) != nil)
+    }
+}

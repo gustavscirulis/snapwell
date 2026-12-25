@@ -81,6 +81,25 @@ and neighboring items static. The shared ImageIO decoder reads one frame at a ti
 
 **One-time nudges (iOS)**: eligibility and "already seen" state live in `NudgeStore` (pure logic over `UserDefaults`, injectable for tests); `MainView.evaluateNudges()` runs after every `loadContent()` and presents at most one. Add new nudges as `Nudge` cases with a rule in `nextNudge`, ordered by priority — never stack two modals.
 
+## AI app access (Mac)
+
+AI apps look up the library through `snapwell-mcp`, a read-only MCP server that ships in
+`Snapwell.app/Contents/MacOS`. Desktop clients start it and use stdio; there is no network listener.
+
+- The helper (`macos/SnapwellMCP`) has its own sandbox and only the shared app group. It handles
+  the protocol and forwards each tool call to the app over a Unix socket in the group container.
+  It must never print anything else to stdout.
+- `LibraryBridgeServer` owns the socket. `LibraryBridgeService` answers from the main SwiftData
+  context and the app-level `SearchIndexService` shared with the library window. It never writes.
+- Access is off by default (`aiAppAccessEnabled`, device-local). The socket file exists only while
+  access is on, including after the app quits, so the helper knows whether to open Snapwell in the
+  background or explain that access is off.
+- Searches leave out Spaces hidden from All Media unless the request names the Space.
+- Images are JPEGs of at most 100 KB because Claude limits a tool result to about 150,000 characters.
+- `AIAppSetup` gives Claude a generated `.mcpb` that contains only settings and points at the
+  helper. For ChatGPT it adds one table to `~/.codex/config.toml` after the user grants that folder.
+- Automation builds never open the real socket. Tests use temporary sockets.
+
 ## Common gotchas
 
 - Check `@Environment(\.accessibilityReduceMotion)` / `UIAccessibility.isReduceMotionEnabled` before spring animations or shimmer effects

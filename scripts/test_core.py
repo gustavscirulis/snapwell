@@ -21,6 +21,12 @@ SOURCES = [
     'macos/Snapwell/Services/MetadataSidecarService.swift',
     'macos/Snapwell/Services/MediaStorageService.swift',
     'macos/Snapwell/Services/SearchIndexService.swift',
+    'macos/Snapwell/Services/LibraryBridge/LibraryBridgeProtocol.swift',
+    'macos/Snapwell/Services/LibraryBridge/LibraryBridgeClient.swift',
+    'macos/Snapwell/Services/LibraryBridge/LibraryBridgeServer.swift',
+    'macos/Snapwell/Services/LibraryBridge/LibraryBridgeService.swift',
+    'macos/Snapwell/Services/LibraryBridge/MCPMessageHandler.swift',
+    'macos/Snapwell/Services/LibraryBridge/AIAppSetup.swift',
     'Shared/Sync/ICloudFile.swift',
     'Shared/Sync/DownloadRequester.swift',
     'Shared/AutomationEnvironment.swift',
@@ -35,6 +41,7 @@ SOURCES = [
 ]
 TESTS = [
     'macos/SnapwellTests/Helpers/TestTags.swift',
+    'macos/SnapwellTests/LibraryBridgeTests.swift',
     'Tests/Compatibility/CloudProviderHTTPTests.swift',
     'Tests/Compatibility/PersistenceIntegrationTests.swift',
     'Tests/Compatibility/EmbeddedVideoMetadataTests.swift',

@@ -6,13 +6,13 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Environment(GridColumnPreferences.self) private var gridColumns
     @Environment(LibraryShufflePreferences.self) private var libraryShuffle
+    @Environment(SearchIndexService.self) private var searchService
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \MediaItem.createdAt, order: .reverse) private var allItems: [MediaItem]
     @Query(sort: \Space.order) private var spaces: [Space]
     @State private var appState = AppState()
     @State private var videoPreview = VideoPreviewManager()
     @State private var importService = ImportService()
-    @State private var searchService = SearchIndexService()
     @State private var spaceIconCoordinator = SpaceIconSuggestionCoordinator()
 
     @State private var syncWatcher = SyncWatcher()
