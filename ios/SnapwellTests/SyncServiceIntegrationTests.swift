@@ -125,8 +125,8 @@ struct SyncServiceIntegrationTests {
         #expect(items.isEmpty)
     }
 
-    @Test("Sync downloads previews and respects the original retention setting", arguments: [false, true])
-    @MainActor func syncImportsMediaPlaceholder(keepOriginals: Bool) async throws {
+    @Test("Sync honors independent preview and original retention", arguments: [false, true], [false, true])
+    @MainActor func syncImportsMediaPlaceholder(keepOriginals: Bool, keepPreviews: Bool) async throws {
         let sidecar = IntegrationTestSupport.makeSidecar(id: "placeholder-media")
         try IntegrationTestSupport.writeSidecarJSON(sidecar, to: tempRoot)
         try IntegrationTestSupport.writeMediaPlaceholder(id: "placeholder-media", ext: "webp", to: tempRoot)
@@ -134,14 +134,15 @@ struct SyncServiceIntegrationTests {
         try Data().write(to: ICloudFile.placeholderURL(for: thumbnail))
         let spy = SpyDownloadRequester()
 
-        let service = SyncService(isUsingiCloud: true, downloadRequester: spy, keepsOriginals: { keepOriginals })
+        let service = SyncService(isUsingiCloud: true, downloadRequester: spy, keepsThumbnails: { keepPreviews }, keepsOriginals: { keepOriginals })
         let skipped = await service.sync(rootURL: tempRoot, context: context)
 
         let item = try #require(try context.fetch(FetchDescriptor<MediaItem>()).first)
         #expect(item.filename == "placeholder-media.webp")
-        #expect(skipped == (keepOriginals ? 2 : 1))
+        #expect(skipped == (keepOriginals ? 1 : 0) + (keepPreviews ? 1 : 0))
         let original = tempRoot.appendingPathComponent("images/placeholder-media.webp").standardizedFileURL
-        #expect(spy.requestedURLs == (keepOriginals ? [thumbnail.standardizedFileURL, original] : [thumbnail.standardizedFileURL]))
+        let expected = (keepPreviews ? [thumbnail.standardizedFileURL] : []) + (keepOriginals ? [original] : [])
+        #expect(spy.requestedURLs == expected)
     }
 
     @Test("Sidecar placeholder is requested and imports after materialization")

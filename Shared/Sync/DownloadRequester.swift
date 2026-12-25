@@ -10,6 +10,9 @@ enum LibraryDownloadKind: Sendable {
 }
 
 enum ICloudDownloadPreferences {
+    // Existing libraries already prefetch previews.
+    static let keepThumbnailsKey = "keepThumbnailsLocal"
+    static var keepsThumbnails: Bool { UserDefaults.standard.object(forKey: keepThumbnailsKey) as? Bool ?? true }
     static let keepFilesKey = "keepFilesLocal"
     static var keepsOriginals: Bool { UserDefaults.standard.bool(forKey: keepFilesKey) }
 }
@@ -30,6 +33,9 @@ final class DownloadRequester: DownloadRequesting, @unchecked Sendable {
     private let now: @Sendable () -> Date
     private let request: @Sendable (URL) -> Void
     private let cloudState: @Sendable (URL) -> DownloadState
+    private let keepsThumbnails: @Sendable () -> Bool
+    // A thumbnail can be visible in multiple grids or windows at once.
+    private var visible: [URL: Int] = [:]
     private let keepsOriginals: @Sendable () -> Bool
     private var lastRequests: [URL: Date] = [:]
     private var thumbnails = Set<URL>()
@@ -45,8 +51,9 @@ final class DownloadRequester: DownloadRequesting, @unchecked Sendable {
 
     init(
         cooldown: TimeInterval = 60,
-        now: @escaping @Sendable () -> Date = Date.init,
+        now: @escaping @Sendable () -> Date = { Date() },
         cloudState: @escaping @Sendable (URL) -> DownloadState = { ICloudFile.downloadState(of: $0, isUsingiCloud: true) },
+        keepsThumbnails: @escaping @Sendable () -> Bool = { ICloudDownloadPreferences.keepsThumbnails },
         keepsOriginals: @escaping @Sendable () -> Bool = { ICloudDownloadPreferences.keepsOriginals },
         request: @escaping @Sendable (URL) -> Void = { url in
             try? FileManager.default.startDownloadingUbiquitousItem(at: url)
@@ -55,6 +62,7 @@ final class DownloadRequester: DownloadRequesting, @unchecked Sendable {
         self.cooldown = cooldown
         self.now = now
         self.cloudState = cloudState
+        self.keepsThumbnails = keepsThumbnails
         self.keepsOriginals = keepsOriginals
         self.request = request
     }
@@ -81,6 +89,28 @@ final class DownloadRequester: DownloadRequesting, @unchecked Sendable {
         request(canonicalURL)
     }
 
+    func beginVisibleThumbnail(_ url: URL) {
+        let key = url.standardizedFileURL
+        lock.withLock {
+            visible[key, default: 0] += 1
+            thumbnails.insert(key)
+            startWorkerIfNeeded()
+        }
+    }
+
+    func endVisibleThumbnail(_ url: URL) {
+        let key = url.standardizedFileURL
+        lock.withLock {
+            guard let count = visible[key] else { return }
+            if count > 1 {
+                visible[key] = count - 1
+            } else {
+                visible.removeValue(forKey: key)
+                if !keepsThumbnails() { thumbnails.remove(key) }
+            }
+        }
+    }
+
     func beginForegroundTransfer() {
         lock.withLock { foregroundCount += 1 }
     }
@@ -97,11 +127,15 @@ final class DownloadRequester: DownloadRequesting, @unchecked Sendable {
             case .thumbnail: thumbnails.formUnion(canonicalURLs)
             case .original: originals.formUnion(canonicalURLs)
             }
-            if backgroundWorker == nil {
-                backgroundWorker = Task.detached(priority: .utility) { [weak self] in
-                    await self?.runBackgroundDownloads()
-                }
-            }
+            startWorkerIfNeeded()
+        }
+    }
+
+    /// Called only with the queue lock held.
+    private func startWorkerIfNeeded() {
+        guard backgroundWorker == nil else { return }
+        backgroundWorker = Task.detached(priority: .utility) { [weak self] in
+            await self?.runBackgroundDownloads()
         }
     }
 
@@ -114,8 +148,13 @@ final class DownloadRequester: DownloadRequesting, @unchecked Sendable {
             let urls: [(URL, LibraryDownloadKind)]? = lock.withLock {
                 for url in finished { activeBackground.removeValue(forKey: url) }
                 // A failed or offline transfer must eventually give up its slot.
-                activeBackground = activeBackground.filter { requestDate.timeIntervalSince($0.value.started) < 20 }
+                for (url, transfer) in activeBackground where requestDate.timeIntervalSince(transfer.started) >= 20 {
+                    activeBackground.removeValue(forKey: url)
+                    // On-demand mode has no library rescan to retry a stalled visible preview.
+                    if visible[url] != nil { thumbnails.insert(url) }
+                }
                 if !keepsOriginals() { originals.removeAll() }
+                if !keepsThumbnails() { thumbnails.formIntersection(visible.keys) }
                 if thumbnails.isEmpty && originals.isEmpty {
                     if !activeBackground.isEmpty { return [] }
                     backgroundWorker = nil
@@ -124,7 +163,8 @@ final class DownloadRequester: DownloadRequesting, @unchecked Sendable {
                 guard foregroundCount == 0 else { return [] }
                 var urls: [(URL, LibraryDownloadKind)] = []
                 var activeOriginals = activeBackground.values.count { $0.kind == .original }
-                let freeSlots = max(0, 4 - activeBackground.count)
+                // Two additional slots let newly visible cells bypass slow background transfers.
+                let freeSlots = max(0, 6 - activeBackground.count)
                 func isEligible(_ url: URL) -> Bool {
                     if let previous = lastRequests[url] {
                         return requestDate.timeIntervalSince(previous) >= cooldown
@@ -132,7 +172,12 @@ final class DownloadRequester: DownloadRequesting, @unchecked Sendable {
                     return true
                 }
                 for _ in 0..<freeSlots {
-                    if let preview = thumbnails.first(where: isEligible) {
+                    if let preview = visible.keys.first(where: { thumbnails.contains($0) && isEligible($0) }) {
+                        thumbnails.remove(preview)
+                        urls.append((preview, .thumbnail))
+                    } else if activeBackground.count + urls.count >= 4 {
+                        break
+                    } else if let preview = thumbnails.first(where: isEligible) {
                         thumbnails.remove(preview)
                         urls.append((preview, .thumbnail))
                     } else if activeOriginals < 2, let original = originals.first(where: isEligible) {
@@ -149,6 +194,7 @@ final class DownloadRequester: DownloadRequesting, @unchecked Sendable {
             guard let urls else { return }
             for (url, kind) in urls where cloudState(url) == .downloading {
                 let canSubmit = lock.withLock {
+                    if kind == .thumbnail, visible[url] == nil, !keepsThumbnails() { return false }
                     if kind == .original, !keepsOriginals() { return false }
                     if foregroundCount > 0 {
                         // The item may have been promoted while the worker was checking its file status.

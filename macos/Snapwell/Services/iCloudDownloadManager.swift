@@ -1,8 +1,6 @@
 import Foundation
 
-/// Scans for iCloud-evicted files and triggers downloads.
-/// Uses URLResourceValues (the official iCloud API) to detect download status
-/// rather than scanning for .icloud placeholder files, which isn't reliable.
+/// Tracks progress for the selected download categories and always retains the sync index.
 @Observable
 @MainActor
 final class iCloudDownloadManager {
@@ -22,44 +20,39 @@ final class iCloudDownloadManager {
         guard MediaStorageService.shared.isUsingiCloud else { return }
 
         isDownloading = true
+        totalFiles = 0
         downloadedFiles = 0
 
         let storage = MediaStorageService.shared
-        let dirs = [storage.thumbnailDir, storage.metadataDir, storage.mediaDir]
+        let dirs = retainedDirectories(storage)
         let files = [storage.baseURL.appendingPathComponent("spaces.json")]
 
-        let evictedURLs = findEvictedFiles(in: dirs, including: files)
-        totalFiles = evictedURLs.count
-
-        if evictedURLs.isEmpty {
-            isDownloading = false
-            return
-        }
-
-        let requester = DownloadRequester.shared
-        let thumbnails = evictedURLs.filter { $0.deletingLastPathComponent().path == storage.thumbnailDir.path }
-        let originals = evictedURLs.filter { $0.deletingLastPathComponent().path == storage.mediaDir.path }
-        let index = Set(evictedURLs).subtracting(thumbnails).subtracting(originals)
-        for url in index { requester.requestDownload(for: url) }
-        requester.enqueueDownloads(thumbnails, kind: .thumbnail)
-        requester.enqueueDownloads(originals, kind: .original)
-
-        // Poll until all downloads complete
-        pollTask?.cancel()
         pollTask = Task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
-                guard !Task.isCancelled else { break }
+            let evictedURLs = await Self.evictedFiles(in: dirs, including: files)
+            guard !Task.isCancelled else { return }
+            totalFiles = evictedURLs.count
+            let requester = DownloadRequester.shared
+            let thumbnails = evictedURLs.filter { $0.deletingLastPathComponent().path == storage.thumbnailDir.path }
+            let originals = evictedURLs.filter { $0.deletingLastPathComponent().path == storage.mediaDir.path }
+            let index = Set(evictedURLs).subtracting(thumbnails).subtracting(originals)
+            for url in index { requester.requestDownload(for: url) }
+            requester.enqueueDownloads(thumbnails, kind: .thumbnail)
+            requester.enqueueDownloads(originals, kind: .original)
 
-                let remaining = findEvictedFiles(in: dirs, including: files)
-                downloadedFiles = totalFiles - remaining.count
-
-                if remaining.isEmpty {
-                    break
-                }
+            while downloadedFiles < totalFiles {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                let remaining = await Self.evictedFiles(in: dirs, including: files)
+                guard !Task.isCancelled else { return }
+                downloadedFiles = max(0, totalFiles - remaining.count)
             }
             isDownloading = false
         }
+    }
+
+    private nonisolated static func evictedFiles(in directories: [URL], including files: [URL]) async -> [URL] {
+        await Task.detached(priority: .utility) {
+            findEvictedFiles(in: directories, including: files)
+        }.value
     }
 
     /// Stop any in-progress download polling.
@@ -69,14 +62,11 @@ final class iCloudDownloadManager {
         isDownloading = false
     }
 
-    /// Check how many files are currently evicted (for display without triggering downloads).
-    func countEvicted() -> Int {
-        guard MediaStorageService.shared.isUsingiCloud else { return 0 }
-        let storage = MediaStorageService.shared
-        return findEvictedFiles(
-            in: [storage.mediaDir, storage.thumbnailDir, storage.metadataDir],
-            including: [storage.baseURL.appendingPathComponent("spaces.json")]
-        ).count
+    private func retainedDirectories(_ storage: MediaStorageService) -> [URL] {
+        var directories = [storage.metadataDir]
+        if ICloudDownloadPreferences.keepsThumbnails { directories.append(storage.thumbnailDir) }
+        if storage.keepsOriginalsDownloaded { directories.append(storage.mediaDir) }
+        return directories
     }
 
     /// Metadata and spaces form the sync index and must always be local, even
@@ -110,13 +100,19 @@ final class iCloudDownloadManager {
         return await Task.detached(priority: .utility) { () -> (availableIDs: Set<String>, hasPending: Bool)? in
             guard let thumbnails = ContainerScanner.scanThumbnails(storage.thumbnailDir) else { return nil }
             var availableIDs = Set<String>()
+            let keepPreviews = ICloudDownloadPreferences.keepsThumbnails
             var pending: [URL] = []
             for thumbnail in thumbnails.values {
                 switch thumbnail.state {
                 case .downloaded:
                     availableIDs.insert(thumbnail.id)
                 case .downloading:
-                    pending.append(thumbnail.url)
+                    if keepPreviews {
+                        pending.append(thumbnail.url)
+                    } else {
+                        // A new remote preview can now be requested by an already visible card.
+                        availableIDs.insert(thumbnail.id)
+                    }
                 case .notPresent:
                     break
                 }
@@ -130,10 +126,10 @@ final class iCloudDownloadManager {
 
     /// Find files that are not downloaded locally using URLResourceValues.
     /// Checks both real files (ubiquitousItemDownloadingStatus) and .icloud placeholders.
-    private nonisolated func findEvictedFiles(in directories: [URL], including files: [URL]) -> [URL] {
+    private nonisolated static func findEvictedFiles(in directories: [URL], including files: [URL]) -> [URL] {
         let fm = FileManager.default
         let keys: Set<URLResourceKey> = [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey]
-        var evicted: [URL] = []
+        var evicted = Set<URL>()
 
         for dir in directories {
             // Check real files that exist but aren't fully downloaded
@@ -146,7 +142,7 @@ final class iCloudDownloadManager {
                     guard let values = try? file.resourceValues(forKeys: keys) else { continue }
                     if values.isUbiquitousItem == true,
                        values.ubiquitousItemDownloadingStatus != URLUbiquitousItemDownloadingStatus.current {
-                        evicted.append(file)
+                        evicted.insert(file)
                     }
                 }
             }
@@ -164,7 +160,7 @@ final class iCloudDownloadManager {
                         let realName = String(name.dropFirst().dropLast(".icloud".count))
                         let realURL = dir.appendingPathComponent(realName)
                         if !evicted.contains(realURL) {
-                            evicted.append(realURL)
+                            evicted.insert(realURL)
                         }
                     }
                 }
@@ -173,10 +169,10 @@ final class iCloudDownloadManager {
 
         for file in files where ICloudFile.downloadState(of: file, isUsingiCloud: true) == .downloading {
             if !evicted.contains(file) {
-                evicted.append(file)
+                evicted.insert(file)
             }
         }
 
-        return evicted
+        return Array(evicted)
     }
 }

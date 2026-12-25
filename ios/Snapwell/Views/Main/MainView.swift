@@ -6,6 +6,7 @@ struct MainView: View {
     @EnvironmentObject var keySyncService: KeySyncService
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(ICloudDownloadPreferences.keepThumbnailsKey) private var keepThumbnailsLocal = true
     @AppStorage(ICloudDownloadPreferences.keepFilesKey) private var keepFilesLocal = false
     @Query(sort: \MediaItem.createdAt, order: .reverse) private var allItems: [MediaItem]
     @Query(sort: \Space.order) private var spaces: [Space]
@@ -231,6 +232,9 @@ struct MainView: View {
             }
         }
         .onChange(of: fileSystem.rootURL) { _, _ in
+            Task { await loadContent() }
+        }
+        .onChange(of: keepThumbnailsLocal) { _, _ in
             Task { await loadContent() }
         }
         .onChange(of: keepFilesLocal) { _, _ in

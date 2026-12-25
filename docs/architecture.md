@@ -133,14 +133,23 @@ accept missing or newer remote analysis, preserve newer or equal local analysis,
 search when analysis changes. Keyword indexing and background embeddings start before automatic
 analysis; incremental updates and deletions take precedence over an in-flight embedding snapshot.
 
-iCloud sync on Mac and iOS fetches metadata, spaces and synced thumbnails across the library.
-**Keep files downloaded** is a device-local setting. Background sync requests originals
-only while it is on. Fullscreen can fetch an online-only original on either platform.
+iCloud sync on Mac and iOS always fetches metadata and spaces. **Keep thumbnails downloaded**
+defaults to on, preserving library-wide preview downloads. **Keep originals downloaded**
+preserves the existing device-local `keepFilesLocal` preference and defaults to off.
+Turning either switch off stops new background requests for that category and leaves
+existing local files intact. Settings estimates each category’s total from logical file
+sizes without downloading media or counting the bytes of hidden iCloud placeholders.
+Each estimate stays hidden until its scan finds at least one file and a positive size for every file.
+Background sync requests originals only while their switch is on.
+Fullscreen can fetch an online-only original on either platform.
 Sharing, analysis and Trash use local originals when the setting is off. Internal Mac
 drags can still organize online-only items.
 
-The shared download queue submits background thumbnails ahead of originals and limits
-background requests in flight. Opening an online-only item fullscreen pauses new library
+Visible cells register demand while waiting for an iCloud preview, even with both switches
+off. Scrolling away cancels that demand. The shared queue prioritizes visible thumbnails,
+then remaining thumbnails, then originals. Four regular slots allow up to two originals.
+Two extra slots are reserved for visible thumbnails when the regular slots are busy.
+Opening an online-only item fullscreen pauses new library
 download submissions until its original is ready or the viewer stops waiting. Its
 thumbnail gets up to 300 ms to load first. iCloud controls transfers it has already
 accepted. The viewer keeps the preview, shows download status and offers Retry. Adjacent

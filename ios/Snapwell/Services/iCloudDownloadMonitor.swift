@@ -22,7 +22,13 @@ final class iCloudDownloadMonitor: Sendable {
         retry: Bool = false
     ) async {
         guard !Task.isCancelled, state(of: url) == .downloading else { return }
-        if foreground {
+        let visiblePreview = !foreground && kind == .thumbnail
+        defer {
+            if visiblePreview { DownloadRequester.shared.endVisibleThumbnail(url) }
+        }
+        if visiblePreview {
+            DownloadRequester.shared.beginVisibleThumbnail(url)
+        } else if foreground {
             DownloadRequester.shared.requestDownload(for: url, force: retry)
         } else {
             DownloadRequester.shared.enqueueDownloads([url], kind: kind)

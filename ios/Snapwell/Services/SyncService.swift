@@ -187,6 +187,7 @@ final class SyncService {
 
     private let isUsingiCloudOverride: Bool?
     private let downloadRequester: any DownloadRequesting
+    private let keepsThumbnails: () -> Bool
     private let keepsOriginals: () -> Bool
     private let embeddedVideoMetadataBackfill = EmbeddedVideoMetadataBackfill()
     private var syncGeneration = 0
@@ -198,10 +199,12 @@ final class SyncService {
     init(
         isUsingiCloud: Bool? = nil,
         downloadRequester: any DownloadRequesting = DownloadRequester.shared,
+        keepsThumbnails: @escaping () -> Bool = { ICloudDownloadPreferences.keepsThumbnails },
         keepsOriginals: @escaping () -> Bool = { ICloudDownloadPreferences.keepsOriginals }
     ) {
         isUsingiCloudOverride = isUsingiCloud
         self.downloadRequester = downloadRequester
+        self.keepsThumbnails = keepsThumbnails
         self.keepsOriginals = keepsOriginals
     }
 
@@ -250,7 +253,7 @@ final class SyncService {
         let keepOriginals = keepsOriginals()
         var originals: [URL] = []
         let thumbnails = ContainerScanner.scanThumbnails(thumbnailsDir) ?? [:]
-        if isUsingiCloud {
+        if isUsingiCloud && keepsThumbnails() {
             let pending = thumbnails.values.filter { $0.state == .downloading }.map(\.url)
             downloadRequester.enqueueDownloads(pending, kind: .thumbnail)
             skipped += pending.count
@@ -428,7 +431,10 @@ final class SyncService {
             previewRoot = rootURL
             availableThumbnailIds = []
         }
-        let available = Set(thumbnails.values.filter { $0.state == .downloaded }.map(\.id))
+        // In on-demand mode, notify visible cards when a remote preview first appears.
+        let available = keepsThumbnails()
+            ? Set(thumbnails.values.filter { $0.state == .downloaded }.map(\.id))
+            : Set(thumbnails.keys)
         let arrived = available.subtracting(availableThumbnailIds)
         availableThumbnailIds = available
         if !arrived.isEmpty {
