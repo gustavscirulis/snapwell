@@ -69,8 +69,11 @@ enum MigrationService {
                 try? fm.moveItem(at: oldThumbURL, to: newThumbURL)
             }
 
-            // Write JSON sidecar
-            sidecarService.writeSidecar(for: item)
+            // Write JSON sidecar, unless another device already did
+            let sidecarURL = storage.metadataDir.appendingPathComponent("\(item.id).json")
+            if ICloudFile.entryURL(for: sidecarURL) == nil {
+                sidecarService.writeSidecar(for: item)
+            }
             migrated += 1
         }
 

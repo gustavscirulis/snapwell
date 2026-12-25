@@ -786,6 +786,7 @@ struct ContentView: View {
             do {
                 try MediaStorageService.shared.moveToTrash(filename: item.filename, id: item.id)
                 trashed.append(DeletedItemInfo.snapshot(of: item))
+                MetadataSidecarService.shared.discardPendingEdit(id: item.id)
                 modelContext.delete(item)
             } catch {
                 print("[Delete] Failed to trash \(item.id): \(error)")
@@ -896,7 +897,13 @@ struct ContentView: View {
             }
 
             modelContext.insert(item)
-            MetadataSidecarService.shared.writeSidecar(for: item)
+            let sidecar = MediaStorageService.shared.metadataDir.appendingPathComponent("\(info.id).json")
+            if ICloudFile.entryURL(for: sidecar) == nil {
+                MetadataSidecarService.shared.writeSidecar(for: item)
+            } else if !info.spaceIds.isEmpty {
+                // The restored file is newer than the snapshot, except for edits that never reached it.
+                MetadataSidecarService.shared.writeSpaceMembership(for: item, previous: [])
+            }
             restored.append(info)
         }
         modelContext.saveOrLog()
@@ -920,6 +927,7 @@ struct ContentView: View {
             do {
                 try MediaStorageService.shared.moveToTrash(filename: item.filename, id: item.id)
                 trashed.append(DeletedItemInfo.snapshot(of: item))
+                MetadataSidecarService.shared.discardPendingEdit(id: item.id)
                 modelContext.delete(item)
             } catch {
                 print("[Redo] Failed to trash \(item.id): \(error)")
@@ -943,8 +951,9 @@ struct ContentView: View {
         for change in changes {
             guard let item = allItems.first(where: { $0.id == change.itemId }) else { continue }
             let targetSpaces = spaces.filter { change.previousSpaceIds.contains($0.id) }
+            let previous = item.orderedSpaceIDs
             item.setMembership(targetSpaces)
-            MetadataSidecarService.shared.writeSidecar(for: item)
+            MetadataSidecarService.shared.writeSpaceMembership(for: item, previous: previous)
         }
         modelContext.saveOrLog()
         syncWatcher.endLocalChange()
@@ -964,11 +973,12 @@ struct ContentView: View {
 
         let memberItems = allItems.filter { info.itemIds.contains($0.id) }
         for item in memberItems {
+            let previous = item.orderedSpaceIDs
             item.addSpace(space)
-            MetadataSidecarService.shared.writeSidecar(for: item)
+            MetadataSidecarService.shared.writeSpaceMembership(for: item, previous: previous)
         }
         modelContext.saveOrLog()
-        MetadataSidecarService.shared.writeSpaces(from: modelContext)
+        MetadataSidecarService.shared.upsertSpace(space)
         syncWatcher.endLocalChange()
         appState.showToast("Restored space \"\(info.name)\"")
     }
@@ -996,26 +1006,17 @@ struct ContentView: View {
         }
 
         syncWatcher.beginLocalChange()
-        let itemsToUpdate = space.items
-        for item in itemsToUpdate {
-            item.removeSpace(id: space.id)
-        }
-        modelContext.delete(space)
-        modelContext.saveOrLog()
-        MetadataSidecarService.shared.writeSpaces(from: modelContext)
-        for item in itemsToUpdate {
-            MetadataSidecarService.shared.writeSidecar(for: item)
-        }
+        removeSpace(space)
         syncWatcher.endLocalChange()
         appState.showToast("Deleted space \"\(info.name)\"")
     }
 
     private func createSpace() {
         syncWatcher.beginLocalChange()
-        let space = Space(name: "New Space", order: spaces.count)
+        let space = Space(name: "New Space", order: (spaces.map(\.order).max() ?? -1) + 1)
         modelContext.insert(space)
         modelContext.saveOrLog()
-        MetadataSidecarService.shared.writeSpaces(from: modelContext)
+        MetadataSidecarService.shared.upsertSpace(space)
         syncWatcher.endLocalChange()
         switchToSpace(space.id)
         withAnimation { columnVisibility = .all }
@@ -1046,17 +1047,20 @@ struct ContentView: View {
         }
 
         syncWatcher.beginLocalChange()
-        let itemsToUpdate = space.items
-        for item in itemsToUpdate {
-            item.removeSpace(id: id)
-        }
+        removeSpace(space)
+        syncWatcher.endLocalChange()
+    }
+
+    private func removeSpace(_ space: Space) {
+        let id = space.id
+        let changes = space.items.map { (item: $0, previous: $0.orderedSpaceIDs) }
+        for change in changes { change.item.removeSpace(id: id) }
         modelContext.delete(space)
         modelContext.saveOrLog()
-        MetadataSidecarService.shared.writeSpaces(from: modelContext)
-        for item in itemsToUpdate {
-            MetadataSidecarService.shared.writeSidecar(for: item)
+        MetadataSidecarService.shared.deleteSpace(id: id, from: modelContext)
+        for change in changes {
+            MetadataSidecarService.shared.writeSpaceMembership(for: change.item, previous: change.previous)
         }
-        syncWatcher.endLocalChange()
     }
 
     private func toggleHideFromAllMedia(_ id: String) {
@@ -1064,7 +1068,7 @@ struct ContentView: View {
         syncWatcher.beginLocalChange()
         space.hideFromAllMedia.toggle()
         modelContext.saveOrLog()
-        MetadataSidecarService.shared.writeSpaces(from: modelContext)
+        MetadataSidecarService.shared.upsertSpace(space)
         syncWatcher.endLocalChange()
     }
 
@@ -1076,7 +1080,7 @@ struct ContentView: View {
         syncWatcher.beginLocalChange()
         space.name = trimmed
         modelContext.saveOrLog()
-        MetadataSidecarService.shared.writeSpaces(from: modelContext)
+        MetadataSidecarService.shared.upsertSpace(space)
         syncWatcher.endLocalChange()
         if titleChanged, !space.isSymbolManuallySelected {
             requestSpaceIcon(for: space)
@@ -1118,7 +1122,7 @@ struct ContentView: View {
         space.symbolName = symbolName
         space.isSymbolManuallySelected = isManual
         modelContext.saveOrLog()
-        MetadataSidecarService.shared.writeSpaces(from: modelContext)
+        MetadataSidecarService.shared.upsertSpace(space)
         syncWatcher.endLocalChange()
     }
 
@@ -1171,8 +1175,8 @@ struct ContentView: View {
         }
         modelContext.saveOrLog()
 
-        for item in itemsToUpdate {
-            MetadataSidecarService.shared.writeSidecar(for: item)
+        for (item, previous) in zip(itemsToUpdate, snapshot) {
+            MetadataSidecarService.shared.writeSpaceMembership(for: item, previous: previous.previousSpaceIds)
         }
         syncWatcher.endLocalChange()
 

@@ -24,14 +24,19 @@ final class SyncWatcher {
     private var pendingRetryAttempt = 0
     private var knownSidecarIds: [String: Date] = [:]
     private var pendingSidecarIds = Set<String>()
+    /// Sidecars whose original isn't in the library. Often left over, so retries for them end.
+    private var missingMediaIds = Set<String>()
     private var awaitingMediaIds = Set<String>()
     private var pendingThumbnailDownloads = false
     private var availableThumbnailIds = Set<String>()
     private var thumbnailScanGeneration = 0
     private var context: ModelContext?
     private let embeddedVideoMetadataBackfill = EmbeddedVideoMetadataBackfill()
-    /// When true, ignore file-system events (we caused them ourselves).
-    private var suppressingLocalChanges = false
+    /// While local changes are being written, ignore file-system events (we caused them ourselves).
+    private var localChangeDepth = 0
+    private var isSettlingLocalChange = false
+    private var localChangeGeneration = 0
+    private var suppressingLocalChanges: Bool { localChangeDepth > 0 || isSettlingLocalChange }
 
     let storage: MediaStorageService
     let sidecarService: MetadataSidecarService
@@ -66,26 +71,30 @@ final class SyncWatcher {
 
     /// Call BEFORE local mutations that write sidecar/spaces files.
     func beginLocalChange() {
-        suppressingLocalChanges = true
+        localChangeDepth += 1
     }
 
-    /// Call AFTER local mutations complete. Updates known state so the watcher
-    /// won't react to our own file changes when suppression ends.
+    /// Call AFTER local mutations complete.
     func endLocalChange() {
-        updateKnownSidecars(Self.currentSidecarIdsWithDatesFromDisk(storage: storage))
+        localChangeDepth = max(0, localChangeDepth - 1)
+        localChangeGeneration += 1
+        let generation = localChangeGeneration
+        isSettlingLocalChange = true
         // Keep suppressed briefly to outlast any DispatchSource events
         // that are already queued from our write.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
-            self?.suppressingLocalChanges = false
+            guard let self, self.localChangeGeneration == generation else { return }
+            self.isSettlingLocalChange = false
+            // Another device's files may have arrived while events were ignored.
+            self.scheduleSync()
+            self.scheduleSyncSpaces()
         }
     }
 
     func startWatching(context: ModelContext) {
         stopWatching()
         self.context = context
-
-        updateKnownSidecars(Self.currentSidecarIdsWithDatesFromDisk(storage: storage))
 
         let downloads = NotificationCenter.default.notifications(named: .originalDownloaded, object: storage)
         originalDownloadTask = Task { [weak self] in
@@ -176,6 +185,8 @@ final class SyncWatcher {
             spacesSource = source
         }
 
+        // Pick up anything that arrived between the launch sync and the watchers starting.
+        scheduleSync()
         schedulePendingRetryIfNeeded()
         scheduleEmbeddedVideoMetadataBackfill(context: context)
     }
@@ -208,25 +219,15 @@ final class SyncWatcher {
     /// Perform an initial sync on launch — picks up items that arrived via iCloud while the app was closed.
     func initialSync(context: ModelContext) async {
         self.context = context
-        iCloudDownloadManager.shared.ensureIndexDownloaded(
-            storage: storage,
-            downloadRequester: downloadRequester
-        )
         async let thumbnails: Void = syncThumbnails()
         await syncSpaces()          // Spaces FIRST so items can resolve space IDs
         await thumbnails
-        await syncMetadataAsync()
+        await syncMetadata(isInitial: true)
     }
 
-    /// Force a full re-sync by clearing cached state so every file on disk is re-evaluated.
-    /// Handles additions, modifications, and deletions. Use on app focus to catch iCloud changes
-    /// that DispatchSource may have missed.
+    /// Compares every file on disk with what was last read. Handles additions, modifications, and
+    /// deletions. Use on app focus to catch iCloud changes that DispatchSource may have missed.
     func resyncFromDisk() async {
-        knownSidecarIds = [:]
-        iCloudDownloadManager.shared.ensureIndexDownloaded(
-            storage: storage,
-            downloadRequester: downloadRequester
-        )
         async let thumbnails: Void = syncThumbnails()
         await syncSpaces()
         await thumbnails
@@ -236,7 +237,7 @@ final class SyncWatcher {
     // MARK: - Debouncing
 
     private func scheduleSync() {
-        guard !suppressingLocalChanges else { return }
+        guard !suppressingLocalChanges, context != nil else { return }
         debounceTask?.cancel()
         debounceTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
@@ -246,12 +247,12 @@ final class SyncWatcher {
     }
 
     private func scheduleSyncSpaces() {
-        guard !suppressingLocalChanges else { return }
+        guard !suppressingLocalChanges, context != nil else { return }
         spacesDebounceTask?.cancel()
         spacesDebounceTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled, !self.suppressingLocalChanges else { return }
-            await self.syncSpaces()
+            if await self.syncSpaces() { await self.syncMetadata() }
         }
     }
 
@@ -291,19 +292,20 @@ final class SyncWatcher {
         }
     }
 
-    private func updateKnownSidecars(_ currentDates: [String: Date]) {
-        knownSidecarIds = currentDates.filter { !pendingSidecarIds.contains($0.key) }
-    }
-
-    private func finishSync(_ changes: GatheredChanges) {
+    private func finishSync(_ changes: GatheredChanges, unapplied: Set<String>) {
+        if !changes.missingMediaIds.isSubset(of: missingMediaIds) { pendingRetryAttempt = 0 }
         pendingSidecarIds = changes.pendingIds
+        missingMediaIds = changes.missingMediaIds
         awaitingMediaIds = changes.awaitingMediaIds
-        updateKnownSidecars(changes.currentDates)
+        let unread = pendingSidecarIds.union(missingMediaIds).union(unapplied)
+        knownSidecarIds = changes.currentDates.filter { !unread.contains($0.key) }
         updatePendingRetry()
+        // Files that changed during this sync are read again. Pending edits have their own retry.
+        if !unapplied.subtracting(sidecarService.pendingItemEditIDs).isEmpty { scheduleSync() }
     }
 
     private func updatePendingRetry() {
-        if !pendingThumbnailDownloads && !hasPendingMetadataOrOriginals {
+        if !isWaitingForDownloads && missingMediaIds.isEmpty {
             pendingRetryTask?.cancel()
             pendingRetryTask = nil
             pendingRetryAttempt = 0
@@ -312,14 +314,22 @@ final class SyncWatcher {
         }
     }
 
-    private var hasPendingMetadataOrOriginals: Bool {
-        !pendingSidecarIds.isEmpty || (storage.keepsOriginalsDownloaded && !awaitingMediaIds.isEmpty)
+    private var isWaitingForDownloads: Bool {
+        pendingThumbnailDownloads || !pendingSidecarIds.isEmpty
+            || (storage.keepsOriginalsDownloaded && !awaitingMediaIds.isEmpty)
+            || sidecarService.hasPendingSpaceEdits || !sidecarService.pendingItemEditIDs.isEmpty
     }
 
     private func schedulePendingRetryIfNeeded() {
-        guard pendingThumbnailDownloads || hasPendingMetadataOrOriginals,
-              pendingRetryTask == nil, context != nil else { return }
-        let delays: [Duration] = [.seconds(5), .seconds(10), .seconds(20), .seconds(30)]
+        guard pendingRetryTask == nil, context != nil else { return }
+        let delays: [Duration]
+        if isWaitingForDownloads {
+            delays = [.seconds(5), .seconds(10), .seconds(20), .seconds(30)]
+        } else {
+            // The original may never arrive. The folder watcher and app focus still notice it later.
+            delays = [.seconds(5), .seconds(15), .seconds(60), .seconds(300)]
+            guard !missingMediaIds.isEmpty, pendingRetryAttempt < delays.count else { return }
+        }
         let delay = delays[min(pendingRetryAttempt, delays.count - 1)]
         pendingRetryAttempt += 1
 
@@ -332,7 +342,8 @@ final class SyncWatcher {
                 return
             }
             if self.pendingThumbnailDownloads { await self.syncThumbnails() }
-            if self.hasPendingMetadataOrOriginals { await self.syncMetadata() }
+            if self.sidecarService.hasPendingSpaceEdits { await self.syncSpaces() }
+            await self.syncMetadata()
         }
     }
 
@@ -344,7 +355,9 @@ final class SyncWatcher {
         let updates: [SidecarMetadata]
         let deletedIds: Set<String>
         let currentDates: [String: Date]
+        let metadataURLs: [String: URL]
         let pendingIds: Set<String>
+        let missingMediaIds: Set<String>
         let awaitingMediaIds: Set<String>
         let metadataDownloadURLs: [URL]
         let mediaDownloadURLs: [URL]
@@ -353,8 +366,8 @@ final class SyncWatcher {
     /// Shared Phase 1: Gather all file-derived changes on a background thread.
     ///
     /// Deletions are detected by diffing the persisted SwiftData records against disk rather
-    /// than against `knownSidecarIds`, which is in-memory only and therefore empty on launch
-    /// and after `resyncFromDisk()`. Diffing the store is what lets a deletion made on another
+    /// than against `knownSidecarIds`, which is in-memory only and therefore empty on launch.
+    /// Diffing the store is what lets a deletion made on another
     /// device while this app was closed be noticed at all. Mirrors `SyncService.sync` on iOS.
     private func gatherChangesFromDisk() async -> GatheredChanges {
         let knownDates = knownSidecarIds
@@ -385,14 +398,17 @@ final class SyncWatcher {
             let arrivedMediaIds = awaitingMediaIds.filter { mediaFiles[$0]?.state == .downloaded }
             let newIds = currentIds.subtracting(knownIds).union(arrivedMediaIds)
             var pendingIds = Set<String>()
-            var metadataDownloadURLs: [URL] = []
+            var missingMediaIds = Set<String>()
+            // The sync index is always kept on this Mac, including files iCloud evicted later.
+            let metadataDownloadURLs = metadataFiles.values.filter { $0.state != .downloaded }.map(\.url)
+            var unreadableURLs: [URL] = []
 
             // Detect modified sidecars (existing IDs whose mod date changed)
             var modifiedIds: Set<String> = []
             for id in currentIds.intersection(knownIds).subtracting(newIds) {
                 if let currentDate = currentDates[id],
                    let knownDate = knownDates[id],
-                   currentDate > knownDate {
+                   currentDate != knownDate {
                     modifiedIds.insert(id)
                 }
             }
@@ -403,11 +419,10 @@ final class SyncWatcher {
                 guard let metadataFile = metadataFiles[id] else { continue }
                 guard metadataFile.state == .downloaded else {
                     pendingIds.insert(id)
-                    metadataDownloadURLs.append(metadataFile.url)
                     continue
                 }
                 guard let mediaFile = mediaFiles[id], mediaFile.state != .notPresent else {
-                    pendingIds.insert(id)
+                    missingMediaIds.insert(id)
                     continue
                 }
                 guard let data = Self.gatherSidecarData(
@@ -418,7 +433,7 @@ final class SyncWatcher {
                 ) else {
                     if storage.isUsingiCloud {
                         pendingIds.insert(id)
-                        metadataDownloadURLs.append(metadataFile.url)
+                        unreadableURLs.append(metadataFile.url)
                     }
                     continue
                 }
@@ -434,11 +449,12 @@ final class SyncWatcher {
             for id in modifiedIds {
                 guard metadataFiles[id]?.state == .downloaded else {
                     pendingIds.insert(id)
-                    if let url = metadataFiles[id]?.url { metadataDownloadURLs.append(url) }
                     continue
                 }
                 if let sidecar = sidecarService.readSidecar(id: id) {
                     updates.append(sidecar)
+                } else if storage.isUsingiCloud {
+                    pendingIds.insert(id)
                 }
             }
 
@@ -459,8 +475,9 @@ final class SyncWatcher {
             return GatheredChanges(
                 newItems: newItems, updates: updates,
                 deletedIds: deletedIds, currentDates: currentDates,
-                pendingIds: pendingIds, awaitingMediaIds: awaitingMediaIds,
-                metadataDownloadURLs: metadataDownloadURLs,
+                metadataURLs: metadataFiles.mapValues(\.url),
+                pendingIds: pendingIds, missingMediaIds: missingMediaIds, awaitingMediaIds: awaitingMediaIds,
+                metadataDownloadURLs: metadataDownloadURLs + unreadableURLs,
                 mediaDownloadURLs: awaitingMediaIds.compactMap { id in
                     guard let file = mediaFiles[id], file.state == .downloading else { return nil }
                     return file.url
@@ -469,84 +486,79 @@ final class SyncWatcher {
         }.value
     }
 
-    /// Initial sync on launch — gathers then applies in batches with yielding.
-    private func syncMetadataAsync() async {
+    /// Reads changes on a background thread, then applies them in batches with yielding.
+    func syncMetadata(isInitial: Bool = false) async {
         guard let context else { return }
 
+        // Saved edits go to disk first, so older files can't undo them.
+        sidecarService.flushPendingEdits()
         let changes = await gatherChangesFromDisk()
         guard !Task.isCancelled, self.context === context else { return }
         requestDownloads(for: changes)
-        guard let spacesByID = membershipLookup(in: context) else {
+        guard let spacesByID = membershipLookup(in: context),
+              let items = try? context.fetch(FetchDescriptor<MediaItem>()) else {
             deferMetadataChanges(changes)
             return
         }
+        let itemsByID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-        // Apply to SwiftData on main actor, in batches
-        if !changes.newItems.isEmpty {
-            print("[SyncWatcher] Initial sync: importing \(changes.newItems.count) items...")
-            var count = 0
-            for (index, data) in changes.newItems.enumerated() {
-                let result = applyImport(data, spacesByID: spacesByID)
-                if result.inserted { count += 1 }
-                if (index + 1) % 20 == 0 {
-                    if context.hasChanges { context.saveOrLog() }
-                    await Task.yield()
-                    guard !Task.isCancelled, self.context === context else { return }
-                }
+        // A local edit, deletion or restore may have landed since the files were read. Its result is
+        // already in the store, so what was read before it must not be applied.
+        var unapplied = Set<String>()
+        func isCurrent(_ id: String) -> Bool {
+            if let url = changes.metadataURLs[id],
+               ICloudFile.modificationDate(of: url) == changes.currentDates[id],
+               !sidecarService.hasPendingItemEdit(id: id) {
+                return true
             }
-            print("[SyncWatcher] Initial sync complete: imported \(count) items")
-        }
-
-        for update in changes.updates {
-            applyUpdate(update, spacesByID: spacesByID)
-        }
-
-        for id in changes.deletedIds {
-            removeItemFromContext(id: id)
-        }
-
-        context.saveOrLog()
-        finishSync(changes)
-    }
-
-    /// Ongoing sync — triggered by DispatchSource after debounce.
-    func syncMetadata() async {
-        guard let context else { return }
-
-        let changes = await gatherChangesFromDisk()
-        guard !Task.isCancelled, self.context === context else { return }
-        requestDownloads(for: changes)
-        guard let spacesByID = membershipLookup(in: context) else {
-            deferMetadataChanges(changes)
-            return
+            unapplied.insert(id)
+            return false
         }
 
         var unanalyzedIds: [String] = []
-        for data in changes.newItems {
-            let result = applyImport(data, spacesByID: spacesByID)
-            if result.needsAnalysis, result.inserted || awaitingMediaIds.contains(data.id) {
-                unanalyzedIds.append(data.id)
+        var insertedCount = 0
+        for (index, data) in changes.newItems.enumerated() {
+            if isCurrent(data.id) {
+                let result = applyImport(data, existing: itemsByID[data.id], spacesByID: spacesByID)
+                if result.inserted { insertedCount += 1 }
+                if result.needsAnalysis, result.inserted || awaitingMediaIds.contains(data.id) {
+                    unanalyzedIds.append(data.id)
+                }
+            }
+            if (index + 1) % 20 == 0 {
+                if context.hasChanges { context.saveOrLog() }
+                await Task.yield()
+                guard !Task.isCancelled, self.context === context else { return }
             }
         }
+        if insertedCount > 0 { print("[SyncWatcher] Imported \(insertedCount) items") }
 
-        for update in changes.updates {
-            applyUpdate(update, spacesByID: spacesByID)
+        for update in changes.updates where isCurrent(update.id) {
+            guard let item = liveItem(id: update.id, known: itemsByID[update.id]) else { continue }
+            reconcile(item, from: update, spacesByID: spacesByID)
         }
 
         for id in changes.deletedIds {
-            removeItemFromContext(id: id)
+            let sidecar = storage.metadataDir.appendingPathComponent("\(id).json")
+            guard ICloudFile.entryURL(for: sidecar) == nil, !sidecarService.hasPendingItemEdit(id: id) else { continue }
+            if let item = liveItem(id: id, known: itemsByID[id]) {
+                context.delete(item)
+                print("[SyncWatcher] Removed \(id) (sidecar deleted on other device)")
+            }
         }
 
-        if !changes.newItems.isEmpty || !changes.updates.isEmpty || !changes.deletedIds.isEmpty {
-            context.saveOrLog()
-        }
+        if context.hasChanges { context.saveOrLog() }
+        // On launch, ContentView analyzes everything without an analysis once sync is done.
+        if !isInitial, !unanalyzedIds.isEmpty { onNewUnanalyzedItems?(unanalyzedIds) }
 
-        if !unanalyzedIds.isEmpty {
-            onNewUnanalyzedItems?(unanalyzedIds)
-        }
+        finishSync(changes, unapplied: unapplied)
+        if !isInitial { scheduleEmbeddedVideoMetadataBackfill(context: context) }
+    }
 
-        finishSync(changes)
-        scheduleEmbeddedVideoMetadataBackfill(context: context)
+    /// The item as the store has it now. It can be deleted or added while a sync yields.
+    private func liveItem(id: String, known: MediaItem?) -> MediaItem? {
+        if let known, !known.isDeleted, known.modelContext != nil { return known }
+        return try? context?.fetch(FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == id })).first
     }
 
     private func scheduleEmbeddedVideoMetadataBackfill(context: ModelContext) {
@@ -570,12 +582,10 @@ final class SyncWatcher {
         let needsAnalysis: Bool
     }
 
-    private func applyImport(_ data: SidecarImportData, spacesByID: [String: Space]) -> ImportResult {
+    private func applyImport(_ data: SidecarImportData, existing: MediaItem?, spacesByID: [String: Space]) -> ImportResult {
         guard let context else { return ImportResult(inserted: false, needsAnalysis: false) }
 
-        let dataId = data.id
-        let descriptor = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == dataId })
-        if let existing = try? context.fetch(descriptor), let existingItem = existing.first {
+        if let existingItem = liveItem(id: data.id, known: existing) {
             reconcile(existingItem, from: data.sidecar, spacesByID: spacesByID)
             if data.mediaState == .downloaded, data.needsThumbnail {
                 generateThumbnail(for: data)
@@ -620,7 +630,6 @@ final class SyncWatcher {
             generateThumbnail(for: data)
         }
 
-        print("[SyncWatcher] Imported \(data.id) from iCloud")
         return ImportResult(
             inserted: true,
             needsAnalysis: data.mediaState == .downloaded && item.analysisResult == nil
@@ -653,26 +662,6 @@ final class SyncWatcher {
         guard let context,
               let items = try? context.fetch(FetchDescriptor<MediaItem>()) else { return [] }
         return Set(items.map(\.id))
-    }
-
-    /// Remove a SwiftData item by ID. No file I/O.
-    private func removeItemFromContext(id: String) {
-        guard let context else { return }
-        let descriptor = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == id })
-        guard let item = (try? context.fetch(descriptor))?.first else { return }
-        context.delete(item)
-        print("[SyncWatcher] Removed \(id) (sidecar deleted on other device)")
-    }
-
-    /// Update space assignment, analysis, and source URL on an existing item. No file I/O.
-    private func applyUpdate(_ update: SidecarMetadata, spacesByID: [String: Space]) {
-        guard let context else { return }
-
-        let updateId = update.id
-        let descriptor = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == updateId })
-        guard let item = (try? context.fetch(descriptor))?.first else { return }
-
-        reconcile(item, from: update, spacesByID: spacesByID)
     }
 
     private func reconcile(_ item: MediaItem, from update: SidecarMetadata, spacesByID: [String: Space]) {
@@ -716,6 +705,7 @@ final class SyncWatcher {
                     provider: "synced",
                     model: "icloud-sync"
                 )
+                item.analysisError = nil
                 searchContentChanged = true
                 print("[SyncWatcher] Synced analysis result for \(update.id)")
             }
@@ -749,38 +739,45 @@ final class SyncWatcher {
     // MARK: - Spaces Sync
 
     /// Read spaces.json on background thread, apply to SwiftData on main actor.
-    private func syncSpaces() async {
-        guard let context else { return }
+    /// Returns true when Spaces were added, so that items which name them need another look.
+    @discardableResult
+    private func syncSpaces() async -> Bool {
+        guard let context else { return false }
+
+        sidecarService.flushPendingEdits()
+        // Until local edits reach the file, it doesn't describe the Spaces on this Mac.
+        guard !sidecarService.hasPendingSpaceEdits else {
+            schedulePendingRetryIfNeeded()
+            return false
+        }
 
         let spacesURL = storage.baseURL.appendingPathComponent("spaces.json")
         switch ICloudFile.downloadState(of: spacesURL, isUsingiCloud: storage.isUsingiCloud) {
         case .downloading:
             downloadRequester.requestDownload(for: spacesURL)
-            return
+            return false
         case .notPresent where storage.isUsingiCloud:
             // A temporarily incomplete iCloud directory listing must not be
             // interpreted as an authoritative empty spaces index.
-            return
+            return false
         case .downloaded, .notPresent:
             break
         }
 
         // Phase 1: Read JSON on background thread (use wrapper format for all-space guidance)
         let sidecarService = self.sidecarService
-        func modificationDate() -> Date? {
-            (try? FileManager.default.attributesOfItem(atPath: spacesURL.path))?[.modificationDate] as? Date
-        }
         var loaded: SidecarSpacesFile?
         var loadedDate: Date?
         repeat {
-            loadedDate = modificationDate()
+            loadedDate = ICloudFile.modificationDate(of: spacesURL)
             loaded = await Task.detached { sidecarService.readSpacesFileIfValid() }.value
-            guard !Task.isCancelled, self.context === context else { return }
+            guard !Task.isCancelled, self.context === context, !sidecarService.hasPendingSpaceEdits else { return false }
             // A Space saved during the read is missing from it, and must not be removed below.
-        } while modificationDate() != loadedDate
-        guard let spacesFile = loaded else { return }
+        } while ICloudFile.modificationDate(of: spacesURL) != loadedDate
+        guard let spacesFile = loaded else { return false }
 
-        let sidecarSpaces = spacesFile.spaces
+        var seenIds = Set<String>()
+        let sidecarSpaces = spacesFile.spaces.filter { seenIds.insert($0.id).inserted }
 
         // Phase 2: Sync all-space guidance to UserDefaults
         if let allGuidance = spacesFile.allSpaceGuidance {
@@ -790,9 +787,10 @@ final class SyncWatcher {
 
         // Phase 3: Apply spaces to SwiftData on main actor
         let descriptor = FetchDescriptor<Space>()
-        guard let existingSpaces = try? context.fetch(descriptor) else { return }
-        let existingById = Dictionary(uniqueKeysWithValues: existingSpaces.map { ($0.id, $0) })
-        let sidecarById = Dictionary(uniqueKeysWithValues: sidecarSpaces.map { ($0.id, $0) })
+        guard let existingSpaces = try? context.fetch(descriptor) else { return false }
+        let existingById = Dictionary(existingSpaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let sidecarById = Dictionary(sidecarSpaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var addedSpaces = false
 
         for sidecar in sidecarSpaces {
             if existingById[sidecar.id] == nil {
@@ -808,6 +806,7 @@ final class SyncWatcher {
                 space.symbolName = sidecar.symbolName
                 space.isSymbolManuallySelected = sidecar.isSymbolManuallySelected
                 context.insert(space)
+                addedSpaces = true
             }
         }
 
@@ -831,7 +830,10 @@ final class SyncWatcher {
             }
         }
 
-        context.saveOrLog()
+        if context.hasChanges { context.saveOrLog() }
+        // Sidecars that named these Spaces were read without them.
+        if addedSpaces { knownSidecarIds = [:] }
+        return addedSpaces
     }
 
     // MARK: - Background File I/O Helpers (nonisolated)
@@ -860,13 +862,5 @@ final class SyncWatcher {
             mediaState: mediaFile.state,
             needsThumbnail: needsThumbnail
         )
-    }
-
-    /// List sidecar IDs with their modification dates from disk. Safe to call from any thread.
-    private nonisolated static func currentSidecarIdsWithDatesFromDisk(storage: MediaStorageService = .shared) -> [String: Date] {
-        (ContainerScanner.scanMetadata(
-            storage.metadataDir,
-            isUsingiCloud: storage.isUsingiCloud
-        ) ?? [:]).mapValues(\.modDate)
     }
 }

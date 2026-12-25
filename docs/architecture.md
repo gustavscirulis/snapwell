@@ -59,6 +59,24 @@ Provider initialization is versioned with `aiProviderDefaultInitialization_v1`. 
 
 **Sidecar writes**: ALL sidecar JSON mutations go through `SidecarWriteService` (iOS) or `MetadataSidecarService` (Mac). NEVER write sidecar JSON directly in views.
 
+`Shared/Sync/SidecarWriteService.swift` merges edits on both platforms; Mac code reaches it through
+`MetadataSidecarService`. An edit changes only its own fields, and a Space change adds or removes
+only the Spaces that changed, so data from other devices and unknown fields stay. `writeSidecar(for:)`
+writes a whole file and is for new items only. Edits to a file that iCloud hasn't downloaded are
+journaled in `pending-sidecar-edits.json` and merged when it arrives; until then sync leaves that item
+or the Spaces list alone. With no `spaces.json` listed in iCloud, edits wait a minute before a new one
+is written, because a new device may not have listed the existing one yet.
+
+**Mac sync**: `SyncWatcher` compares modification dates (any difference, not only newer ones) and reads
+changed sidecars on a background thread. Before applying a file it checks that the file is still the one
+it read. File events are ignored while a local change is written, and a sync always follows, so remote
+files that land in between are not missed. Sidecars without an original get four retries.
+
+**Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
+which creates folders. When iCloud was used before and isn't available, or the folders are missing while
+the store has items, the window, Settings and AI app access show or report that instead of opening the
+library. Opening an empty folder would make sync remove every item from the store.
+
 **Space icons**: `Space.symbolName` and `isSymbolManuallySelected` are persisted in
 `spaces.json` and round-trip on both platforms. macOS renders and edits the symbol in the
 sidebar; iOS preserves the fields without exposing icon UI. After initial sync, macOS batches

@@ -412,6 +412,7 @@
 				E500000001 /* ICloudFile.swift */,
 				E500000002 /* ContainerScanner.swift */,
 				E500000003 /* DownloadRequester.swift */,
+				B100000044 /* SidecarWriteService.swift */,
 			);
 			name = "Shared Sync";
 			path = ../Shared/Sync;
@@ -482,7 +483,6 @@
 				KC00000001 /* KeychainService.swift */,
 				B100000038 /* AIAnalysisService.swift */,
 				B100000043 /* AnalysisCoordinator.swift */,
-				B100000044 /* SidecarWriteService.swift */,
 				B100000080 /* NudgeStore.swift */,
 				B300000001 /* ModelDiscoveryService.swift */,
 			);

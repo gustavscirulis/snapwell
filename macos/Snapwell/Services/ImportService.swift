@@ -284,7 +284,7 @@ final class ImportService {
             item.isAnalyzing = false
             item.analysisError = nil
             context.saveOrLog()
-            sidecarService.writeSidecar(for: item)
+            sidecarService.writeAnalysis(for: item)
             NotificationCenter.default.post(name: .searchIndexItemChanged, object: nil, userInfo: ["itemId": item.id])
             return true
         } catch {

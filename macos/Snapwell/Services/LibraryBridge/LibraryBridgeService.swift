@@ -253,7 +253,9 @@ final class LibraryBridgeService {
         }
         if !changed.isEmpty {
             try saveOrRollback()
-            for item in changed { sidecars.writeSidecar(for: item) }
+            for (item, change) in zip(changed, changes) {
+                sidecars.writeSpaceMembership(for: item, previous: change.previousSpaceIds)
+            }
             NotificationCenter.default.post(name: .libraryBridgeChangedSpaces, object: changes)
         }
         return try json(SpacesUpdated(

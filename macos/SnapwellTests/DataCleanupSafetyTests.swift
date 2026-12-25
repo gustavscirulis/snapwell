@@ -27,12 +27,31 @@ struct DataCleanupSafetyTests {
         let storage = MediaStorageService(baseURL: root)
         let sidecar = IntegrationTestSupport.makeSidecar(id: "local-sidecar")
         try IntegrationTestSupport.writeSidecarJSON(sidecar, to: root)
+        try IntegrationTestSupport.createDummyMedia(id: "another-item", in: root)
 
         DataCleanupService.cleanOrphanedSidecars(storage: storage)
 
         #expect(!FileManager.default.fileExists(
             atPath: storage.metadataDir.appendingPathComponent("local-sidecar.json").path
         ))
+    }
+
+    @Test("Local mode keeps everything when the originals folder is empty or gone", arguments: [true, false])
+    @MainActor func localModeKeepsLibraryWithoutOriginals(folderExists: Bool) throws {
+        let root = try IntegrationTestSupport.makeTempRoot()
+        defer { IntegrationTestSupport.cleanup(root) }
+        let storage = MediaStorageService(baseURL: root)
+        let context = ModelContext(try TestContainer.create())
+        context.insert(MediaItem(id: "kept", mediaType: .image, filename: "kept.png", width: 1, height: 1))
+        context.saveOrLog()
+        try IntegrationTestSupport.writeSidecarJSON(IntegrationTestSupport.makeSidecar(id: "kept"), to: root)
+        if !folderExists { try FileManager.default.removeItem(at: storage.mediaDir) }
+
+        DataCleanupService.cleanOrphanedRecords(context: context, storage: storage)
+        DataCleanupService.cleanOrphanedSidecars(storage: storage)
+
+        #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 1)
+        #expect(FileManager.default.fileExists(atPath: storage.metadataDir.appendingPathComponent("kept.json").path))
     }
 
     @Test("iCloud mode keeps a record whose media has not arrived")
