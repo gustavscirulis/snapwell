@@ -78,7 +78,10 @@ jobs:
         if: matrix.platform == 'ios'
         run: ./dev.sh test --platform ios --suite "$SUITE" --native-only --build-only
       - name: Test
-        run: ./dev.sh test --platform ${{ matrix.platform }} --suite "$SUITE" --native-only
+        run: ./dev.sh test --platform ${{ matrix.platform }} --suite "$SUITE" --native-only ${{ matrix.platform == 'ios' && '--prebuilt' || '' }}
+      - name: Stop the simulator
+        if: always() && matrix.platform == 'ios'
+        run: xcrun simctl shutdown all
       - name: Test the release client and core suite
         if: matrix.platform == 'macos' && needs.checks.outputs.release-client == 'true'
         run: |

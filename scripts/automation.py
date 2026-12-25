@@ -285,7 +285,8 @@ def test(args):
                         run(['xcrun', 'simctl', 'bootstatus', identifier, '-b'], timeout=300)
                     destination = 'platform=iOS Simulator,id=' + identifier
                 build_only = getattr(args, 'build_only', False)
-                command = ['xcodebuild', 'build-for-testing' if build_only else 'test', '-project', f'{platform}/Snapwell.xcodeproj', '-scheme', 'Snapwell',
+                command = ['xcodebuild', 'build-for-testing' if build_only else
+                           'test-without-building' if getattr(args, 'prebuilt', False) else 'test', '-project', f'{platform}/Snapwell.xcodeproj', '-scheme', 'Snapwell',
                            '-configuration', 'Automation', '-destination', destination,
                            '-derivedDataPath', str(CONTEXT / 'testing' / (platform + '-derived')),
                            '-resultBundlePath', str(directory / (platform + '.xcresult')),
@@ -817,7 +818,9 @@ def main():
                        help='Rerun headless checks even when unchanged passing results exist')
     tests.set_defaults(reuse_passing=True)
     tests.add_argument('--native-only', action='store_true', help='Skip tooling and core checks that another job runs')
-    tests.add_argument('--build-only', action='store_true', help='Compile native tests without running them')
+    stages = tests.add_mutually_exclusive_group()
+    stages.add_argument('--build-only', action='store_true', help='Compile native tests without running them')
+    stages.add_argument('--prebuilt', action='store_true', help='Run native tests that --build-only just compiled')
     tests.add_argument('--simulator')
     tests.add_argument('--dry-run', action='store_true')
     trial = commands.add_parser('test-app', help='Build one signed test app at a fixed path and open it')
