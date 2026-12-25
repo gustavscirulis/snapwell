@@ -6,10 +6,10 @@ const shelves = [
   { src: "/mcp/plant-shelf.webp", alt: "Staggered wood shelves full of plants", width: 427, height: 640 },
 ];
 
-const apps = [
-  { src: "/mcp/camera-app.webp", alt: "Camera app with analog dials and a viewfinder", width: 800, height: 800 },
-  { src: "/mcp/food-app.webp", alt: "Food diary app with a grid of meal photos", width: 620, height: 620 },
-  { src: "/mcp/bill-app.webp", alt: "Bill splitting app with pastel cards", width: 800, height: 800 },
+const spaces = [
+  { name: "App design", count: 11, src: "/mcp/camera-app.webp", alt: "Camera app with analog dials and a viewfinder", size: 350 },
+  { name: "Architecture", count: 8, src: "/mcp/pine-house.webp", alt: "Two gabled houses among pine trees", size: 300 },
+  { name: "Living room", count: 5, src: "/mcp/dining-room.webp", alt: "Marble table with green velvet chairs", size: 450 },
 ];
 
 function ClaudeMark({ className }: { className?: string }) {
@@ -126,9 +126,25 @@ export function McpVisual() {
       </Chat>
 
       <Chat mark={<RaycastMark className="h-6 w-6" />} app="Raycast">
-        <Prompt>Group my app designs in a Space</Prompt>
-        <Answer action="Organized Snapwell">Done. They&rsquo;re in Mobile apps:</Answer>
-        <Photos images={apps} />
+        <Prompt>Sort my unsorted images</Prompt>
+        <Answer action="Organized Snapwell">Done. All 24 are now in Spaces:</Answer>
+        <ul className="mt-4 grid gap-2">
+          {spaces.map((space) => (
+            <li key={space.name} className="flex items-center gap-3.5 rounded-[10px] bg-[#232327]">
+              <Image
+                src={space.src}
+                alt={space.alt}
+                width={space.size}
+                height={space.size}
+                quality={90}
+                sizes="150px"
+                className="h-[65px] w-[88px] rounded-l-[10px] object-cover"
+              />
+              <span className="font-medium">{space.name}</span>
+              <span className="ml-auto pr-4 text-[13px] text-muted">{space.count} images</span>
+            </li>
+          ))}
+        </ul>
       </Chat>
     </div>
   );
