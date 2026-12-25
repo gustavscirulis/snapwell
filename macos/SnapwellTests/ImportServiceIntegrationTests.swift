@@ -85,6 +85,34 @@ struct ImportServiceIntegrationTests {
         #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 0)
     }
 
+    @Test("The queue folder imports finished media once and leaves other files alone")
+    @MainActor func importQueue() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let importer = ImportService(storage: storage, sidecarService: sidecarService)
+        let png = try createTestPNG()
+        defer { try? FileManager.default.removeItem(at: png) }
+        let good = storage.queueDir.appendingPathComponent("good.png")
+        let broken = storage.queueDir.appendingPathComponent("broken.png")
+        let notes = storage.queueDir.appendingPathComponent("notes.txt")
+        try FileManager.default.copyItem(at: png, to: good)
+        try Data("not an image".utf8).write(to: broken)
+        try Data("notes".utf8).write(to: notes)
+
+        let patient = ImportQueue(storage: storage, importService: importer, settleTime: 60)
+        #expect(await patient.importSettledFiles(context: context))
+        #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 0)
+
+        let queue = ImportQueue(storage: storage, importService: importer, settleTime: 0)
+        #expect(await queue.importSettledFiles(context: context) == false)
+        #expect(await queue.importSettledFiles(context: context) == false)
+        let items = try context.fetch(FetchDescriptor<MediaItem>())
+        #expect(items.count == 1)
+        #expect(items.allSatisfy { storage.mediaExists(filename: $0.filename) })
+        #expect(!FileManager.default.fileExists(atPath: good.path))
+        #expect(FileManager.default.fileExists(atPath: broken.path))
+        #expect(FileManager.default.fileExists(atPath: notes.path))
+    }
+
     @Test("Import creates MediaItem in SwiftData")
     @MainActor func importFileCreatesMediaItem() async throws {
         let pngURL = try createTestPNG()

@@ -63,7 +63,7 @@ without taking custody of the collection.
 ## Capabilities and Constraints
 
 - Import images and videos: drag, paste, web images, iOS Share Extension,
-  mobile import queue watched by the Mac app.
+  drop folder (`queue/`) watched by the Mac app.
 - Automatic AI analysis per item with Apple Intelligence, a selected cloud
   provider, or Ollama on Mac, plus per-Space custom guidance prompts.
 - Device-local grid controls choose 1–4 columns on iPhone, 1–8 on iPad, and

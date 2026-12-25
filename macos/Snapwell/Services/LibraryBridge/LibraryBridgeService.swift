@@ -134,8 +134,16 @@ final class LibraryBridgeService {
     // MARK: - Adding
 
     private func addMedia(_ arguments: LibraryBridgeRequest.Arguments) async throws -> LibraryBridgeResponse {
-        guard let link = arguments.url?.trimmingCharacters(in: .whitespacesAndNewlines),
-              let url = URL(string: link), url.scheme?.lowercased() == "https" else {
+        guard let link = arguments.url?.trimmingCharacters(in: .whitespacesAndNewlines), !link.isEmpty else {
+            let home = AIAppSetup.realHomeDirectory.path + "/"
+            let folder = storage.queueDir.path
+            return try json(QueueFolder(
+                status: "nothing_added",
+                queueFolder: folder.hasPrefix(home) ? "~/" + folder.dropFirst(home.count) : folder,
+                note: "Copy image, GIF or video files into this folder. Snapwell adds each one within a few "
+                    + "seconds while it is open, then removes the copy. A file that stays there couldn't be added."))
+        }
+        guard let url = URL(string: link), url.scheme?.lowercased() == "https" else {
             throw LookupError(message: "Provide a public https:// link to an image, GIF or video, or to an X post.")
         }
         let space = try arguments.space.flatMap { $0.isEmpty ? nil : try space(named: $0) }
@@ -160,6 +168,12 @@ final class LibraryBridgeService {
         } catch {
             throw LookupError(message: "Snapwell couldn't add this link. \(error.localizedDescription)")
         }
+    }
+
+    private struct QueueFolder: Encodable {
+        let status: String
+        let queueFolder: String
+        let note: String
     }
 
     private struct Added: Encodable {

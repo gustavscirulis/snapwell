@@ -11,7 +11,7 @@ All apps read/write the same structure. iOS syncs via iCloud.
 ├── thumbnails/ (generated: {id}.jpg)
 ├── spaces.json (space definitions + guidance config)
 ├── .trash/     (auto-emptied after 30 days)
-└── queue/      (mobile import staging, auto-watched by Mac)
+└── queue/      (drop folder, imported by the Mac app)
 ```
 
 ## iOS app
@@ -96,7 +96,12 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
   the normal `ImportService` pipeline, including sidecars and analysis. An agent can be steered by
   text it reads, so `RemoteMediaDownload` refuses other schemes, sign-ins, custom ports and any
   address on this Mac or its local network, checks every redirect, sends no cookies and stops at
-  100 MB. The same link is never added twice. Files on the Mac are not accepted.
+  100 MB. The same link is never added twice. For files on
+  the Mac it accepts no path. Without a link it returns the `queue/` folder, so an agent can only
+  add files that it can already read itself.
+- `ImportQueue` imports supported files from `queue/` once they stop changing, then removes them.
+  It works whether or not the MCP server is on. Files that fail stay in the folder, and online-only
+  files are skipped so that a second Mac doesn't import them too.
 - Access is off by default (`aiAppAccessEnabled`, device-local). The socket file exists only while
   access is on, including after the app quits, so the helper knows whether to open Snapwell in the
   background or explain that access is off.

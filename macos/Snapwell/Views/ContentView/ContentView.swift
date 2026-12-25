@@ -338,6 +338,7 @@ struct ContentView: View {
             }
 
             syncWatcher.startWatching(context: modelContext)
+            ImportQueue.shared.start(context: modelContext)
 
             // Auto-download evicted iCloud files if user has opted in
             if UserDefaults.standard.bool(forKey: "keepFilesLocal") {
@@ -351,6 +352,7 @@ struct ContentView: View {
             for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
                 KeySyncService.syncFromiCloud()
                 await syncWatcher.resyncFromDisk()
+                ImportQueue.shared.scan(context: modelContext)
                 backfillSpaceIcons()
                 await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext)
             }

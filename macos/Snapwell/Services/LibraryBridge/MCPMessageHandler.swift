@@ -101,13 +101,14 @@ struct MCPMessageHandler: Sendable {
             tool(.listSpaces, "List spaces", "List the user's spaces, which are collections of items.", [:]),
             tool(.add, "Add media",
                  "Save an image, GIF or video to the user's Snapwell library from a public web link. Use it only "
-                 + "when the user asks. Snapwell describes the item shortly after it is added. It can't change or "
-                 + "delete items, or read files on the user's Mac.",
+                 + "when the user asks. Snapwell describes the item shortly after it is added. To add files that "
+                 + "are on the user's Mac, call this without a url to get Snapwell's queue folder, then copy "
+                 + "(don't move) the files there.",
                  [
                     "url": property("string", "An https:// link to the media file itself, or to an X post that contains media. "
                         + "Not a link to another kind of web page."),
                     "space": property("string", "Also put it in this existing space. Accepts a name or ID from list_spaces.")
-                 ], required: ["url"], addsMedia: true)
+                 ], addsMedia: true)
         ]
     }
 

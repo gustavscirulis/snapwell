@@ -126,7 +126,7 @@ enum AIAppSetup {
     }
 
     /// `homeDirectoryForCurrentUser` is the app's container when sandboxed.
-    private static var realHomeDirectory: URL {
+    static var realHomeDirectory: URL {
         guard let directory = getpwuid(getuid())?.pointee.pw_dir else {
             return FileManager.default.homeDirectoryForCurrentUser
         }

@@ -114,7 +114,10 @@ struct LibraryBridgeTests {
         #expect(!repeated.isError && repeated.text.contains("already_in_library"))
         #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 2)
 
-        for url in [nil, "", "file:///etc/hosts", "/tmp/secret.png", "http://example.com/a.png"] {
+        let folder = await add(nil)
+        #expect(!folder.isError && folder.text.contains("/queue\""))
+
+        for url in ["file:///etc/hosts", "/tmp/secret.png", "http://example.com/a.png"] {
             #expect(await add(url).isError)
         }
         #expect(await add("https://example.com/other.png", space: "missing").isError)
