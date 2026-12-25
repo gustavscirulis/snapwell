@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -94,6 +95,52 @@ struct LibraryBridgeTests {
         #expect(jpeg.count <= LibraryBridgeService.maxImageBytes)
         #expect(jpeg.prefix(2) == Data([0xFF, 0xD8]))
         #expect(response.text.utf8.count + jpeg.base64EncodedString().utf8.count < 150_000)
+    }
+
+    @Test("Search returns one sheet of thumbnails, numbered to match the results")
+    func thumbnailSheet() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        for index in 0..<14 {
+            fixture.add("item\(index)", summary: "Forest", type: index == 0 ? .video : .image)
+            // One item has no thumbnail and keeps an empty place.
+            if index != 1 {
+                try writeNoise(to: fixture.storage.thumbnailURL(id: "item\(index)"), width: 400, height: 300)
+            }
+        }
+
+        let response = await fixture.service.respond(to: .init(tool: .search, arguments: .init(query: "forest", limit: 14)))
+        let jpeg = try #require(response.jpeg)
+        #expect(jpeg.count <= LibraryBridgeService.maxImageBytes)
+        let object = try #require(JSONSerialization.jsonObject(with: Data(response.text.utf8)) as? [String: Any])
+        let items = try #require(object["items"] as? [[String: Any]])
+        #expect(items.map { $0["thumbnail_number"] as? Int } == Array(1...12).map(Optional.some) + [nil, nil])
+
+        let noImages = await fixture.service.respond(to: .init(tool: .search, arguments: .init(query: "missing")))
+        #expect(noImages.jpeg == nil && !noImages.isError)
+    }
+
+    @Test("The spare white edge on older cached thumbnails is removed")
+    func thumbnailPadding() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let url = fixture.storage.thumbnailURL(id: "old")
+        // The old renderer saved 800 x 365 points as 1600 x 731 pixels, with a white top row.
+        let context = try #require(CGContext(
+            data: nil, width: 1600, height: 731, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 1600, height: 731))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 1600, height: 730))
+        let saved = NSBitmapImageRep(cgImage: try #require(context.makeImage()))
+        saved.size = NSSize(width: 800, height: 365)
+        try #require(saved.representation(using: .jpeg, properties: [.compressionFactor: 0.9])).write(to: url)
+
+        let data = try #require(await LibraryBridgeService.encodedImage(at: .init(url: url, isThumbnail: true)))
+        let result = try #require(NSBitmapImageRep(data: data))
+        let top = try #require(result.colorAt(x: 400, y: 0)?.usingColorSpace(.deviceRGB))
+        #expect(top.redComponent < 0.1)
     }
 
     @Test("Missing media is an error rather than an empty image")

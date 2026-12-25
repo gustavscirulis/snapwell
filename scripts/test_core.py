@@ -36,6 +36,7 @@ SOURCES = [
     'Shared/EmbeddedVideoMetadata.swift',
     'Shared/EmbeddedVideoMetadataBackfill.swift',
     'macos/Snapwell/Extensions/ModelContext+SaveOrLog.swift',
+    'macos/Snapwell/Extensions/NSImage+Thumbnail.swift',
     'Shared/GridColumnPreferences.swift',
     'Shared/LibraryShufflePreferences.swift',
 ]

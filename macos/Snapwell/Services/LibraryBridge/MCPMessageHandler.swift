@@ -30,8 +30,9 @@ struct MCPMessageHandler: Sendable {
                 "serverInfo": ["name": "snapwell", "title": "Snapwell", "version": version],
                 "instructions": """
                 Snapwell is the user's personal library of saved design references, screenshots, \
-                images and videos. Use search_references to find items, then view_reference to \
-                see the ones that matter before describing or comparing them.
+                images and videos. search_references returns a numbered sheet of thumbnails, \
+                including a still for each video. Compare those first, because descriptions can match \
+                loosely, then use view_reference for a larger image of only the items you need.
                 """
             ])
         case "ping":
@@ -79,16 +80,17 @@ struct MCPMessageHandler: Sendable {
         return [
             tool(.search, "Search references",
                  "Search the user's Snapwell library by what is in each image or video: subject, style, "
-                 + "UI pattern, colour or mood. Returns descriptions and IDs, best matches first. "
+                 + "UI pattern, colour or mood. Returns descriptions, IDs and a sheet of thumbnails for the "
+                 + "first 12 results, where each number is an item's thumbnail_number. Best matches first. "
                  + "Leave query empty to list the newest items.",
                  [
                     "query": property("string", "A few descriptive words, such as \"dark onboarding screen\"."),
                     "space": space,
                     "type": ["type": "string", "enum": ["image", "video"], "description": "Only include this kind of media."],
-                    "limit": ["type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum items to return. Defaults to 10."]
+                    "limit": ["type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum items to return. Defaults to 12."]
                  ]),
             tool(.view, "View reference",
-                 "Look at one item. Returns a resized image, or a still frame for a video.",
+                 "Look at one item more closely. Returns a larger image, or a still frame for a video.",
                  ["id": id], required: ["id"]),
             tool(.get, "Get reference details",
                  "Get one item's full description, patterns, spaces, dimensions and source link, without the image.",
