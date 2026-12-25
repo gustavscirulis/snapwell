@@ -3,8 +3,15 @@ import Foundation
 import AVFoundation
 
 enum PickedMedia {
-    case image(UIImage, gifData: Data? = nil)
+    /// A staged copy of the original file.
+    case image(URL)
     case video(URL)
+
+    var stagedURL: URL {
+        switch self {
+        case .image(let url), .video(let url): url
+        }
+    }
 }
 
 /// Writes images and sidecar JSON directly to the iCloud container.
@@ -28,10 +35,16 @@ enum ImageImportService {
         var failure = 0
         for (index, item) in items.enumerated() {
             switch item {
-            case .image(let image, let gifData):
-                let result = await writeImages([(image, gifData)], to: rootURL, spaceId: spaceId)
-                success += result.successCount
-                failure += result.failureCount
+            case .image(let stagedURL):
+                let imported = await Task.detached(priority: .userInitiated) {
+                    importImageFile(stagedURL, to: rootURL, spaceId: spaceId)
+                }.value
+                if imported {
+                    success += 1
+                } else {
+                    failure += 1
+                }
+                try? FileManager.default.removeItem(at: stagedURL)
             case .video(let stagedURL):
                 let imported = await Task.detached(priority: .userInitiated) {
                     await importVideo(stagedURL, to: rootURL, spaceId: spaceId)
@@ -117,83 +130,27 @@ enum ImageImportService {
         }
     }
 
-    /// Import an array of UIImages into the Snapwell iCloud container.
-    /// Images without an original GIF representation are stored as PNG.
-    /// If `spaceId` is provided, the sidecar will reference that space membership.
-    static func importImages(_ images: [UIImage], to rootURL: URL, spaceId: String? = nil) async -> ImportResult {
-        await writeImages(images.map { ($0, nil) }, to: rootURL, spaceId: spaceId)
+    /// Keeps the original file when both apps can open it. Other formats, such as RAW, become PNG.
+    private static func importImageFile(_ source: URL, to rootURL: URL, spaceId: String?) -> Bool {
+        autoreleasepool {
+            if let original = OriginalImage(contentsOf: source) {
+                return writeImage(
+                    ext: original.fileExtension, width: original.width, height: original.height,
+                    to: rootURL, spaceId: spaceId
+                ) { try FileManager.default.copyItem(at: source, to: $0) }
+            }
+            guard let image = UIImage(contentsOfFile: source.path) else { return false }
+            return writePNG(image, to: rootURL, spaceId: spaceId)
+        }
     }
 
-    private static func writeImages(_ images: [(UIImage, Data?)], to rootURL: URL, spaceId: String?) async -> ImportResult {
-        let fm = FileManager.default
-        let imagesDir = rootURL.appendingPathComponent("images", isDirectory: true)
-        let metadataDir = rootURL.appendingPathComponent("metadata", isDirectory: true)
-
-        try? fm.createDirectory(at: imagesDir, withIntermediateDirectories: true)
-        try? fm.createDirectory(at: metadataDir, withIntermediateDirectories: true)
-
+    /// Import images that have no original file. They are stored as PNG.
+    /// If `spaceId` is provided, the sidecar will reference that space membership.
+    static func importImages(_ images: [UIImage], to rootURL: URL, spaceId: String? = nil) async -> ImportResult {
         var success = 0
         var failure = 0
-
-        for (image, gifData) in images {
-            let ok = autoreleasepool { () -> Bool in
-                let id = UUID().uuidString
-
-                let ext = gifData == nil ? "png" : "gif"
-                guard let data = gifData ?? image.pngData() else { return false }
-
-                let width = Int(image.size.width * image.scale)
-                let height = Int(image.size.height * image.scale)
-
-                let imageURL = imagesDir.appendingPathComponent("\(id).\(ext)")
-                let metadataURL = metadataDir.appendingPathComponent("\(id).json")
-                let thumbnailURL = rootURL.appendingPathComponent("thumbnails/\(id).jpg")
-
-                do {
-                    try data.write(to: imageURL, options: .atomic)
-                    try SharedThumbnailWriter.writeIfMissing(from: imageURL, to: thumbnailURL, isUsingiCloud: true)
-                } catch {
-                    #if DEBUG
-                    print("[ImageImport] Failed to write image \(id): \(error)")
-                    #endif
-                    try? fm.removeItem(at: imageURL)
-                    return false
-                }
-
-                let sidecar = SidecarMetadata(
-                    id: id,
-                    type: "image",
-                    width: width,
-                    height: height,
-                    createdAt: Date(),
-                    duration: nil,
-                    spaceIds: spaceId.map { [$0] },
-                    imageContext: nil,
-                    imageSummary: nil,
-                    patterns: nil,
-                    sourceURL: nil,
-                    analyzedAt: nil
-                )
-
-                do {
-                    try SidecarWriteService.writeImportedSidecar(sidecar, to: metadataURL)
-                } catch {
-                    #if DEBUG
-                    print("[ImageImport] Failed to write metadata \(id): \(error)")
-                    #endif
-                    // Clean up the image file since metadata failed
-                    try? fm.removeItem(at: imageURL)
-                    try? fm.removeItem(at: thumbnailURL)
-                    return false
-                }
-
-                #if DEBUG
-                print("[ImageImport] Imported \(id) (\(width)x\(height))")
-                #endif
-                return true
-            }
-
-            if ok {
+        for image in images {
+            if autoreleasepool(invoking: { writePNG(image, to: rootURL, spaceId: spaceId) }) {
                 success += 1
             } else {
                 failure += 1
@@ -204,5 +161,43 @@ enum ImageImportService {
         }
 
         return ImportResult(successCount: success, failureCount: failure)
+    }
+
+    private static func writePNG(_ image: UIImage, to rootURL: URL, spaceId: String?) -> Bool {
+        guard let data = image.pngData() else { return false }
+        return writeImage(
+            ext: "png", width: Int(image.size.width * image.scale), height: Int(image.size.height * image.scale),
+            to: rootURL, spaceId: spaceId
+        ) { try data.write(to: $0, options: .atomic) }
+    }
+
+    private static func writeImage(
+        ext: String, width: Int, height: Int, to rootURL: URL, spaceId: String?, writeMedia: (URL) throws -> Void
+    ) -> Bool {
+        let fm = FileManager.default
+        let id = UUID().uuidString
+        let imageURL = rootURL.appendingPathComponent("images/\(id).\(ext)")
+        let metadataURL = rootURL.appendingPathComponent("metadata/\(id).json")
+        let thumbnailURL = rootURL.appendingPathComponent("thumbnails/\(id).jpg")
+        let sidecar = SidecarMetadata(
+            id: id, type: "image", width: width, height: height, createdAt: Date(), duration: nil,
+            spaceIds: spaceId.map { [$0] }, imageContext: nil, imageSummary: nil,
+            patterns: nil, sourceURL: nil, analyzedAt: nil
+        )
+        do {
+            for url in [imageURL, metadataURL] {
+                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            }
+            try writeMedia(imageURL)
+            try SharedThumbnailWriter.writeIfMissing(from: imageURL, to: thumbnailURL, isUsingiCloud: true)
+            // The sidecar goes last, so sync never sees an item without its files.
+            try SidecarWriteService.writeImportedSidecar(sidecar, to: metadataURL)
+            return true
+        } catch {
+            print("[ImageImport] Failed to import image: \(error)")
+            try? fm.removeItem(at: imageURL)
+            try? fm.removeItem(at: thumbnailURL)
+            return false
+        }
     }
 }

@@ -14,10 +14,12 @@ enum LocalToiCloudMigrationService {
     }()
 
     /// Migrate local files to the iCloud container.
-    /// Safe to call multiple times — guarded by UserDefaults flag and ID dedup.
+    /// Safe to call multiple times: items are matched by ID, and copies come before deletions.
+    /// Items whose original is missing stay on this device and don't hold back the rest.
     @discardableResult
     static func migrate(from localRoot: URL, to iCloudRoot: URL, defaults: UserDefaults = .standard) async -> Bool {
-        guard !defaults.bool(forKey: migrationKey) else { return true }
+        // A device can go back to local storage after an earlier migration, so the flag isn't enough.
+        guard !defaults.bool(forKey: migrationKey) || hasLibrary(at: localRoot) else { return true }
 
         let fm = FileManager.default
         let localMetadata = localRoot.appendingPathComponent("metadata")
@@ -38,14 +40,22 @@ enum LocalToiCloudMigrationService {
                 ? try fm.contentsOfDirectory(at: localMetadata, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
                 : []
         } catch { return false }
+        guard let localMedia = localJsons.isEmpty
+                ? [:] : ContainerScanner.scanMedia(localImages, isUsingiCloud: false) else { return false }
 
-        var migrated = 0
+        var copied: [(json: URL, media: URL)] = []
+        var incomplete = 0
 
         for jsonURL in localJsons {
             let id = jsonURL.deletingPathExtension().lastPathComponent
 
             do {
                 try Task.checkCancellation()
+                guard let media = localMedia[id]?.url else {
+                    print("[Migration] Kept \(id) on this device because its original is missing")
+                    incomplete += 1
+                    continue
+                }
                 let remoteSidecar = iCloudMetadata.appendingPathComponent("\(id).json")
                 let remoteState = ICloudFile.downloadState(of: remoteSidecar, isUsingiCloud: true)
                 if remoteState == .downloading {
@@ -55,26 +65,36 @@ enum LocalToiCloudMigrationService {
                     try mergeItemSidecar(localJSON: jsonURL, iCloudMetadataDir: iCloudMetadata, id: id)
                 }
                 try copyItemToiCloud(
-                    id: id, localJSON: jsonURL, localImages: localImages,
+                    id: id, localJSON: jsonURL, localMedia: media,
                     localThumbnails: localThumbnails, iCloudMetadata: iCloudMetadata,
                     iCloudImages: iCloudImages, iCloudThumbnails: iCloudThumbnails
                 )
-                migrated += 1
+                copied.append((jsonURL, media))
             } catch { return false }
 
             // Yield periodically to avoid blocking
-            if migrated % 10 == 0 { await Task.yield() }
+            if copied.count % 10 == 0 { await Task.yield() }
         }
 
         // Merge spaces.json
         do { try mergeSpaces(from: localRoot, to: iCloudRoot) } catch { return false }
 
         // Only remove copied files after every write succeeds. Preserve unrelated files and trash.
-        cleanupLocalStorage(localRoot, jsonFiles: localJsons)
+        cleanupLocalStorage(localRoot, copied: copied)
 
-        defaults.set(true, forKey: migrationKey)
-        print("[Migration] Migrated \(migrated) items from local to iCloud")
+        if incomplete == 0 { defaults.set(true, forKey: migrationKey) }
+        print("[Migration] Migrated \(copied.count) items from local to iCloud")
         return true
+    }
+
+    /// Whether local storage still holds something that belongs in the library.
+    static func hasLibrary(at localRoot: URL) -> Bool {
+        if FileManager.default.fileExists(atPath: localRoot.appendingPathComponent("spaces.json").path) { return true }
+        guard let sidecars = ContainerScanner.scanMetadata(
+            localRoot.appendingPathComponent("metadata"), isUsingiCloud: false
+        ), !sidecars.isEmpty else { return false }
+        let media = ContainerScanner.scanMedia(localRoot.appendingPathComponent("images"), isUsingiCloud: false) ?? [:]
+        return sidecars.keys.contains { media[$0] != nil }
     }
 
     // MARK: - Copy
@@ -82,7 +102,7 @@ enum LocalToiCloudMigrationService {
     private static func copyItemToiCloud(
         id: String,
         localJSON: URL,
-        localImages: URL,
+        localMedia srcMedia: URL,
         localThumbnails: URL,
         iCloudMetadata: URL,
         iCloudImages: URL,
@@ -93,12 +113,9 @@ enum LocalToiCloudMigrationService {
         guard sidecar.id == id, ["image", "video"].contains(sidecar.type) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        let ext = mediaExtension(for: localJSON)
 
         // Publish media before metadata, including retries after a partial copy.
-        let mediaFilename = "\(id).\(ext)"
-        let srcMedia = localImages.appendingPathComponent(mediaFilename)
-        let dstMedia = iCloudImages.appendingPathComponent(mediaFilename)
+        let dstMedia = iCloudImages.appendingPathComponent(srcMedia.lastPathComponent)
         let dstJSON = iCloudMetadata.appendingPathComponent("\(id).json")
         switch ICloudFile.downloadState(of: dstMedia, isUsingiCloud: true) {
         case .notPresent:
@@ -225,32 +242,16 @@ enum LocalToiCloudMigrationService {
 
     // MARK: - Cleanup
 
-    private static func cleanupLocalStorage(_ localRoot: URL, jsonFiles: [URL]) {
+    private static func cleanupLocalStorage(_ localRoot: URL, copied: [(json: URL, media: URL)]) {
         let fm = FileManager.default
-        for json in jsonFiles {
+        for (json, media) in copied {
             let id = json.deletingPathExtension().lastPathComponent
-            let ext = mediaExtension(for: json)
-            for url in [json, localRoot.appendingPathComponent("images/\(id).\(ext)"),
+            for url in [json, media,
                         localRoot.appendingPathComponent("thumbnails/\(id).jpg")] {
                 try? fm.removeItem(at: url)
             }
         }
         try? fm.removeItem(at: localRoot.appendingPathComponent("spaces.json"))
         // Removing a directory recursively here could delete a concurrent import.
-    }
-
-    // MARK: - Helpers
-
-    private static func mediaExtension(for sidecarURL: URL) -> String {
-        guard let data = try? Data(contentsOf: sidecarURL),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = json["type"] as? String else {
-            return "png"
-        }
-        if type == "video" { return "mp4" }
-        let id = sidecarURL.deletingPathExtension().lastPathComponent
-        let gif = sidecarURL.deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("images/\(id).gif")
-        return FileManager.default.fileExists(atPath: gif.path) ? "gif" : "png"
     }
 }

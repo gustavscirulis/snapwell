@@ -71,6 +71,11 @@ class ShareViewController: UIViewController {
 
     // MARK: - Process Shared Input
 
+    private struct ShareError: LocalizedError {
+        let errorDescription: String?
+        init(_ message: String) { errorDescription = message }
+    }
+
     private func processShareInput() {
         guard let items = extensionContext?.inputItems as? [NSExtensionItem] else {
             completeWithError("Nothing to save")
@@ -78,181 +83,179 @@ class ShareViewController: UIViewController {
         }
 
         let providers = items.flatMap { $0.attachments ?? [] }
-
         log.info("[\(providers.count)] provider(s)")
         for (i, provider) in providers.enumerated() {
             log.info("  [\(i)] \(provider.registeredTypeIdentifiers.joined(separator: ", "))")
         }
-
-        // Strategy 1: Direct image attachment
-        if let imageProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
-            log.info("Strategy: direct image provider")
-            loadImageFromProvider(imageProvider)
-            return
-        }
-
-        // Strategy 2: Direct video attachment
-        if let videoProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier) }) {
-            log.info("Strategy: direct video provider")
-            loadVideoFromProvider(videoProvider)
-            return
-        }
-
-        // Strategy 3: URL attachment (image URL from Safari/X)
-        if let urlProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }) {
-            log.info("Strategy: URL provider")
-            loadImageFromURL(urlProvider)
-            return
-        }
-
-        // Strategy 4: Plain text containing a URL (Pinterest, some other apps)
-        if let textProvider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }) {
-            log.info("Strategy: plain text provider (looking for URL)")
-            loadImageFromText(textProvider)
-            return
-        }
-
-        completeWithError("This content doesn't contain an image, video, or link")
+        Task { await save(providers) }
     }
 
-    // MARK: - Image Loading Strategies
-
-    private func loadImageFromProvider(_ provider: NSItemProvider) {
-        if provider.hasItemConformingToTypeIdentifier(UTType.gif.identifier) {
-            provider.loadDataRepresentation(forTypeIdentifier: UTType.gif.identifier) { [weak self] data, _ in
-                guard let data, data.isGIF, let image = UIImage(data: data) else {
-                    DispatchQueue.main.async { self?.completeWithError("Couldn’t read the GIF") }
-                    return
-                }
-                DispatchQueue.main.async { self?.saveImage(image, original: data) }
-            }
-            return
+    /// Saves every shared photo and video. Links are only followed when there is no media,
+    /// because apps attach a link to the same content beside it.
+    private func save(_ providers: [NSItemProvider]) async {
+        let media = providers.filter {
+            $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+                || $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
         }
-        provider.loadObject(ofClass: UIImage.self) { [weak self] object, error in
-            if let image = object as? UIImage {
-                log.info("loadObject(UIImage) OK: \(Int(image.size.width))x\(Int(image.size.height))")
-                DispatchQueue.main.async { self?.saveImage(image) }
+        var saved = 0
+        var failures: [Error] = []
+
+        if !media.isEmpty {
+            let page = await webLinks(in: providers).first
+            for (index, provider) in media.enumerated() {
+                if media.count > 1 { statusLabel.text = "Saving \(index + 1) of \(media.count)…" }
+                do {
+                    try await saveMedia(from: provider, sourceURL: page)
+                    saved += 1
+                } catch {
+                    failures.append(error)
+                }
+            }
+        } else {
+            let links = await webLinks(in: providers)
+            guard !links.isEmpty else {
+                completeWithError("This content doesn't contain an image, video, or link")
                 return
             }
-            log.info("loadObject(UIImage) failed: \(error?.localizedDescription ?? "nil"), trying data representation")
-            self?.loadImageViaDataRepresentation(from: provider)
+            for link in links {
+                do {
+                    try await saveLink(link)
+                    saved += 1
+                } catch {
+                    failures.append(error)
+                }
+            }
+        }
+
+        for error in failures { log.error("Couldn't save: \(error.localizedDescription)") }
+        if saved == 0 {
+            completeWithError(failures.first?.localizedDescription ?? "Nothing to save")
+        } else {
+            completeWithSuccess(saved: saved, failed: failures.count)
         }
     }
 
-    private func loadImageViaDataRepresentation(from provider: NSItemProvider) {
-        provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] data, error in
-            if let data {
-                log.info("loadDataRep: \(data.count) bytes")
+    // MARK: - Links
 
-                if let image = UIImage(data: data) {
-                    log.info("loadDataRep: raw image OK")
-                    DispatchQueue.main.async { self?.saveImage(image, original: data) }
+    /// Shared URLs, or the first link in shared text (Pinterest and some other apps).
+    private func webLinks(in providers: [NSItemProvider]) async -> [URL] {
+        var links: [URL] = []
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+            && !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            let link: URL? = await withCheckedContinuation { continuation in
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
+            }
+            if let link, isWebLink(link), !links.contains(link) { links.append(link) }
+        }
+        guard links.isEmpty else { return links }
+
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+            let text: String? = await withCheckedContinuation { continuation in
+                _ = provider.loadObject(ofClass: String.self) { text, _ in continuation.resume(returning: text) }
+            }
+            guard let text, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { continue }
+            let matches = detector.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            if let link = matches.lazy.compactMap(\.url).first(where: isWebLink) { return [link] }
+        }
+        return []
+    }
+
+    private func isWebLink(_ url: URL) -> Bool {
+        ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+    }
+
+    // MARK: - Media
+
+    private func saveMedia(from provider: NSItemProvider, sourceURL: URL?) async throws {
+        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            // A provider can offer a still beside an animated GIF, so ask for the GIF first.
+            let subtypes: [UTType] = [.image, .jpeg, .png, .webP, .heic]
+            for type in [.gif] + subtypes where provider.hasItemConformingToTypeIdentifier(type.identifier) {
+                guard let data = await loadData(from: provider, type: type) else { continue }
+                if OriginalImage(data) != nil || UIImage(data: data) != nil {
+                    try await saveImage(data, sourceURL: sourceURL)
                     return
                 }
-
                 // Some apps (e.g. X/Twitter) wrap image data in a binary plist
-                if data.prefix(8) == Data("bplist00".utf8) {
-                    log.info("loadDataRep: bplist detected, unarchiving")
-                    if let image = self?.unarchiveImage(from: data) {
-                        DispatchQueue.main.async { self?.saveImage(image) }
-                        return
-                    }
-                }
-
-                // Scan for embedded JPEG/PNG within the raw bytes
-                if let image = self?.extractEmbeddedImage(from: data) {
-                    log.info("loadDataRep: found embedded image")
-                    DispatchQueue.main.async { self?.saveImage(image) }
+                if data.prefix(8) == Data("bplist00".utf8), let image = unarchiveImage(from: data)?.pngData() {
+                    try await saveImage(image, sourceURL: sourceURL)
                     return
                 }
-            } else {
-                log.info("loadDataRep: no data, err=\(error?.localizedDescription ?? "nil")")
+                if let image = extractEmbeddedImage(from: data)?.pngData() {
+                    try await saveImage(image, sourceURL: sourceURL)
+                    return
+                }
             }
-
-            // Try specific image subtypes (jpeg, png, webp, gif, heic)
-            self?.loadImageViaSubtype(from: provider)
-        }
-    }
-
-    private func loadImageViaSubtype(from provider: NSItemProvider) {
-        let subtypes: [(String, String)] = [
-            (UTType.jpeg.identifier, "jpeg"),
-            (UTType.png.identifier, "png"),
-            (UTType.webP.identifier, "webp"),
-            (UTType.gif.identifier, "gif"),
-            (UTType.heic.identifier, "heic"),
-        ]
-        let conforming = subtypes.filter { provider.hasItemConformingToTypeIdentifier($0.0) }
-        log.info("Subtype fallback: conforming=\(conforming.map { $0.1 })")
-
-        guard let first = conforming.first else {
-            // No specific subtypes — try loadItem as final fallback
-            loadImageViaLoadItem(from: provider)
-            return
-        }
-
-        provider.loadDataRepresentation(forTypeIdentifier: first.0) { [weak self] data, error in
-            if let data, let image = UIImage(data: data) {
-                log.info("Subtype \(first.1) loadDataRep OK: \(data.count)b")
-                DispatchQueue.main.async { self?.saveImage(image, original: data) }
+            if let image = await loadImageObject(from: provider)?.pngData() {
+                try await saveImage(image, sourceURL: sourceURL)
                 return
             }
+            throw ShareError("Couldn't read the image data")
+        }
 
-            // loadFileRepresentation as last file-based attempt
-            provider.loadFileRepresentation(forTypeIdentifier: first.0) { [weak self] tempURL, error in
-                if let tempURL,
-                   let data = try? Data(contentsOf: tempURL),
-                   let image = UIImage(data: data) {
-                    log.info("Subtype \(first.1) loadFileRep OK: \(data.count)b")
-                    DispatchQueue.main.async { self?.saveImage(image, original: data) }
-                    return
-                }
-                log.error("All image loading strategies exhausted")
-                DispatchQueue.main.async {
-                    self?.completeWithError("Couldn't read the image data")
-                }
+        let registeredExtension = provider.registeredTypeIdentifiers
+            .compactMap { UTType($0) }
+            .first { $0.conforms(to: .movie) }?
+            .preferredFilenameExtension
+        let video: URL? = await withCheckedContinuation { continuation in
+            // The provided file is deleted when this callback returns.
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { source, _ in
+                continuation.resume(returning: source.flatMap {
+                    Self.stageVideo($0, move: false, fallbackExtension: registeredExtension)
+                })
+            }
+        }
+        guard let video else { throw ShareError("Couldn't read the video") }
+        try await saveVideo(video, sourceURL: sourceURL)
+    }
+
+    private func loadData(from provider: NSItemProvider, type: UTType) async -> Data? {
+        await withCheckedContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+                continuation.resume(returning: data)
             }
         }
     }
 
-    private func loadImageViaLoadItem(from provider: NSItemProvider) {
-        provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { [weak self] item, error in
-            log.info("loadItem fallback: type=\(type(of: item)), err=\(error?.localizedDescription ?? "nil")")
-            var image: UIImage?
-            if let data = item as? Data {
-                image = UIImage(data: data)
-            } else if let url = item as? URL {
-                if url.isFileURL {
-                    image = UIImage(contentsOfFile: url.path)
-                } else if let data = try? Data(contentsOf: url) {
+    private func loadImageObject(from provider: NSItemProvider) async -> UIImage? {
+        if provider.canLoadObject(ofClass: UIImage.self) {
+            let image: UIImage? = await withCheckedContinuation { continuation in
+                provider.loadObject(ofClass: UIImage.self) { object, _ in
+                    continuation.resume(returning: object as? UIImage)
+                }
+            }
+            if let image { return image }
+        }
+        return await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { item, _ in
+                var image: UIImage?
+                if let data = item as? Data {
                     image = UIImage(data: data)
-                }
-            }
-            DispatchQueue.main.async {
-                if let image {
-                    self?.saveImage(image)
+                } else if let url = item as? URL, url.isFileURL {
+                    image = UIImage(contentsOfFile: url.path)
                 } else {
-                    self?.completeWithError("Couldn't read the image data")
+                    image = item as? UIImage
                 }
+                continuation.resume(returning: image)
             }
         }
     }
 
-    // MARK: - Video Loading
-
-    private func loadVideoFromProvider(_ provider: NSItemProvider) {
-        provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { [weak self] tempURL, error in
-            guard let tempURL else {
-                log.error("loadFileRep(movie) failed: \(error?.localizedDescription ?? "nil")")
-                DispatchQueue.main.async { self?.completeWithError("Couldn't read the video") }
-                return
+    /// Puts a video in the extension's temporary folder under an extension the apps can open.
+    private nonisolated static func stageVideo(_ source: URL, move: Bool, fallbackExtension: String?) -> URL? {
+        let candidates = [source.pathExtension.lowercased(), fallbackExtension?.lowercased() ?? "", "mp4"]
+        guard let ext = candidates.first(where: MediaFormats.videos.contains) else { return nil }
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+        do {
+            if move {
+                try FileManager.default.moveItem(at: source, to: destination)
+            } else {
+                try FileManager.default.copyItem(at: source, to: destination)
             }
-            log.info("loadFileRep(movie) OK: \(tempURL.lastPathComponent)")
-            guard let data = try? Data(contentsOf: tempURL) else {
-                DispatchQueue.main.async { self?.completeWithError("Couldn't read the video data") }
-                return
-            }
-            DispatchQueue.main.async { self?.saveVideo(data) }
+            return destination
+        } catch {
+            return nil
         }
     }
 
@@ -302,143 +305,69 @@ class ShareViewController: UIViewController {
 
     // MARK: - URL-based Loading
 
-    private func loadImageFromURL(_ provider: NSItemProvider) {
-        _ = provider.loadObject(ofClass: URL.self) { [weak self] object, error in
-            guard let url = object else {
-                log.error("loadObject(URL) failed: \(error?.localizedDescription ?? "nil")")
-                DispatchQueue.main.async { self?.completeWithError("Couldn't read the shared link") }
-                return
+    private func saveLink(_ link: URL) async throws {
+        log.info("URL: \(link.absoluteString)")
+        guard !TwitterVideoService.isTwitterURL(link) else {
+            statusLabel.text = "Downloading from X…"
+            switch try await TwitterVideoService.extractMediaURL(from: link) {
+            case .video(let url):
+                try await saveDownloadedVideo(download(url), type: nil, sourceURL: link)
+            case .image(let url):
+                let (file, _) = try await download(url)
+                defer { try? FileManager.default.removeItem(at: file) }
+                try await saveImage(Data(contentsOf: file), sourceURL: link)
             }
-            log.info("URL: \(url.absoluteString)")
-
-            // Check for X / Twitter video URLs first
-            if TwitterVideoService.isTwitterURL(url) {
-                log.info("Detected X/Twitter URL, extracting media")
-                DispatchQueue.main.async {
-                    self?.statusLabel.text = "Downloading from X…"
-                }
-                self?.downloadTwitterMedia(from: url)
-                return
-            }
-
-            DispatchQueue.main.async {
-                self?.statusLabel.text = "Fetching page…"
-            }
-            self?.downloadImage(from: url)
+            return
         }
-    }
 
-    private func loadImageFromText(_ provider: NSItemProvider) {
-        _ = provider.loadObject(ofClass: NSString.self) { [weak self] object, error in
-            guard let text = object as? String else {
-                log.error("loadObject(NSString) failed: \(error?.localizedDescription ?? "nil")")
-                DispatchQueue.main.async { self?.completeWithError("Couldn't read the shared text") }
+        statusLabel.text = "Fetching page…"
+        var next = link
+        // A page can name another page as its image. Follow a few, then stop.
+        for _ in 0..<3 {
+            let (file, type) = try await download(next)
+            if type?.conforms(to: .movie) == true {
+                try await saveDownloadedVideo((file, type), type: type, sourceURL: link)
                 return
             }
-
-            // Extract the first HTTP(S) URL from the text
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
-                DispatchQueue.main.async { self?.completeWithError("No link found in shared text") }
+            defer { try? FileManager.default.removeItem(at: file) }
+            let data = try Data(contentsOf: file)
+            if OriginalImage(data) != nil || UIImage(data: data) != nil {
+                try await saveImage(data, sourceURL: link)
                 return
             }
-            let matches = detector.matches(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed))
-            guard let firstURL = matches.first?.url,
-                  let scheme = firstURL.scheme?.lowercased(),
-                  scheme == "http" || scheme == "https" else {
-                DispatchQueue.main.async { self?.completeWithError("No link found in shared text") }
-                return
-            }
-
-            log.info("Extracted URL from text: \(firstURL.absoluteString)")
-
-            if TwitterVideoService.isTwitterURL(firstURL) {
-                log.info("Detected X/Twitter URL in text, extracting media")
-                DispatchQueue.main.async { self?.statusLabel.text = "Downloading from X…" }
-                self?.downloadTwitterMedia(from: firstURL)
-                return
-            }
-
-            DispatchQueue.main.async { self?.statusLabel.text = "Fetching page…" }
-            self?.downloadImage(from: firstURL)
-        }
-    }
-
-    private func downloadTwitterMedia(from tweetURL: URL) {
-        Task {
-            do {
-                let result = try await TwitterVideoService.extractMediaURL(from: tweetURL)
-
-                let mediaURL: URL
-                switch result {
-                case .video(let url): mediaURL = url
-                case .image(let url): mediaURL = url
-                }
-                log.info("Media URL resolved: \(mediaURL.absoluteString.prefix(100))")
-
-                let (data, response) = try await URLSession.shared.data(from: mediaURL)
-                let http = response as? HTTPURLResponse
-                log.info("Media download: HTTP \(http?.statusCode ?? 0), \(data.count)b")
-
-                guard let http, (200...299).contains(http.statusCode) else {
-                    throw TwitterVideoService.TwitterError.apiRequestFailed(
-                        (response as? HTTPURLResponse)?.statusCode ?? 0
-                    )
-                }
-
-                switch result {
-                case .video:
-                    await MainActor.run { self.saveVideo(data, sourceURL: tweetURL.absoluteString) }
-                case .image:
-                    guard let image = UIImage(data: data) else {
-                        throw TwitterVideoService.TwitterError.malformedResponse
-                    }
-                    await MainActor.run { self.saveImage(image, original: data, sourceURL: tweetURL.absoluteString) }
-                }
-            } catch {
-                log.error("Twitter media extraction failed: \(error.localizedDescription)")
-                await MainActor.run { self.completeWithError(error.localizedDescription) }
+            guard let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { break }
+            if let image = extractOGImage(from: html, pageURL: next) {
+                log.info("Found og:image: \(image.absoluteString.prefix(80))")
+                next = image
+            } else if let image = await extractLargestImage(from: html, pageURL: next) {
+                log.info("Found largest image: \(image.absoluteString.prefix(80))")
+                next = image
+            } else {
+                break
             }
         }
+        throw ShareError("This link doesn't contain an image")
     }
 
-    private func downloadImage(from url: URL) {
-        let task = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
-            let http = response as? HTTPURLResponse
-            log.info("fetch: HTTP \(http?.statusCode ?? 0), type=\(http?.value(forHTTPHeaderField: "Content-Type") ?? "?"), \(data?.count ?? 0)b")
-
-            guard let data else {
-                DispatchQueue.main.async { self?.completeWithError("Download failed") }
-                return
-            }
-
-            if let image = UIImage(data: data) {
-                DispatchQueue.main.async { self?.saveImage(image, original: data) }
-                return
-            }
-
-            // Not an image — try extracting og:image from HTML, then scan for largest <img>
-            if let html = String(data: data, encoding: .utf8) {
-                if let ogImageURL = self?.extractOGImage(from: html) {
-                    log.info("Found og:image: \(ogImageURL.absoluteString.prefix(80))")
-                    self?.downloadImage(from: ogImageURL)
-                    return
-                }
-
-                // Fallback: scan all <img> tags and pick the largest
-                if let largestURL = self?.extractLargestImage(from: html, pageURL: url) {
-                    log.info("Found largest image: \(largestURL.absoluteString.prefix(80))")
-                    self?.downloadImage(from: largestURL)
-                    return
-                }
-            }
-
-            DispatchQueue.main.async { self?.completeWithError("This link doesn't contain an image") }
+    private func download(_ url: URL) async throws -> (file: URL, type: UTType?) {
+        let (file, response) = try await URLSession.shared.download(from: url)
+        let http = response as? HTTPURLResponse
+        log.info("fetch: HTTP \(http?.statusCode ?? 0), type=\(response.mimeType ?? "?")")
+        if let http, !(200...299).contains(http.statusCode) {
+            try? FileManager.default.removeItem(at: file)
+            throw ShareError("The link couldn't be opened (HTTP \(http.statusCode))")
         }
-        task.resume()
+        return (file, response.mimeType.flatMap { UTType(mimeType: $0) })
     }
 
-    private func extractOGImage(from html: String) -> URL? {
+    private func saveDownloadedVideo(_ downloaded: (file: URL, type: UTType?), type: UTType?, sourceURL: URL) async throws {
+        guard let video = Self.stageVideo(
+            downloaded.file, move: true, fallbackExtension: type?.preferredFilenameExtension
+        ) else { throw ShareError("Couldn't save the video") }
+        try await saveVideo(video, sourceURL: sourceURL)
+    }
+
+    private func extractOGImage(from html: String, pageURL: URL) -> URL? {
         let pattern = #"<meta[^>]*property\s*=\s*"og:image"[^>]*content\s*=\s*"([^"]+)""#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
               let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
@@ -449,13 +378,17 @@ class ShareViewController: UIViewController {
                   let altRange = Range(altMatch.range(at: 1), in: html) else {
                 return nil
             }
-            return URL(string: String(html[altRange]))
+            return linkedImage(String(html[altRange]), on: pageURL)
         }
-        return URL(string: String(html[range]))
+        return linkedImage(String(html[range]), on: pageURL)
+    }
+
+    private func linkedImage(_ address: String, on pageURL: URL) -> URL? {
+        URL(string: address.replacingOccurrences(of: "&amp;", with: "&"), relativeTo: pageURL)?.absoluteURL
     }
 
     /// Scans HTML for all `<img>` tags, scores them by size, and returns the URL of the largest.
-    private func extractLargestImage(from html: String, pageURL: URL) -> URL? {
+    private func extractLargestImage(from html: String, pageURL: URL) async -> URL? {
         // Match all <img ...> tags
         guard let imgRegex = try? NSRegularExpression(
             pattern: #"<img\s[^>]*>"#,
@@ -573,196 +506,119 @@ class ShareViewController: UIViewController {
         }
 
         // All candidates have unknown size — use HEAD requests to pick by Content-Length
-        // (synchronous in background since we're already on a URLSession callback thread)
         let topCandidates = Array(candidates.prefix(5))
         var bestURL = topCandidates[0].url
         var bestLength: Int64 = 0
 
-        let group = DispatchGroup()
-        let lock = NSLock()
-
-        for candidate in topCandidates {
-            group.enter()
-            var request = URLRequest(url: candidate.url)
-            request.httpMethod = "HEAD"
-            request.timeoutInterval = 5
-
-            URLSession.shared.dataTask(with: request) { _, response, _ in
-                defer { group.leave() }
-                let length = (response as? HTTPURLResponse)?
-                    .value(forHTTPHeaderField: "Content-Length")
-                    .flatMap { Int64($0) } ?? 0
-                lock.lock()
-                if length > bestLength {
-                    bestLength = length
-                    bestURL = candidate.url
+        await withTaskGroup(of: (URL, Int64).self) { group in
+            for candidate in topCandidates {
+                let url = candidate.url
+                group.addTask {
+                    var request = URLRequest(url: url)
+                    request.httpMethod = "HEAD"
+                    request.timeoutInterval = 5
+                    let response = try? await URLSession.shared.data(for: request).1 as? HTTPURLResponse
+                    return (url, response?.value(forHTTPHeaderField: "Content-Length").flatMap { Int64($0) } ?? 0)
                 }
-                lock.unlock()
-            }.resume()
+            }
+            for await (url, length) in group where length > bestLength {
+                bestLength = length
+                bestURL = url
+            }
         }
-
-        group.wait()
         log.info("extractLargestImage: HEAD tiebreak chose \(bestURL.absoluteString.prefix(80)), \(bestLength)b")
         return bestURL
     }
 
     // MARK: - Save to App Group Shared Container
 
-    private func saveImage(_ image: UIImage, original: Data? = nil, sourceURL: String? = nil) {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
-
-            guard let containerURL = FileManager.default.containerURL(
-                forSecurityApplicationGroupIdentifier: self.appGroupID
-            ) else {
-                DispatchQueue.main.async {
-                    self.completeWithError("App Group not available")
-                }
-                return
-            }
-
-            let pendingDir = containerURL.appendingPathComponent("pending", isDirectory: true)
-
-            let timestamp = Int(Date().timeIntervalSince1970 * 1000)
-            let chars = "abcdefghijklmnopqrstuvwxyz0123456789"
-            let random = String((0..<7).map { _ in chars.randomElement()! })
-            let id = "img_\(timestamp)_\(random)"
-
-            let gif = original?.isGIF == true ? original : nil
-            guard let data = gif ?? image.pngData() else {
-                DispatchQueue.main.async {
-                    self.completeWithError("Couldn't process the image")
-                }
-                return
-            }
-
-            let width = Int(image.size.width * image.scale)
-            let height = Int(image.size.height * image.scale)
-
-            let sidecar = ShareSidecarMetadata(
-                id: id,
-                type: "image",
-                width: width,
-                height: height,
-                createdAt: Date(),
-                duration: nil,
-                embeddedVideoMetadata: nil,
-                spaceIds: nil,
-                imageContext: nil,
-                imageSummary: nil,
-                patterns: nil,
-                sourceURL: sourceURL
-            )
-
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-
-            do {
-                try ShareStagingStore.stage(media: data, sidecar: encoder.encode(sidecar),
-                                            id: id, mediaExtension: gif == nil ? "png" : "gif", in: pendingDir)
-            } catch {
-                DispatchQueue.main.async { self.completeWithError("Couldn't save the image") }
-                return
-            }
-
-            DispatchQueue.main.async {
-                self.completeWithSuccess()
-            }
+    private func pendingDirectory() throws -> URL {
+        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else {
+            throw ShareError("App Group not available")
         }
+        return container.appendingPathComponent("pending", isDirectory: true)
     }
 
-    // MARK: - Save Video
+    private nonisolated static func makeID(prefix: String) -> String {
+        let timestamp = Int(Date().timeIntervalSince1970 * 1000)
+        let chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+        return "\(prefix)_\(timestamp)_\(String((0..<7).map { _ in chars.randomElement()! }))"
+    }
 
-    private func saveVideo(_ videoData: Data, sourceURL: String? = nil) {
-        Task.detached(priority: .userInitiated) { [weak self] in
-            guard let self else { return }
-
-            guard let containerURL = FileManager.default.containerURL(
-                forSecurityApplicationGroupIdentifier: self.appGroupID
-            ) else {
-                await MainActor.run { self.completeWithError("App Group not available") }
-                return
+    /// Keeps the original file when the apps can open it, and converts anything else to PNG.
+    private func saveImage(_ data: Data, sourceURL: URL?) async throws {
+        let pendingDir = try pendingDirectory()
+        try await Task.detached(priority: .userInitiated) {
+            let media: Data
+            let ext: String
+            let size: (width: Int, height: Int)
+            if let original = OriginalImage(data) {
+                (media, ext, size) = (data, original.fileExtension, (original.width, original.height))
+            } else if let image = UIImage(data: data), let png = image.pngData() {
+                (media, ext) = (png, "png")
+                size = (Int(image.size.width * image.scale), Int(image.size.height * image.scale))
+            } else {
+                throw ShareError("Couldn't process the image")
             }
-
-            let pendingDir = containerURL.appendingPathComponent("pending", isDirectory: true)
-
-            let timestamp = Int(Date().timeIntervalSince1970 * 1000)
-            let chars = "abcdefghijklmnopqrstuvwxyz0123456789"
-            let random = String((0..<7).map { _ in chars.randomElement()! })
-            let id = "vid_\(timestamp)_\(random)"
-
-            let videoURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(id).mp4")
-            defer { try? FileManager.default.removeItem(at: videoURL) }
-            do {
-                try videoData.write(to: videoURL, options: .atomic)
-            } catch {
-                await MainActor.run { self.completeWithError("Couldn't save the video") }
-                return
-            }
-
-            // Extract dimensions and duration from the saved file
-            let asset = AVURLAsset(url: videoURL)
-            var width = 0
-            var height = 0
-            var duration: Double?
-
-            if let track = try? await asset.loadTracks(withMediaType: .video).first {
-                let size = try? await track.load(.naturalSize)
-                let transform = try? await track.load(.preferredTransform)
-                if let size, let transform {
-                    let transformed = size.applying(transform)
-                    width = Int(abs(transformed.width))
-                    height = Int(abs(transformed.height))
-                }
-            }
-            let cmDuration = try? await asset.load(.duration)
-            if let cmDuration, cmDuration.isValid && !cmDuration.isIndefinite {
-                duration = CMTimeGetSeconds(cmDuration)
-            }
-
-            log.info("Video dimensions: \(width)x\(height), duration: \(duration ?? 0)s")
-
+            let id = Self.makeID(prefix: "img")
             let sidecar = ShareSidecarMetadata(
-                id: id,
-                type: "video",
-                width: width,
-                height: height,
-                createdAt: Date(),
-                duration: duration,
-                embeddedVideoMetadata: try? await EmbeddedVideoMetadataReader.read(from: asset),
-                spaceIds: nil,
-                imageContext: nil,
-                imageSummary: nil,
-                patterns: nil,
-                sourceURL: sourceURL
+                id: id, type: "image", width: size.width, height: size.height, createdAt: Date(), duration: nil,
+                embeddedVideoMetadata: nil, sourceURL: sourceURL?.absoluteString
             )
-
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-
             do {
-                try ShareStagingStore.stage(media: videoData, sidecar: encoder.encode(sidecar),
-                                            id: id, mediaExtension: "mp4", in: pendingDir)
+                try ShareStagingStore.stage(
+                    media: media, sidecar: sidecar.encoded(), id: id, mediaExtension: ext, in: pendingDir)
             } catch {
-                await MainActor.run { self.completeWithError("Couldn't save the video") }
-                return
+                throw ShareError("Couldn't save the image")
             }
+        }.value
+    }
 
-            log.info("Saved video: \(id).mp4, \(videoData.count) bytes")
-            await MainActor.run { self.completeWithSuccess() }
+    /// Takes over `videoURL`, a file in the extension's temporary folder.
+    private func saveVideo(_ videoURL: URL, sourceURL: URL?) async throws {
+        defer { try? FileManager.default.removeItem(at: videoURL) }
+        let pendingDir = try pendingDirectory()
+
+        let asset = AVURLAsset(url: videoURL)
+        var width = 0
+        var height = 0
+        var duration: Double?
+        if let track = try? await asset.loadTracks(withMediaType: .video).first {
+            let size = try? await track.load(.naturalSize)
+            let transform = try? await track.load(.preferredTransform)
+            if let size, let transform {
+                let transformed = size.applying(transform)
+                width = Int(abs(transformed.width))
+                height = Int(abs(transformed.height))
+            }
+        }
+        let cmDuration = try? await asset.load(.duration)
+        if let cmDuration, cmDuration.isValid && !cmDuration.isIndefinite {
+            duration = CMTimeGetSeconds(cmDuration)
+        }
+        log.info("Video dimensions: \(width)x\(height), duration: \(duration ?? 0)s")
+
+        let id = Self.makeID(prefix: "vid")
+        let sidecar = ShareSidecarMetadata(
+            id: id, type: "video", width: width, height: height, createdAt: Date(), duration: duration,
+            embeddedVideoMetadata: try? await EmbeddedVideoMetadataReader.read(from: asset),
+            sourceURL: sourceURL?.absoluteString
+        )
+        do {
+            try ShareStagingStore.stage(movingFileAt: videoURL, sidecar: sidecar.encoded(), id: id, in: pendingDir)
+        } catch {
+            throw ShareError("Couldn't save the video")
         }
     }
 
     // MARK: - Completion
 
-    private func completeWithSuccess() {
+    private func completeWithSuccess(saved: Int, failed: Int) {
         spinner.stopAnimating()
         iconLabel.text = "✓"
-        statusLabel.text = "Saved!"
+        statusLabel.text = failed == 0 ? "Saved!" : "Saved \(saved); \(failed) failed"
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (failed == 0 ? 0.6 : 2)) {
             self.extensionContext?.completeRequest(returningItems: nil)
         }
     }
@@ -784,7 +640,7 @@ class ShareViewController: UIViewController {
 
 // MARK: - Sidecar Model (matches Mac app's MetadataSidecarService format)
 
-private struct ShareSidecarMetadata: Codable {
+private struct ShareSidecarMetadata: Encodable {
     let id: String
     let type: String
     let width: Int
@@ -792,14 +648,12 @@ private struct ShareSidecarMetadata: Codable {
     let createdAt: Date
     let duration: Double?
     let embeddedVideoMetadata: EmbeddedVideoMetadata?
-    let spaceIds: [String]?
-    let imageContext: String?
-    let imageSummary: String?
-    let patterns: [ShareSidecarPattern]?
     let sourceURL: String?
-}
 
-private struct ShareSidecarPattern: Codable {
-    let name: String
-    let confidence: Double
+    func encoded() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
+    }
 }

@@ -15,6 +15,8 @@ struct MainView: View {
     @State private var deleteError: String?
     @State private var shareError: String?
     @State private var hasAttemptedRescan = false
+    @State private var missingMediaAttempts = 0
+    @State private var rescannedMissingMedia = Set<String>()
     @State private var syncService = SyncService()
     @State private var searchService = SearchIndexService()
     @State private var analysisCoordinator = AnalysisCoordinator()
@@ -232,6 +234,9 @@ struct MainView: View {
             }
         }
         .onChange(of: fileSystem.rootURL) { _, _ in
+            Task { await loadContent() }
+        }
+        .onChange(of: fileSystem.migrationCount) { _, _ in
             Task { await loadContent() }
         }
         .onChange(of: keepThumbnailsLocal) { _, _ in
@@ -577,7 +582,7 @@ struct MainView: View {
     }
 
     private func commitNewSpace(name: String) {
-        let space = Space(name: name, order: spaces.count)
+        let space = Space(name: name, order: (spaces.map(\.order).max() ?? -1) + 1)
         modelContext.insert(space)
         modelContext.saveOrLog()
 
@@ -626,17 +631,15 @@ struct MainView: View {
             appState.activeSpaceId = nil
         }
 
-        let itemsToUpdate = space.items
-        for item in itemsToUpdate {
-            item.removeSpace(id: id)
-        }
+        let changes = space.items.map { (item: $0, previous: $0.orderedSpaceIDs) }
+        for change in changes { change.item.removeSpace(id: id) }
         modelContext.delete(space)
         modelContext.saveOrLog()
 
         if let rootURL = fileSystem.rootURL {
             SidecarWriteService.deleteSpace(id: id, rootURL: rootURL)
-            for item in itemsToUpdate {
-                SidecarWriteService.writeSpaceMembership(for: item, rootURL: rootURL)
+            for change in changes {
+                SidecarWriteService.writeSpaceMembership(for: change.item, previous: change.previous, rootURL: rootURL)
             }
         }
 
@@ -648,6 +651,7 @@ struct MainView: View {
     private func handleAssignToSpace(itemId: String, spaceId: String?) {
         guard let item = allItems.first(where: { $0.id == itemId }) else { return }
         var shouldReanalyze = false
+        let previousSpaceIDs = item.orderedSpaceIDs
 
         if let spaceId {
             guard let space = spaces.first(where: { $0.id == spaceId }) else { return }
@@ -660,7 +664,7 @@ struct MainView: View {
         modelContext.saveOrLog()
 
         if let rootURL = fileSystem.rootURL {
-            SidecarWriteService.writeSpaceMembership(for: item, rootURL: rootURL)
+            SidecarWriteService.writeSpaceMembership(for: item, previous: previousSpaceIDs, rootURL: rootURL)
         }
 
         if shouldReanalyze {
@@ -746,9 +750,7 @@ struct MainView: View {
         guard let rootURL = fileSystem.rootURL else {
             appState.isImporting = false
             appState.importMessage = "Snapwell folder unavailable; import cancelled"
-            for item in picked.items {
-                if case .video(let url) = item { try? FileManager.default.removeItem(at: url) }
-            }
+            for item in picked.items { try? FileManager.default.removeItem(at: item.stagedURL) }
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(5))
                 if appState.importMessage == "Snapwell folder unavailable; import cancelled" {
@@ -845,15 +847,32 @@ struct MainView: View {
 
         Task { await evaluateNudges() }
 
-        if skipped > 0 && !hasAttemptedRescan && (FileSystemManager.shared?.isUsingiCloud ?? false) {
+        if skipped > 0 && !hasAttemptedRescan && (FileSystemManager.shared?.isUsingiCloud ?? false),
+           let delay = rescanDelay(pendingFiles: skipped) {
             hasAttemptedRescan = true
-            print("[MainView] \(skipped) files pending iCloud download, will re-scan in 15s")
+            print("[MainView] \(skipped) files pending iCloud download, will re-scan in \(delay)s")
             Task {
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: .seconds(delay))
                 hasAttemptedRescan = false
                 await loadContent()
             }
         }
+    }
+
+    /// Downloads are checked every 15 seconds. A sidecar whose original isn't in the library may be
+    /// left over, so when nothing else is pending, checks slow down and then wait for the next foreground.
+    private func rescanDelay(pendingFiles: Int) -> Int? {
+        let missing = syncService.missingMediaIDs
+        guard pendingFiles <= missing.count else {
+            missingMediaAttempts = 0
+            return 15
+        }
+        if !missing.isSubset(of: rescannedMissingMedia) { missingMediaAttempts = 0 }
+        rescannedMissingMedia = missing
+        let delays = [15, 60, 300]
+        guard missingMediaAttempts < delays.count else { return nil }
+        defer { missingMediaAttempts += 1 }
+        return delays[missingMediaAttempts]
     }
 
     // MARK: - Nudges

@@ -6,10 +6,10 @@ import Testing
 struct LocalMigrationIntegrationTests {
     private let migrationKey = "localToiCloudMigrationComplete_v1"
 
-    @Test("Image and video migrations copy all files before removing their local source", arguments: ["png", "gif", "mp4"])
+    @Test("Image and video migrations copy all files before removing their local source", arguments: ["png", "gif", "jpg", "heic", "mp4", "mov"])
     func successfulMigration(ext: String) async throws {
         try await withRoots { local, cloud, defaults in
-            let json = sidecar(type: ext == "mp4" ? "video" : "image")
+            let json = sidecar(type: ["mp4", "mov"].contains(ext) ? "video" : "image")
             try stage(local, json: json, ext: ext)
             await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
             #expect(try Data(contentsOf: cloud.appendingPathComponent("images/item.\(ext)")) == Data([1, 2, 3]))
@@ -42,16 +42,34 @@ struct LocalMigrationIntegrationTests {
         }
     }
 
-    @Test("A sidecar without recoverable media is retained for retry")
+    @Test("A sidecar without its original stays on the device and doesn't hold back the rest")
     func missingMedia() async throws {
         try await withRoots { local, cloud, defaults in
             try stage(local, json: sidecar())
             try FileManager.default.removeItem(at: local.appendingPathComponent("images/item.png"))
+            try Data([1]).write(to: local.appendingPathComponent("images/other.mov"))
+            try Data(#"{"id":"other","type":"video","width":8,"height":6,"createdAt":"2026-10-23T00:00:00Z"}"#.utf8)
+                .write(to: local.appendingPathComponent("metadata/other.json"))
             let completed = await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
-            #expect(!completed)
+            #expect(completed)
             #expect(!defaults.bool(forKey: migrationKey))
+            #expect(FileManager.default.fileExists(atPath: cloud.appendingPathComponent("images/other.mov").path))
+            #expect(!FileManager.default.fileExists(atPath: local.appendingPathComponent("images/other.mov").path))
+            #expect(!LocalToiCloudMigrationService.hasLibrary(at: local))
             #expect(FileManager.default.fileExists(atPath: local.appendingPathComponent("metadata/item.json").path))
             #expect(!FileManager.default.fileExists(atPath: cloud.appendingPathComponent("metadata/item.json").path))
+        }
+    }
+
+    @Test("Items saved locally after an earlier migration move too")
+    func migratesAgain() async throws {
+        try await withRoots { local, cloud, defaults in
+            defaults.set(true, forKey: migrationKey)
+            try stage(local, json: sidecar(type: "video"), ext: "mov")
+            #expect(LocalToiCloudMigrationService.hasLibrary(at: local))
+            #expect(await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults))
+            #expect(FileManager.default.fileExists(atPath: cloud.appendingPathComponent("images/item.mov").path))
+            #expect(!LocalToiCloudMigrationService.hasLibrary(at: local))
         }
     }
 

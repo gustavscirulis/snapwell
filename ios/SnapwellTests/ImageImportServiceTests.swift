@@ -1,6 +1,8 @@
 import Testing
 import SwiftData
+import ImageIO
 import UIKit
+import UniformTypeIdentifiers
 import Foundation
 @testable import Snapwell
 
@@ -12,8 +14,7 @@ struct ImageImportServiceTests {
         let root = try makeTempRoot()
         defer { cleanup(root) }
         let data = GIFFixture.data
-        let image = try #require(UIImage(data: data))
-        let result = await ImageImportService.importItems([.image(image, gifData: data)], to: root)
+        let result = await ImageImportService.importItems([.image(try stage(data))], to: root)
         #expect(result.successCount == 1)
         let container = try TestContainer.create()
         let context = ModelContext(container)
@@ -31,6 +32,41 @@ struct ImageImportServiceTests {
             .appendingPathComponent("SnapwellImportTest-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return root
+    }
+
+    /// Like the pickers, which copy each original under whatever name it came with.
+    private func stage(_ data: Data) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).picked")
+        try data.write(to: url)
+        return url
+    }
+
+    @Test("Photos keep their original bytes and format, with dimensions as displayed", arguments: [UTType.jpeg, .heic])
+    @MainActor func originalsAreKept(type: UTType) async throws {
+        let root = try makeTempRoot()
+        defer { cleanup(root) }
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+        let image = try #require(makeTestImage(width: 40, height: 20).cgImage)
+        // Orientation 6 is an iPhone photo taken upright: stored sideways, shown rotated.
+        CGImageDestinationAddImage(destination, image, [kCGImagePropertyOrientation: 6] as CFDictionary)
+        try #require(CGImageDestinationFinalize(destination))
+        let staged = try stage(data as Data)
+
+        let result = await ImageImportService.importItems([.image(staged)], to: root)
+
+        #expect(result.successCount == 1)
+        #expect(!FileManager.default.fileExists(atPath: staged.path))
+        let file = try #require(try FileManager.default.contentsOfDirectory(
+            at: root.appendingPathComponent("images"), includingPropertiesForKeys: nil).first)
+        #expect(file.pathExtension == (type == .jpeg ? "jpg" : "heic"))
+        #expect(try Data(contentsOf: file) == data as Data)
+        let id = file.deletingPathExtension().lastPathComponent
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let sidecar = try decoder.decode(
+            SidecarMetadata.self, from: Data(contentsOf: root.appendingPathComponent("metadata/\(id).json")))
+        #expect(sidecar.width == image.height && sidecar.height == image.width)
     }
 
     private func cleanup(_ root: URL) {
@@ -219,7 +255,7 @@ struct ImageImportServiceTests {
         try Data([0, 1, 2, 3]).write(to: video)
         var progress: [Int] = []
         let result = await ImageImportService.importItems(
-            [.image(makeTestImage()), .video(video)], to: root
+            [.image(try stage(#require(makeTestImage().pngData()))), .video(video)], to: root
         ) { completed, _ in progress.append(completed) }
         #expect(result.successCount == 1)
         #expect(result.failureCount == 1)
@@ -237,9 +273,10 @@ struct ImageImportServiceTests {
         try FileManager.default.copyItem(at: fixture, to: stagedVideo)
         defer { try? FileManager.default.removeItem(at: stagedVideo) }
 
+        let png = try #require(makeTestImage().pngData())
         var typesAfterEachItem: [[String]] = []
         let result = await ImageImportService.importItems(
-            [.image(makeTestImage()), .video(stagedVideo), .image(makeTestImage())], to: root
+            [.image(try stage(png)), .video(stagedVideo), .image(try stage(png))], to: root
         ) { _, _ in
             let metadata = root.appendingPathComponent("metadata")
             let urls = (try? FileManager.default.contentsOfDirectory(at: metadata, includingPropertiesForKeys: nil)) ?? []

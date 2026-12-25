@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Share extension staging", .tags(.filesystem))
 struct ShareStagingTests {
-    @Test("Image and video shares publish their metadata after their media", arguments: ["png", "gif", "mp4"])
+    @Test("Image and video shares publish their metadata after their media", arguments: ["png", "gif", "heic", "mp4"])
     func publishShare(ext: String) throws {
         let root = rootURL()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -17,6 +17,17 @@ struct ShareStagingTests {
         }
         #expect(try Data(contentsOf: root.appendingPathComponent("metadata/shared.json")) == sidecar)
         #expect(try Data(contentsOf: root.appendingPathComponent("images/shared.\(ext)")) == media)
+    }
+
+    @Test("A video file moves into the pending share under its own extension")
+    func publishFile() throws {
+        let root = rootURL()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mov")
+        try Data([7]).write(to: file)
+        try ShareStagingStore.stage(movingFileAt: file, sidecar: Data([2]), id: "clip", in: root)
+        #expect(try Data(contentsOf: root.appendingPathComponent("images/clip.mov")) == Data([7]))
+        #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
     @Test("A failed sidecar publication rolls back its media and propagates the error")

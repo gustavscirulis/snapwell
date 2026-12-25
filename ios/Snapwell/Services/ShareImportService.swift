@@ -1,39 +1,4 @@
 import Foundation
-import AVFoundation
-import ImageIO
-import UniformTypeIdentifiers
-
-/// Publish the same shared JPEG beside media created on iOS and macOS.
-enum SharedThumbnailWriter {
-    static func writeIfMissing(from source: URL, to destination: URL, isUsingiCloud: Bool) throws {
-        guard ICloudFile.downloadState(of: destination, isUsingiCloud: isUsingiCloud) == .notPresent,
-              let image = previewImage(at: source) else { return }
-        let data = NSMutableData()
-        guard let encoder = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        CGImageDestinationAddImage(encoder, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-        guard CGImageDestinationFinalize(encoder) else { throw CocoaError(.fileWriteUnknown) }
-        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try (data as Data).write(to: destination, options: .atomic)
-    }
-
-    private static func previewImage(at url: URL) -> CGImage? {
-        if ["mp4", "mov", "m4v", "avi", "webm"].contains(url.pathExtension.lowercased()) {
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 800, height: 800)
-            return (try? generator.copyCGImage(at: .zero, actualTime: nil))
-                ?? (try? generator.copyCGImage(at: CMTime(seconds: 0.5, preferredTimescale: 600), actualTime: nil))
-        }
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 800,
-        ] as CFDictionary)
-    }
-}
 
 /// Publishes media saved by the Share Extension from the App Group staging area
 /// into the iCloud container so they sync to the Mac app for analysis.
@@ -52,7 +17,14 @@ enum ShareImportService {
         importPendingItems(from: containerURL.appendingPathComponent("pending", isDirectory: true), to: rootURL)
     }
 
+    /// Syncs can overlap, and two of them must not move the same staged file.
+    private static let importLock = NSLock()
+
     static func importPendingItems(from pendingDir: URL, to rootURL: URL) {
+        importLock.withLock { publishPendingItems(from: pendingDir, to: rootURL) }
+    }
+
+    private static func publishPendingItems(from pendingDir: URL, to rootURL: URL) {
         let fm = FileManager.default
         let pendingImages = pendingDir.appendingPathComponent("images", isDirectory: true)
         let pendingMetadata = pendingDir.appendingPathComponent("metadata", isDirectory: true)
@@ -169,25 +141,23 @@ enum ShareImportService {
         }
     }
 
-    /// Read the sidecar JSON to determine whether this is a video or image.
+    /// Sidecars only say whether this is a video or an image, so the file gives the extension.
     static func mediaExtension(for sidecarURL: URL, destination: URL? = nil) -> String? {
         guard let data = try? Data(contentsOf: sidecarURL),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = json["type"] as? String else {
             return nil
         }
-        if type == "video" { return "mp4" }
-        // Sidecars intentionally keep the image type. A retry may have only the published file.
         let name = sidecarURL.deletingPathExtension().lastPathComponent
         let staging = sidecarURL.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("images")
-        let fm = FileManager.default
-        if fm.fileExists(atPath: staging.appendingPathComponent("\(name).gif").path) { return "gif" }
-        if fm.fileExists(atPath: staging.appendingPathComponent("\(name).png").path) { return "png" }
-        if let destination,
-           ICloudFile.downloadState(of: destination.appendingPathComponent("\(name).gif"), isUsingiCloud: true) != .notPresent {
-            return "gif"
+        let extensions = (type == "video" ? MediaFormats.videos : MediaFormats.images).sorted()
+        // A retry may have only the published file.
+        for directory in [staging, destination].compactMap({ $0 }) {
+            if let ext = extensions.first(where: {
+                ICloudFile.entryURL(for: directory.appendingPathComponent("\(name).\($0)")) != nil
+            }) { return ext }
         }
-        return "png"
+        return type == "video" ? "mp4" : "png"
     }
 }
