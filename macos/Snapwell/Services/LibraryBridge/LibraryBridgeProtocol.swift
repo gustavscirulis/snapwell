@@ -16,6 +16,51 @@ enum LibraryBridge {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
             .appendingPathComponent("library.sock")
     }
+
+    static var activity: AIAppActivity? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
+            .map { AIAppActivity(folder: $0.appendingPathComponent("ai-apps", isDirectory: true)) }
+    }
+}
+
+/// When each AI app last started the helper and last got an answer from the library. The helper
+/// writes it, because an app can connect while Snapwell is closed. Snapwell can't see that an app
+/// has removed it, so an old date is the only sign of that.
+struct AIAppActivity: Sendable {
+    enum App: String, CaseIterable, Sendable {
+        case claude, chatGPT
+
+        /// The name an app gives when it connects. The ChatGPT app and Codex share one name and
+        /// one settings file. The Claude app also starts a second helper for its agent, named after
+        /// the server. Claude Code is set up separately from the Claude app.
+        init?(clientName: String) {
+            switch clientName.lowercased() {
+            case "claude-ai": self = .claude
+            case let name where name.hasPrefix("local-agent-mode"): self = .claude
+            case "codex-mcp-client": self = .chatGPT
+            default: return nil
+            }
+        }
+    }
+
+    enum Event: String, Sendable { case connected, used }
+
+    let folder: URL
+
+    /// Only the file's date matters.
+    func record(_ event: Event, by app: App) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? Data().write(to: file(event, app), options: .atomic)
+    }
+
+    func date(of event: Event, by app: App) -> Date? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file(event, app).path)
+        return attributes?[.modificationDate] as? Date
+    }
+
+    private func file(_ event: Event, _ app: App) -> URL {
+        folder.appendingPathComponent("\(app.rawValue)-\(event.rawValue)")
+    }
 }
 
 struct LibraryBridgeRequest: Codable, Equatable, Sendable {

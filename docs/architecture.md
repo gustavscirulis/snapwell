@@ -163,6 +163,10 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
 - `AIAppSetup` gives Claude a generated `.mcpb` that contains only settings and points at the
   helper. For ChatGPT it adds one table to `~/.codex/config.toml` after the user grants that folder.
   Other apps get an `mcpServers` JSON snippet to paste, or the helper path alone.
+- Settings > MCP shows Claude and ChatGPT as connected once they have started the helper, and when
+  they last got an answer from the library. The helper records both as file dates in the group container
+  (`AIAppActivity`), named by the client name in the MCP handshake. Codex counts as ChatGPT. Snapwell
+  can't tell when an app removes it.
 - Automation builds never open the real socket. Tests use temporary sockets.
 
 ## Browser extension
