@@ -55,6 +55,47 @@ curves and the shrink/fade fallback for an offscreen return target remain in pla
 
 **Analysis coordination**: AI analysis logic lives in `AnalysisCoordinator` (iOS) and `ImportService` (Mac), NOT in views. Both run one item at a time and check `MediaItem.isRemoved` after every wait, because a deleted model can't be read. Mac imports return before analysis starts; `ImportService` works through one backlog, skips unreadable files and stops on failures that affect every item. `repeatIfBusy` repeats an analysis when guidance arrives during it.
 
+**Video moments** start with a local scan of up to 600 low-resolution frames.
+Isolated large visual changes mark cuts. Motion after a pause marks a new interaction.
+Continuous movement and still scenes have no periodic boundaries. Up to 48 sections get on-device text recognition on four-frame sheets.
+Near-identical sheets reuse recognized text.
+
+AI sees up to `VideoScreens.limit` single frames per video (the "Screens per video" setting, 0 to 16,
+4 by default), sent in one request with their times. `VideoSampler.keyTimes` lists the opening and the
+strongest changes first, then the times furthest from those. Frames that look like a neighbour are skipped.
+Don't combine frames into one image for this: models describe the collage instead of the video. The answer
+is a title, one description of the whole video and chapters, which start only where the scene or task changes.
+`VideoSampler.moments` attaches chapters to the local sections they start in.
+With 0 screens or no API key, only scenes and text are found, plus Apple Intelligence when available,
+which sees one frame at a time. A provider that fails or answers unusably leaves an error to retry.
+Redo Analysis replaces earlier chapters. When it runs on the device only because of the setting or a
+missing key, it adds scenes and text but keeps an earlier description.
+Sampling can miss subtle or brief events, especially in long recordings. Existing analysis
+is preserved until the user chooses Redo Analysis from the item menu or guidance changes.
+
+An on-device pass can save moments with an empty description. `SavedAnalysis` and
+`AnalysisResult.reconciled` hold the merge rule for sidecar writes, sync and migration: the newer
+analysis wins, but such a pass never erases a description, and a newer sidecar without `moments`
+(written by an older version) doesn't remove local ones. A device with a cloud provider describes a video
+that arrived without a description once. Mac 1.1.4 and earlier rewrite sidecars without `moments`.
+
+Both apps persist the optional `moments` array (seconds, title, detail, keywords) with its
+parent analysis, including in deferred sidecar edits. Whole-video search includes the
+moment text. Opening a result starts at the first interval containing every query term.
+Matches spanning intervals and semantic-only results open normally. The scrubber groups
+related action titles and ignores unnamed scenes when any are named. It ignores raw OCR headings
+from older analyses and stores newly recognized text only as search terms.
+Chapter spacing limits clutter without creating periodic boundaries. Search markers
+retain exact interval times, including within a chapter. Tap a marker to jump to the
+match, select a segment to jump to its start or drag for continuous seeking.
+Video metadata displays the description, a horizontally scrolling strip of chapter previews and four tags by default.
+Previews use local frames from the playing asset. Selecting a preview returns to the player at the same boundary used on the scrubber. Analyses from
+before the single request hold a paragraph per sample. Only the first is shown and all remain indexed.
+
+**Analysis states**: `MediaItem.analysisPhase` drives the details in full screen on both apps, with the
+views in `Shared/AnalysisStatus.swift`. Placeholders appear only when there is nothing to show yet. Existing
+details stay readable during another analysis, and a failure says why and offers Try Again.
+
 **Apple Intelligence analysis**: `AIProvider.appleIntelligence` persists as `apple_intelligence` with the fixed model identifier `system`. `SystemAppleIntelligenceAnalyzer` is an injectable boundary around Foundation Models availability and vision prompting. On SDK 27 it passes `CGImage` attachments to `LanguageModelSession` and maps a generated structured response into the existing `AnalysisResult`; older SDKs compile the unavailable adapter while deployment targets remain iOS 17 and macOS 15. The adapter bypasses Base64 encoding, API keys, model discovery, HTTP, and network retries.
 
 Provider initialization is versioned with `aiProviderDefaultInitialization_v1`. Resolve synced settings before calling `AIProvider.initializeDefaultIfNeeded`; an existing recognized provider always wins. A new configuration chooses Apple Intelligence when the OS 27 device is eligible even if Apple Intelligence is disabled or its model is downloading, and otherwise chooses OpenAI. Synced Apple Intelligence selections remain selected on unsupported devices. Coordinators leave work unanalyzed while readiness is unavailable, refresh readiness when the app becomes active, and never fall back to a cloud provider.
@@ -282,6 +323,9 @@ and merged spaces only; unrelated files, pending imports and trash remain local.
 `AnalysisRecovery` clears stale persisted analysis flags at load while preserving IDs owned by
 the iOS coordinator. Provider services accept isolated HTTP sessions and retry delays; production
 uses the normal URL session/backoff, and task cancellation propagates on both platforms.
+OpenRouter requests for Gemini 3 Flash use minimal reasoning and a 1,200-token output limit.
+Truncation and malformed analysis share a single format retry with a 2,400-token limit for
+the affected Gemini 3 Flash request. Video sections use concise default guidance and honor Space guidance.
 Apple Intelligence tests inject analyzer fixtures instead of invoking the system model. Its output
 uses the same confidence filtering, sidecar writes, search indexing, per-space guidance, and
 sampled video-frame merge paths as remote providers.

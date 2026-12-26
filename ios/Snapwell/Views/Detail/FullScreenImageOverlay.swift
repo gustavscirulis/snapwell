@@ -148,6 +148,7 @@ private struct DetailScrollOffsetKey: PreferenceKey {
 // MARK: - Full Screen Image Overlay
 
 struct FullScreenImageOverlay: View {
+    @Environment(AppState.self) private var appState
     let incomingItems: [MediaItem]
     let orderingGeneration: Int
     let sourceRect: CGRect
@@ -190,6 +191,8 @@ struct FullScreenImageOverlay: View {
     @State private var preparedHeroTallness: CGFloat = 0
     @State private var pendingFullResImage: UIImage?
     @State private var mediaLoadStatus = MediaLoadStatus.idle
+    @State private var chapterFrame: CGRect = .zero
+    @State private var timelineFrame: CGRect = .zero
     @State private var player: AVPlayer?
     @AppStorage("videoAudioEnabled") private var playsVideoSound = true
     @State private var loadTask: Task<Void, Never>?
@@ -526,7 +529,9 @@ struct FullScreenImageOverlay: View {
 
             // 3. Current content — hero image OR settled ScrollView
             if phase == .settled || (isClosing && retainScrolledContent) {
-                settledContentView(finalFrame: settledFrame, heroFrame: finalFrame)
+                ScrollViewReader { scroll in
+                    settledContentView(finalFrame: settledFrame, heroFrame: finalFrame, scroll: scroll)
+                }
                     .offset(x: effectiveSwipeOffset)
                     .opacity(phase == .settled || heroAtDestination ? 1 : 0)
                     .animation(.easeOut(duration: 0.18), value: heroAtDestination)
@@ -636,24 +641,36 @@ struct FullScreenImageOverlay: View {
     // MARK: - Settled Content View (Phase B)
 
     @ViewBuilder
-    private func settledContentView(finalFrame: CGRect, heroFrame: CGRect) -> some View {
+    private func settledContentView(finalFrame: CGRect, heroFrame: CGRect, scroll: ScrollViewProxy) -> some View {
         let screen = CGRect(origin: .zero, size: screenSize)
         let imageBottom = heroFrame.minY + finalFrame.height
-        let compactMetadata = screen.width < 900
-        let metadataWidth = min(max(screen.width - 48, 0), compactMetadata ? 640 : 800)
+        let phoneVideo = item.isVideo && UIDevice.current.userInterfaceIdiom == .phone
+        let compactMetadata = screen.width < 900 || phoneVideo
+        let metadataMaxWidth: CGFloat = compactMetadata ? 640 : 800
+        let metadataWidth = min(max(screen.width - 48, 0), metadataMaxWidth)
         // The first viewport belongs to the media, even for small images.
         // Metadata begins just below it and is reached by scrolling.
         let metadataGap = max(56, screen.height - imageBottom + 24)
-        ScrollViewReader { scroll in
         ScrollView(.vertical) {
             VStack(spacing: 0) {
                 Spacer()
                     .frame(height: heroFrame.minY)
+                    .id(VideoChapterList.playerAnchor)
 
                 ZStack {
                     Group {
                         if item.isVideo, let player {
-                            VideoPlayer(player: player)
+                            Group {
+                                if item.videoMoments.isEmpty {
+                                    VideoPlayer(player: player)
+                                } else {
+                                    let query = appState.momentQuery(for: appState.detailHost)
+                                    ChapterPlayer(player: player, moments: item.videoMoments,
+                                                  matches: Set(item.matchingMoments(query).map(\.seconds)),
+                                                  initialDuration: item.duration ?? 0, timelineFrame: $timelineFrame)
+                                        .id(ObjectIdentifier(player))
+                                }
+                            }
                                 .frame(width: finalFrame.width * zoomScale, height: finalFrame.height * zoomScale)
                                 .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
                                     guard notification.object as? AVPlayerItem === player.currentItem else { return }
@@ -698,6 +715,8 @@ struct FullScreenImageOverlay: View {
                             comments.open(comment)
                             revealComment(with: scroll)
                         },
+                        chapterInset: compactMetadata ? (screen.width - metadataWidth) / 2 : 0,
+                        player: player, scroll: scroll, chapterFrame: $chapterFrame,
                         onRetryAnalysis: { onRetryAnalysis?(item) },
                         onSearchPattern: { pattern in searchAndClose(pattern: pattern) }
                     )
@@ -774,7 +793,6 @@ struct FullScreenImageOverlay: View {
         .scaleEffect(effectiveDismissOffset > 0 ? dismissScale : 1.0)
         .offset(y: effectiveDismissOffset - composerLift(imageFrame: displayedImageFrame(finalFrame, heroFrame: heroFrame)))
         .animation(SnapSpring.resolvedStandard, value: composerTop)
-        } // ScrollViewReader
     }
 
     // MARK: - Comments
@@ -934,7 +952,8 @@ struct FullScreenImageOverlay: View {
                 // mutations here — the view reads @GestureState via effective*
                 // computed properties. Mutating @State would schedule a second
                 // (redundant) render that fights with the synchronous one.
-                guard !gestureActive else { return }
+                guard !gestureActive, !timelineFrame.contains(value.startLocation),
+                      !chapterFrame.contains(value.startLocation) else { return }
                 gestureActive = true
 
                 let tx = value.translation.width
@@ -955,6 +974,7 @@ struct FullScreenImageOverlay: View {
                 }
             }
             .onEnded { value in
+                guard gestureActive else { return }
                 let mode = gestureMode
                 let tx = value.translation.width
                 let ty = value.translation.height
@@ -1474,7 +1494,7 @@ struct FullScreenImageOverlay: View {
             let newPlayer = AVPlayer(url: url)
             newPlayer.isMuted = !playsVideoSound
             player = newPlayer
-            newPlayer.play()
+            newPlayer.playMoment(currentItem.matchingMoments(appState.momentQuery(for: appState.detailHost)).first)
             return
         }
 

@@ -225,6 +225,28 @@ struct SyncServiceIntegrationTests {
         #expect(result.provider == "synced")
     }
 
+    @Test("Chapters found on device sync without a description", arguments: [false, true])
+    @MainActor func syncImportsLocalVideoMoments(existingItem: Bool) async throws {
+        let id = "local-moments"
+        if existingItem {
+            context.insert(MediaItem(id: id, mediaType: .video, filename: "\(id).mov", width: 800, height: 600, duration: 20))
+            context.saveOrLog()
+        }
+        let moments = [VideoMoment(seconds: 4, title: "Scene 1", detail: "", keywords: "checkout")]
+        try IntegrationTestSupport.writeSidecarJSON(
+            IntegrationTestSupport.makeSidecar(id: id, type: "video", imageContext: "", moments: moments,
+                                               imageSummary: "Scene 1", analyzedAt: .now, duration: 20),
+            to: tempRoot
+        )
+        try IntegrationTestSupport.createDummyMedia(id: id, ext: "mov", in: tempRoot)
+
+        await SyncService().sync(rootURL: tempRoot, context: context)
+
+        let item = try #require(try context.fetch(FetchDescriptor<MediaItem>()).first)
+        #expect(item.analysisResult?.moments == moments)
+        #expect(item.matchingMoments("checkout").map(\.seconds) == [4])
+    }
+
     @Test("Sidecar with spaceIds assigns Spaces to new item")
     @MainActor func syncAssignsSpaceToNewItem() async throws {
         let space = Space(id: "sp-1", name: "Screenshots", order: 0)
@@ -395,6 +417,32 @@ struct SyncServiceIntegrationTests {
 
         #expect(item.analysisResult?.imageContext == "Analysis completed on Mac")
         #expect(item.analysisError == nil)
+    }
+
+    @Test("Scenes without a description keep the error that says why", arguments: [true, false])
+    @MainActor func syncKeepsErrorWithoutDescription(alreadySynced: Bool) async throws {
+        let analysisDate = Date()
+        let moments = [VideoMoment(seconds: 0, title: "Scene 1", detail: "", keywords: "")]
+        let item = MediaItem(id: "undescribed", mediaType: .video, filename: "undescribed.mov", width: 800, height: 600, duration: 20)
+        if alreadySynced {
+            item.analysisResult = AnalysisResult(imageContext: "", imageSummary: "Scene 1", patterns: [], moments: moments,
+                                                 analyzedAt: analysisDate, provider: "synced", model: "icloud-sync")
+        }
+        item.analysisError = "You appear to be offline."
+        context.insert(item)
+        context.saveOrLog()
+        try IntegrationTestSupport.writeSidecarJSON(
+            IntegrationTestSupport.makeSidecar(id: item.id, type: "video", imageContext: "", moments: moments,
+                                               imageSummary: "Scene 1", analyzedAt: analysisDate, duration: 20),
+            to: tempRoot
+        )
+        try IntegrationTestSupport.createDummyMedia(id: item.id, ext: "mov", in: tempRoot)
+
+        await SyncService().sync(rootURL: tempRoot, context: context)
+
+        #expect(item.analysisError == "You appear to be offline.")
+        #expect(item.analysisResult?.moments == moments)
+        #expect(!item.awaitsDescription)
     }
 
     @Test("Keeps local analysis when it's newer than remote")

@@ -1072,6 +1072,7 @@ struct ContentView: View {
                     imageContext: ctx,
                     imageSummary: summary,
                     patterns: patterns,
+                    moments: info.moments,
                     analyzedAt: info.analyzedAt ?? .now,
                     provider: provider,
                     model: model

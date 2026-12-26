@@ -272,4 +272,5 @@ final class MediaStorageService: Sendable {
 
 extension Notification.Name {
     static let originalDownloaded = Notification.Name("originalDownloaded")
+    static let thumbnailsRegenerated = Notification.Name("thumbnailsRegenerated")
 }

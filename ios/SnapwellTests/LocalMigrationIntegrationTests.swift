@@ -256,6 +256,20 @@ struct LocalMigrationIntegrationTests {
         }
     }
 
+    @Test("Newer local analysis from a version without chapters keeps the ones in iCloud")
+    func analysisMergeKeepsChapters() async throws {
+        try await withRoots { local, cloud, defaults in
+            try stage(local, json: sidecar(type: "video", summary: "Local", analyzedAt: "2026-10-25T00:00:00Z"), ext: "mp4")
+            var remote = try JSONSerialization.jsonObject(with: sidecar(type: "video", summary: "Cloud", analyzedAt: "2026-10-24T00:00:00Z")) as! [String: Any]
+            remote["moments"] = [["seconds": 0, "title": "Open", "detail": "Slides", "keywords": ""] as [String: Any]]
+            try stage(cloud, json: JSONSerialization.data(withJSONObject: remote), ext: "mp4")
+            await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
+            let merged = try JSONSerialization.jsonObject(with: Data(contentsOf: cloud.appendingPathComponent("metadata/item.json"))) as! [String: Any]
+            #expect(merged["imageSummary"] as? String == "Local")
+            #expect((merged["moments"] as? [[String: Any]])?.first?["title"] as? String == "Open")
+        }
+    }
+
     private func stage(_ root: URL, json: Data, ext: String = "png") throws {
         try Data([1, 2, 3]).write(to: root.appendingPathComponent("images/item.\(ext)"))
         try json.write(to: root.appendingPathComponent("metadata/item.json"))

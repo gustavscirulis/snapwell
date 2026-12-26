@@ -86,6 +86,7 @@ struct AISettingsView: View {
                 }
 
                 Section("Video") {
+                    VideoScreensSetting()
                     Toggle("Play video with sound", isOn: $playsVideoSound)
                 }
 

@@ -211,6 +211,7 @@ struct DeletedItemInfo {
 
     // Snapshot of analysis data — stored as plain values, NOT a reference to
     // the SwiftData @Model object, which becomes invalid after deletion.
+    var moments: [VideoMoment]? = nil
     let imageContext: String?
     let imageSummary: String?
     let patterns: [PatternTag]?
@@ -235,6 +236,7 @@ struct DeletedItemInfo {
             analysisProvider: analysis?.provider,
             analysisModel: analysis?.model
         )
+        snapshot.moments = analysis?.moments
         snapshot.createdAt = item.createdAt
         snapshot.sourceId = item.sourceId
         snapshot.sourceURL = item.sourceURL

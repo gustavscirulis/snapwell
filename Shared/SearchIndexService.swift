@@ -85,7 +85,7 @@ final class SearchIndexService {
 
     /// Compose searchable text from analysis result fields.
     private nonisolated static func searchableText(from result: AnalysisResult) -> String {
-        "\(result.imageSummary) \(result.patterns.map(\.name).joined(separator: " ")) \(result.imageContext)"
+        "\(result.imageSummary) \(result.patterns.map(\.name).joined(separator: " ")) \(result.imageContext) \(result.moments?.map(\.text).joined(separator: " ") ?? "")"
     }
 
     private func searchableText(of item: MediaItem) -> String {
@@ -141,6 +141,19 @@ final class SearchIndexService {
         return result
     }
 
+    /// Only jump when every query term occurs in the same interval.
+    nonisolated static func matchingMoments(_ moments: [VideoMoment], query: String) -> [VideoMoment] {
+        let terms = tokenize(query)
+        guard !terms.isEmpty else { return [] }
+        let spellings = terms.map(forms)
+        return moments.filter { moment in
+            let words = tokenize(moment.text)
+            return terms.indices.allSatisfy { i in
+                words.contains { spellings[i].contains($0) || $0.hasPrefix(terms[i]) }
+            }
+        }
+    }
+
     private nonisolated static func wordPairs(_ tokens: [String]) -> [Int] {
         let words = tokens.map(singular)
         return zip(words, words.dropFirst()).map { first, second in
@@ -156,6 +169,7 @@ final class SearchIndexService {
         if let result = item.analysisResult {
             hasher.combine(result.imageSummary)
             hasher.combine(result.imageContext)
+            hasher.combine(item.videoMoments)
             hasher.combine(result.patterns.map(\.name))
         }
         hasher.combine(item.isVideo ? item.embeddedVideoMetadata : nil)
@@ -286,6 +300,11 @@ final class SearchIndexService {
         var termFreqs: [String: Double] = [:]
         var pairs = Set<Int>()
         if let result = item.analysisResult {
+            for moment in item.videoMoments {
+                let tokens = Self.tokenize(moment.text)
+                pairs.formUnion(Self.wordPairs(tokens))
+                for token in tokens { termFreqs[token, default: 0] += contextWeight }
+            }
             let patterns = result.patterns.map { Self.tokenize($0.name) }
             let patternTokens = patterns.flatMap { $0 }
             let summaryTokens = Self.tokenize(result.imageSummary)
