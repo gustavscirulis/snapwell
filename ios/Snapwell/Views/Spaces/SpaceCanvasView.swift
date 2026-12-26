@@ -330,15 +330,7 @@ struct SpaceCanvasView: View {
             pan: { camera.pan(by: $0) },
             zoom: { factor, point in camera.zoom(by: factor, at: point) },
             isFitted: { camera.isFitted },
-            menu: menu(for:),
-            preview: { id in
-                guard let item = item(id), let placement = placements[id] else { return nil }
-                let rect = placement.rect(aspectRatio: item.gridAspectRatio)
-                return (
-                    CanvasPicture(item).cachedImage(gridPixelWidth: gridPixelWidth), camera.toView(rect),
-                    CanvasGeometry.cornerRadius(width: rect.width) * camera.zoom
-                )
-            }
+            menu: menu(for:)
         )
     }
 

@@ -834,16 +834,21 @@ final class SnapwellUITests: XCTestCase {
         waitForStillFrame(card)
         captureGridScreenshot("Canvas after Tidy Up")
 
-        // Held without moving, the picture shows its menu.
+        // The first tap selects, and the second opens.
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        captureGridScreenshot("Canvas with a selected picture")
+
+        // Held and let go without moving, the picture shows its menu and stays in place.
+        let beforeHolding = card.frame
         card.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Redo Analysis"].waitForExistence(timeout: 10))
         captureGridScreenshot("Canvas with a menu")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         XCTAssertTrue(app.buttons["Redo Analysis"].waitForNonExistence(timeout: 10))
+        waitForStillFrame(card)
+        XCTAssertEqual(card.frame.minX, beforeHolding.minX, accuracy: 1)
+        XCTAssertEqual(card.frame.minY, beforeHolding.minY, accuracy: 1)
 
-        // The first tap selects, and the second opens.
-        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        captureGridScreenshot("Canvas with a selected picture")
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let close = app.buttons["Close"]
         XCTAssertTrue(close.waitForExistence(timeout: 30))
