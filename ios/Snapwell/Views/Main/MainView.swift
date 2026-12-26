@@ -31,6 +31,7 @@ struct MainView: View {
     @State private var renameSpaceName = ""
     @State private var renameSpaceId: String?
     @State private var nudgeMetrics = NudgeSheetMetrics()
+    @State private var savingCanvases: Task<Void, Never>?
     private let nudges = NudgeStore()
 
     // MARK: - Filtering
@@ -240,6 +241,7 @@ struct MainView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
+                savingCanvases?.cancel()
                 Task { await loadContent() }
             } else if newPhase == .background {
                 finishSavingCanvases()
@@ -633,9 +635,10 @@ struct MainView: View {
     }
 
     /// A Space's first canvas also waits for iCloud. Uses the time iOS gives a closed app, and what
-    /// can't be saved in it is saved at the next launch.
+    /// can't be saved in it is saved when the app is next opened.
     private func finishSavingCanvases() {
         let store = SpaceCanvasStore.shared
+        savingCanvases?.cancel()
         guard store.hasUnsavedChanges else { return }
         var task = UIBackgroundTaskIdentifier.invalid
         func end() {
@@ -644,8 +647,8 @@ struct MainView: View {
             task = .invalid
         }
         task = UIApplication.shared.beginBackgroundTask(withName: "Save canvas") { end() }
-        Task { @MainActor in
-            while store.hasUnsavedChanges, task != .invalid {
+        savingCanvases = Task { @MainActor in
+            while store.hasUnsavedChanges, task != .invalid, !Task.isCancelled {
                 store.saveUnsavedEdits()
                 guard store.hasUnsavedChanges else { break }
                 try? await Task.sleep(for: .seconds(3))

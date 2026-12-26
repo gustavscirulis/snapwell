@@ -141,7 +141,7 @@ struct SpaceCanvasView: View {
                                 interaction: interaction,
                                 onOpen: { open(id) },
                                 onResize: { factor in resize(id, by: factor) },
-                                otherActions: { accessibilityActions(for: id) }
+                                otherActions: { accessibilityActions(for: item) }
                             )
                             .transition(.opacity)
                             // The selected picture comes forward, as on the Mac.
@@ -426,8 +426,10 @@ struct SpaceCanvasView: View {
     }
 
     /// What dragging and the menu do, for people who can't use them.
-    private func accessibilityActions(for id: String) -> [CanvasAccessibilityAction] {
-        guard let item = item(id) else { return [] }
+    private func accessibilityActions(for item: MediaItem) -> [CanvasAccessibilityAction] {
+        guard !item.isRemoved else { return [] }
+        let id = item.id
+        let itemSpaces = Set(item.spaces.map(\.id))
         func move(_ name: String, _ dx: Double, _ dy: Double) -> CanvasAccessibilityAction {
             CanvasAccessibilityAction(name: name) {
                 guard var placement = placements[id] else { return }
@@ -439,11 +441,14 @@ struct SpaceCanvasView: View {
         func action(_ name: String, _ run: @escaping (MediaItem) -> Void) -> CanvasAccessibilityAction {
             CanvasAccessibilityAction(name: name) { if let item = self.item(id) { run(item) } }
         }
-        let spaceActions = spaces.map { space in
+        var spaceActions = spaces.map { space in
             let spaceId = space.id
-            return action(item.belongs(to: spaceId) ? "Remove from \(space.name)" : "Add to \(space.name)") { _ in
+            return action(itemSpaces.contains(spaceId) ? "Remove from \(space.name)" : "Add to \(space.name)") { _ in
                 onAssignToSpace(id, spaceId)
             }
+        }
+        if !itemSpaces.isEmpty {
+            spaceActions.append(action("Remove from All Spaces") { _ in onAssignToSpace(id, nil) })
         }
         return [
             move("Move Left", -80, 0), move("Move Right", 80, 0), move("Move Up", 0, -80), move("Move Down", 0, 80),

@@ -86,7 +86,7 @@ Snapwell chose have `editedAt` 0, so any edit replaces them. Nothing is written 
 layout, a file that isn't downloaded is never replaced, and a damaged file is left alone. Edits that can't
 be saved yet are kept in `UserDefaults` and retried, also after a relaunch. As with `spaces.json`, a first
 file waits a minute in case iCloud hasn't listed an existing one; on iOS, leaving the app before that can
-delay it until the next launch. An open canvas checks its file every two
+delay it until the app is next opened. An open canvas checks its file every two
 seconds, so another device's changes appear in it. Entries of items that left the Space, and files of
 deleted Spaces, stay so that Undo puts them back in place. Layouts saved while iCloud was unavailable are
 merged in at launch, and on iOS also when iCloud becomes available. Whether a Space opens as a canvas is

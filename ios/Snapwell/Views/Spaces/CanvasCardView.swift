@@ -139,7 +139,10 @@ struct CanvasCardView: View {
             .accessibilityAction(named: "Make Larger") { onResize(1.2) }
             .accessibilityAction(named: "Make Smaller") { onResize(1 / 1.2) }
             .accessibilityActions {
-                ForEach(otherActions(), id: \.name) { action in Button(action.name, action: action.run) }
+                // Spaces can share a name.
+                ForEach(Array(otherActions().enumerated()), id: \.offset) { _, action in
+                    Button(action.name, action: action.run)
+                }
             }
             .accessibilityHidden(isHidden)
             .background { CanvasDetailReader(camera: camera, frame: frame, detail: $detail) }
