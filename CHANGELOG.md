@@ -52,6 +52,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 ### iOS
 
 - [ios-image-comments] Comment on a part of an image to remember why you saved it. Touch and hold in full screen, then find the image again by searching for your words. Comments sync between your devices.
+- [ios-search-keyboard] Close the keyboard when you open a search result, so it doesn't cover the image.
 - [ios-space-canvas] Arrange a Space on a canvas on your iPhone too. Hold an image to move it, resize the selected one from its corner, and pinch to zoom. Layouts are shared with your Mac.
 - [search-close-words-ios] Find items with singular and plural words, and rank items where your words appear together or match in meaning first.
 - [ios-delete-during-analysis] Delete an item during analysis without leaving its details behind.

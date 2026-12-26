@@ -578,6 +578,8 @@ struct MainView: View {
 
     private func handleItemSelected(_ item: MediaItem, _ rect: CGRect, _ thumb: UIImage?, host: DetailHost) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        // The keyboard of a search would cover the image and its comments.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         appState.detailHost = host
         // A search that found a comment shows it.
         let query = appState.searchQuery(for: host, usesSearchTab: supportsDedicatedSearchTab)

@@ -21,6 +21,8 @@ SOURCES = [
     'macos/Snapwell/Services/MediaStorageService.swift',
     'macos/Snapwell/Services/LibraryAvailability.swift',
     'Shared/SearchIndexService.swift',
+    'Shared/SimilarItems.swift',
+    'Shared/ImageLooks.swift',
     'Shared/Comments/ImageCommentFiles.swift',
     'Shared/Comments/ImageCommentStore.swift',
     'macos/Snapwell/Services/ImageCommentLibrary.swift',

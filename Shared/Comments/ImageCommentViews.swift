@@ -13,6 +13,17 @@ private enum CommentMetrics {
     #endif
 }
 
+private enum CommentColor {
+    #if os(macOS)
+    static let activePin = Color.accentColor
+    static let saveArrow = Color.white
+    #else
+    // The app's tint is almost white in dark mode, like the other pins and a white arrow.
+    static let activePin = Color.black
+    static let saveArrow = Color(uiColor: .systemBackground)
+    #endif
+}
+
 private enum CommentMotion {
     static func spring(reduced: Bool) -> Animation {
         reduced ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.75)
@@ -128,7 +139,7 @@ struct ImageCommentPins: View {
             session.open(isActive ? nil : comment)
         } label: {
             shape
-                .fill(isActive ? Color.accentColor : .white)
+                .fill(isActive ? CommentColor.activePin : .white)
                 .overlay { shape.strokeBorder(isActive ? Color.white : .black.opacity(0.08), lineWidth: isActive ? 1.5 : 0.5) }
                 .frame(width: CommentMetrics.pin, height: CommentMetrics.pin)
                 .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
@@ -354,7 +365,7 @@ private struct ImageCommentEditor: View {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 26))
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, isEmpty ? Color.secondary.opacity(0.5) : .accentColor)
+                    .foregroundStyle(CommentColor.saveArrow, isEmpty ? Color.secondary.opacity(0.5) : .accentColor)
                     #if os(iOS)
                     .frame(width: 44, height: 44)
                     .padding(-9)
