@@ -16,6 +16,34 @@ struct MasonryColumn: Identifiable {
 
 @MainActor
 enum MasonryLayout {
+    static let spacing: CGFloat = 16
+    static let horizontalPadding: CGFloat = 24
+    static let verticalPadding: CGFloat = 24
+
+    static func columns(preferred: Int, width: CGFloat) -> (count: Int, width: CGFloat) {
+        let availableWidth = width - horizontalPadding * 2
+        let count = GridColumnPreferences.effectiveColumns(
+            preferred: preferred, availableWidth: availableWidth, minimumItemWidth: 120, spacing: spacing
+        )
+        return (count, max(1, (availableWidth - spacing * CGFloat(count - 1)) / CGFloat(count)))
+    }
+
+    /// Where the grid shows each item when it's scrolled to the top.
+    static func frames(of items: [MediaItem], preferredColumnCount: Int, width: CGFloat) -> [String: CGRect] {
+        let (count, columnWidth) = columns(preferred: preferredColumnCount, width: width)
+        var frames: [String: CGRect] = [:]
+        for column in distribute(items, columns: count, columnWidth: columnWidth, spacing: spacing) {
+            let x = horizontalPadding + CGFloat(column.id) * (columnWidth + spacing)
+            var y = verticalPadding
+            for item in column.items {
+                let height = columnWidth / item.gridAspectRatio
+                frames[item.id] = CGRect(x: x, y: y, width: columnWidth, height: height)
+                y += height + spacing
+            }
+        }
+        return frames
+    }
+
     /// Shortest-column-first packing. Heights are in points, matching `GridItemView.height`.
     static func columnAssignments(itemHeights: [CGFloat], columns: Int, spacing: CGFloat) -> [Int] {
         let count = max(1, columns)
@@ -43,7 +71,7 @@ enum MasonryLayout {
         columnWidth: CGFloat,
         spacing: CGFloat
     ) -> [MasonryColumn] {
-        let live = items.filter { !$0.isDeleted }
+        let live = items.filter { !$0.isRemoved }
         let assignments = columnAssignments(
             itemHeights: live.map { columnWidth / $0.gridAspectRatio },
             columns: columns,

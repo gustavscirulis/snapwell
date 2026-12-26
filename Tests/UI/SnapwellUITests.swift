@@ -709,6 +709,78 @@ final class SnapwellUITests: XCTestCase {
     #endif
 
     #if os(macOS)
+    func testSpaceCanvasMovesResizesAndRestoresItems() {
+        launch("library")
+        app.typeKey("2", modifierFlags: .command)
+        let canvasButton = app.toolbars.radioButtons["Canvas"]
+        XCTAssertTrue(canvasButton.waitForExistence(timeout: 30))
+        canvasButton.click()
+        XCTAssertTrue(app.descendants(matching: .any)["space-canvas"].waitForExistence(timeout: 30))
+
+        let card = media("fixture-orange")
+        waitForStillFrame(card)
+        let start = card.frame
+        attachMacWindow("Canvas")
+
+        let center = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 90, dy: 130)),
+                     withVelocity: .slow, thenHoldForDuration: 0.3)
+        waitForStillFrame(card)
+        let moved = card.frame
+        XCTAssertGreaterThan(moved.minX, start.minX + 50)
+        XCTAssertGreaterThan(moved.minY, start.minY + 90)
+        attachMacWindow("Canvas after moving")
+
+        // The corner grabber shows while the pointer is on the picture.
+        let corner = card.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+        corner.hover()
+        attachMacWindow("Canvas with the pointer on a corner")
+        corner.click(forDuration: 0.1, thenDragTo: corner.withOffset(CGVector(dx: -120, dy: -90)),
+                     withVelocity: .slow, thenHoldForDuration: 0.3)
+        waitForStillFrame(card)
+        XCTAssertLessThan(card.frame.width, moved.width - 60)
+        attachMacWindow("Canvas after resizing")
+
+        app.typeKey("z", modifierFlags: .command)
+        waitForStillFrame(card)
+        XCTAssertEqual(card.frame.width, moved.width, accuracy: 3)
+        app.typeKey("z", modifierFlags: .command)
+        waitForStillFrame(card)
+        XCTAssertEqual(card.frame.minX, start.minX, accuracy: 3)
+        XCTAssertEqual(card.frame.minY, start.minY, accuracy: 3)
+
+        app.toolbars.buttons["Tidy Up"].click()
+        waitForStillFrame(card)
+        attachMacWindow("Canvas after Tidy Up")
+
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleClick()
+        let back = app.buttons["Back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 30))
+        back.click()
+
+        let gridButton = app.toolbars.radioButtons["Grid"]
+        XCTAssertTrue(gridButton.waitForExistence(timeout: 30))
+        gridButton.click()
+        let left = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: app.descendants(matching: .any)["space-canvas"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: 30), .completed)
+        XCTAssertTrue(card.waitForExistence(timeout: 30))
+    }
+
+    /// Waits until springs have come to rest.
+    private func waitForStillFrame(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 30))
+        var previous = CGRect.null
+        for _ in 0..<40 {
+            let frame = element.frame
+            if frame == previous { return }
+            previous = frame
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        XCTFail("Expected \(element.identifier) to come to rest")
+    }
+
     func testMacZoomUpdatesTheSettingsSelection() {
         launch("grid")
         openGridSettings()

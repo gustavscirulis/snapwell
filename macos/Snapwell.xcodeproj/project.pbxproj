@@ -156,6 +156,13 @@
 		F8B4355C9F1B2533DB22B3CA /* ModelDiscoveryScoringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C67A00EB7CEFFA7301DA40E /* ModelDiscoveryScoringTests.swift */; };
 		FC3BD974ABE5EEE5B90B8DB7 /* SpaceGuidanceResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D48083A06C75DA2A6BF76061 /* SpaceGuidanceResolverTests.swift */; };
 		FC902B3B364D11D31A865551 /* ImportQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6683990E2AFFB29041AC69B /* ImportQueue.swift */; };
+		4D83136A81F0561236530E51 /* SpaceCanvasGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D62C3F9BE5D4D99B2AF42C /* SpaceCanvasGeometry.swift */; };
+		ACBD0272DEEEBBDD7011828C /* SpaceCanvasLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB8F446C72769D4FEEC9925B /* SpaceCanvasLayout.swift */; };
+		62DD991BB497279275110F21 /* SpaceCanvasStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77809EF13AF4AEA437283F25 /* SpaceCanvasStore.swift */; };
+		B09996897A0A3591725203AF /* CanvasCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED3917911568F36C53158797 /* CanvasCamera.swift */; };
+		D053FA26EE7F19E7B9989738 /* CanvasCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0E9FE4775E1F545AAD47824 /* CanvasCardView.swift */; };
+		5DC9660AFB055B6CC0CAA4BB /* SpaceCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D55BB60CB582BB89994991C /* SpaceCanvasView.swift */; };
+		AC15DB6B29A7BB144FABD728 /* SpaceCanvasTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5660D152F83FD9C9C0119109 /* SpaceCanvasTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -349,6 +356,13 @@
 		FDC3A4365BE9BE0ABBB34470 /* MediaItemContextMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaItemContextMenu.swift; sourceTree = "<group>"; };
 		FE63F766C86D6562165C6B5B /* MasonryGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonryGridView.swift; sourceTree = "<group>"; };
 		FF29A422FD46F59996D16A80 /* LibraryBridgeProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBridgeProtocol.swift; sourceTree = "<group>"; };
+		88D62C3F9BE5D4D99B2AF42C /* SpaceCanvasGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasGeometry.swift; sourceTree = "<group>"; };
+		DB8F446C72769D4FEEC9925B /* SpaceCanvasLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasLayout.swift; sourceTree = "<group>"; };
+		77809EF13AF4AEA437283F25 /* SpaceCanvasStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasStore.swift; sourceTree = "<group>"; };
+		ED3917911568F36C53158797 /* CanvasCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasCamera.swift; sourceTree = "<group>"; };
+		A0E9FE4775E1F545AAD47824 /* CanvasCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasCardView.swift; sourceTree = "<group>"; };
+		6D55BB60CB582BB89994991C /* SpaceCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasView.swift; sourceTree = "<group>"; };
+		5660D152F83FD9C9C0119109 /* SpaceCanvasTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -392,6 +406,7 @@
 			children = (
 				C5AFC44A5BE22928EF42F559 /* ContentView */,
 				C1DBBF56B275D6D4C0C4E9E8 /* Detail */,
+				C775AD67449E0EAD995B08C1 /* Canvas */,
 				460ABBC07486C664D1289B52 /* Grid */,
 				785AC877DF0D9DEDD46687F5 /* Settings */,
 				374703B13131CE6457B571D0 /* Shared */,
@@ -448,6 +463,9 @@
 				29BE00279D95DAE96324E950 /* MigrationService.swift */,
 				EFBBF7263CF1EFC629542400 /* ModelDiscoveryService.swift */,
 				3293AF2FF05A0660C95657DD /* OllamaClient.swift */,
+				88D62C3F9BE5D4D99B2AF42C /* SpaceCanvasGeometry.swift */,
+				DB8F446C72769D4FEEC9925B /* SpaceCanvasLayout.swift */,
+				77809EF13AF4AEA437283F25 /* SpaceCanvasStore.swift */,
 				0E0B14B50F0EC6D671E7175C /* SpaceIconSuggestionCoordinator.swift */,
 				B3C7D6BDE64499A922C65B66 /* SpaceIconSuggestionService.swift */,
 				2A866EB28232DDBA8FF6E305 /* SyncWatcher.swift */,
@@ -473,6 +491,16 @@
 			);
 			name = Compatibility;
 			path = ../Tests/Compatibility;
+			sourceTree = "<group>";
+		};
+		C775AD67449E0EAD995B08C1 /* Canvas */ = {
+			isa = PBXGroup;
+			children = (
+				ED3917911568F36C53158797 /* CanvasCamera.swift */,
+				A0E9FE4775E1F545AAD47824 /* CanvasCardView.swift */,
+				6D55BB60CB582BB89994991C /* SpaceCanvasView.swift */,
+			);
+			path = Canvas;
 			sourceTree = "<group>";
 		};
 		460ABBC07486C664D1289B52 /* Grid */ = {
@@ -620,6 +648,7 @@
 				C9158618655DF9A31EC391C5 /* SearchIndexServiceTests.swift */,
 				59D652013CA2BEF549626D91 /* SidecarCodableTests.swift */,
 				D48083A06C75DA2A6BF76061 /* SpaceGuidanceResolverTests.swift */,
+				5660D152F83FD9C9C0119109 /* SpaceCanvasTests.swift */,
 				729C522CB232937B853EC475 /* SpaceIconSuggestionTests.swift */,
 				5D2D009BFB5C69AF68B36136 /* SyncWatcherDataTests.swift */,
 				2D9DF7EE164F28B816E94079 /* SyncWatcherIntegrationTests.swift */,
@@ -931,6 +960,12 @@
 				918B1E971BFF69B8C168060C /* PromptsSettingsTab.swift in Sources */,
 				DF52D5A3D1BBA9F39FD16A19 /* RemoteMediaDownload.swift in Sources */,
 				C575DC5C8906A8F7AAA60F71 /* SearchIndexService.swift in Sources */,
+				4D83136A81F0561236530E51 /* SpaceCanvasGeometry.swift in Sources */,
+				ACBD0272DEEEBBDD7011828C /* SpaceCanvasLayout.swift in Sources */,
+				62DD991BB497279275110F21 /* SpaceCanvasStore.swift in Sources */,
+				B09996897A0A3591725203AF /* CanvasCamera.swift in Sources */,
+				D053FA26EE7F19E7B9989738 /* CanvasCardView.swift in Sources */,
+				5DC9660AFB055B6CC0CAA4BB /* SpaceCanvasView.swift in Sources */,
 				8174165A5186645E5E802A8A /* SelectionBadge.swift in Sources */,
 				1378BCD1011B8782BC0D3D4B /* SettingsView.swift in Sources */,
 				0AA848F3AAF9089E7D181261 /* ShareStagingStore.swift in Sources */,
@@ -1016,6 +1051,7 @@
 				AF79883CA6AEB1589AD87A99 /* SharedSidecarTests.swift in Sources */,
 				E239F77DF123F26347EEE0CB /* SidecarCodableTests.swift in Sources */,
 				FC3BD974ABE5EEE5B90B8DB7 /* SpaceGuidanceResolverTests.swift in Sources */,
+				AC15DB6B29A7BB144FABD728 /* SpaceCanvasTests.swift in Sources */,
 				C662C4708DC5DCEF1641D390 /* SpaceIconSuggestionTests.swift in Sources */,
 				77D68C3939FCD07D216BC612 /* SwiftDataTestSupport.swift in Sources */,
 				37B1C871D1B2D3477B84ED79 /* SyncWatcherDataTests.swift in Sources */,

@@ -33,6 +33,11 @@ struct ContentView: View {
     @State private var isSearchFieldPresented = false
     @State private var shareAnchorView: NSView?
     @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
+    @State private var canvasStore = SpaceCanvasStore.shared
+    @State private var canvasToolbar = CanvasToolbarState()
+    /// The Space whose canvas or grid was just switched on, so that its pictures glide there.
+    @State private var canvasSwitchSpaceId: String?
+    @State private var leavingCanvasSpaceId: String?
 
     #if DEBUG
     @AppStorage("debugSimulateEmptyState") private var debugSimulateEmptyState = false
@@ -156,8 +161,9 @@ struct ContentView: View {
                 // Floating video layer — grid hover previews only
                 FloatingVideoLayer(onDelete: { ids in deleteItems(ids) })
 
-                // Selection badge
-                if !appState.selectedIds.isEmpty && appState.detailItem == nil {
+                // Selection badge. On a canvas, one selected picture speaks for itself.
+                if !appState.selectedIds.isEmpty && appState.detailItem == nil
+                    && !(appState.selectedIds.count == 1 && appState.activeSpaceId.map(isShowingCanvas) == true) {
                     VStack {
                         Spacer()
                         SelectionBadge(count: appState.selectedIds.count)
@@ -197,6 +203,30 @@ struct ContentView: View {
                     }
                 }
             }
+            if let spaceId = appState.activeSpaceId, appState.detailItem == nil, !isSearchActive, !filteredItems.isEmpty {
+                // Before the switch, so that it stays under the pointer when these appear.
+                if canvasToolbar.isAvailable, canvasStore.showsCanvas(spaceId) {
+                    if canvasToolbar.showsShowAll {
+                        ToolbarItem(placement: .primaryAction) {
+                            canvasButton("Show All", action: .showAll)
+                                .help("Fit every picture in the window")
+                        }
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        canvasButton("Tidy Up", action: .tidyUp)
+                            .help("Line up the pictures in each group")
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Picker("View", selection: showsCanvas(spaceId)) {
+                        Label("Grid", systemImage: "square.grid.2x2").tag(false)
+                        Label("Canvas", systemImage: "rectangle.on.rectangle.angled").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelStyle(.iconOnly)
+                    .help("Show this Space as a grid or a canvas")
+                }
+            }
             if let detailId = appState.detailItem {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -210,6 +240,11 @@ struct ContentView: View {
                 }
             }
         }
+        .onChange(of: appState.activeSpaceId) {
+            canvasSwitchSpaceId = nil
+            leavingCanvasSpaceId = nil
+        }
+        .onChange(of: isSearchActive) { canvasSwitchSpaceId = nil }
         .onChange(of: isDragTargeted) { _, targeted in
             if !targeted {
                 appState.isDraggingFromApp = false
@@ -316,6 +351,7 @@ struct ContentView: View {
             MediaStorageService.shared.emptyOldTrash()
             MigrationService.migrateIfNeeded(context: modelContext)
             await MigrationService.moveLocalLibraryToiCloud()
+            canvasStore.saveUnsavedEdits()
             await DataCleanupService.migrateVideoDimensions(context: modelContext)
 
             // Sync items that arrived via iCloud while app was closed
@@ -355,6 +391,7 @@ struct ContentView: View {
             for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
                 KeySyncService.syncFromiCloud()
                 await syncWatcher.resyncFromDisk()
+                canvasStore.saveUnsavedEdits()
                 ImportQueue.shared.scan(context: modelContext)
                 PageCaptureInbox.shared.start(context: modelContext)
                 PageCaptureServer.shared.update()
@@ -454,20 +491,31 @@ struct ContentView: View {
         } else if items.isEmpty && appState.activeSpaceId != nil {
             EmptyStateView(mode: .spaceLevel, isDragTargeted: isDragTargeted)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let spaceId = appState.activeSpaceId, !isSearchActive,
+                  canvasStore.showsCanvas(spaceId) || leavingCanvasSpaceId == spaceId {
+            SpaceCanvasView(
+                spaceId: spaceId,
+                items: items,
+                spaces: spaces,
+                preferredColumnCount: gridColumns.preferredColumnCount,
+                entersFromGrid: canvasSwitchSpaceId == spaceId,
+                toolbar: canvasToolbar,
+                isLeaving: leavingCanvasSpaceId == spaceId,
+                onLeft: { if leavingCanvasSpaceId == spaceId { leavingCanvasSpaceId = nil } },
+                onSelect: openDetail,
+                onDelete: deleteItems,
+                onChangeSpaceMembership: updateSpaceMembership,
+                onRetryAnalysis: retryAnalysis,
+                onShare: { ids, frame in shareItems(ids, sourceFrame: frame) }
+            )
+            .id(spaceId)
         } else {
             MasonryGridView(
                 items: items,
                 preferredColumnCount: gridColumns.preferredColumnCount,
                 spaces: spaces,
                 activeSpaceId: appState.activeSpaceId,
-                onSelect: { id, frame, openingImage in
-                    videoPreview.stopPreview()
-                    appState.detailSourceFrame = frame
-                    appState.detailOpeningImage = openingImage
-                    appState.detailGridTarget = DetailGridTarget(itemID: id, frame: frame)
-                    appState.detailHidesSource = true
-                    appState.detailItem = id
-                },
+                onSelect: openDetail,
                 onToggleSelect: { id in appState.toggleSelection(id) },
                 onShiftSelect: { id in
                     appState.rangeSelect(
@@ -483,6 +531,36 @@ struct ContentView: View {
                 coordinateSpaceName: "gridContent",
                 scrollResetToken: searchGeneration
             )
+        }
+    }
+
+    private func openDetail(_ id: String, from frame: CGRect, image: NSImage?) {
+        videoPreview.stopPreview()
+        appState.detailSourceFrame = frame
+        appState.detailOpeningImage = image
+        appState.detailGridTarget = DetailGridTarget(itemID: id, frame: frame)
+        appState.detailHidesSource = true
+        appState.detailItem = id
+    }
+
+    private func canvasButton(_ title: String, action: CanvasToolbarState.Action) -> some View {
+        Button { canvasToolbar.requested = action } label: {
+            // The toolbar leaves too little room beside a text label.
+            Text(title).padding(.horizontal, 8)
+        }
+    }
+
+    private func showsCanvas(_ spaceId: String) -> Binding<Bool> {
+        Binding {
+            canvasStore.showsCanvas(spaceId)
+        } set: { shows in
+            guard shows != canvasStore.showsCanvas(spaceId), leavingCanvasSpaceId == nil else { return }
+            videoPreview.stopPreview()
+            appState.clearSelection()
+            canvasSwitchSpaceId = spaceId
+            // The canvas stays until its pictures are back in the grid.
+            leavingCanvasSpaceId = shows ? nil : spaceId
+            canvasStore.setShowsCanvas(shows, for: spaceId)
         }
     }
 
@@ -856,6 +934,21 @@ struct ContentView: View {
         case .spaceDeletion(let info):
             appState.pushRedoBatch(.spaceDeletion(info))
             restoreDeletedSpace(info)
+        case .canvas(let spaceId, let placements):
+            let replaced = restoreCanvas(placements, spaceId: spaceId)
+            appState.pushRedoBatch(.canvas(spaceId: spaceId, placements: replaced))
+            if !isShowingCanvas(spaceId) { appState.showToast("Undid canvas change") }
+        }
+    }
+
+    private func isShowingCanvas(_ spaceId: String) -> Bool {
+        appState.activeSpaceId == spaceId && !isSearchActive && canvasStore.showsCanvas(spaceId)
+    }
+
+    private func restoreCanvas(_ placements: CanvasPlacements, spaceId: String) -> CanvasPlacements {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        return withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) {
+            canvasStore.apply(placements, to: spaceId)
         }
     }
 
@@ -873,6 +966,10 @@ struct ContentView: View {
             applySpaceChange(changes, toast: "Redid space change")
         case .spaceDeletion(let info):
             reDeleteSpace(info)
+        case .canvas(let spaceId, let placements):
+            let replaced = restoreCanvas(placements, spaceId: spaceId)
+            appState.pushUndoBatch(.canvas(spaceId: spaceId, placements: replaced))
+            if !isShowingCanvas(spaceId) { appState.showToast("Redid canvas change") }
         }
     }
 
