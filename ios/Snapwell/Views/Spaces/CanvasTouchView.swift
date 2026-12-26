@@ -56,7 +56,9 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
 
     private var drag: OneFinger?
     private var dragBegan: CFTimeInterval = 0
-    private var lastTranslation: CGPoint = .zero
+    /// Where the finger landed. A drag is recognized later, and its translation can start from there.
+    private var landing: CGPoint = .zero
+    private var lastLocation: CGPoint = .zero
     private var hadTwoFingers = false
     private var link: CADisplayLink?
     private var glide: CGPoint = .zero
@@ -94,6 +96,7 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
         // A finger catches a canvas that is still gliding.
         glide = .zero
         hadTwoFingers = (event?.touches(for: self)?.count ?? 1) > 1
+        if !hadTwoFingers, let touch = touches.first { landing = touch.location(in: self) }
     }
 
     // MARK: - Recognizers
@@ -148,29 +151,26 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
     @objc private func handleTap() { actions.tap(tap.location(in: self)) }
 
     @objc private func handleOneFinger() {
-        let location = oneFinger.location(in: self), translation = oneFinger.translation(in: self)
-        let velocity = oneFinger.velocity(in: self)
+        let location = oneFinger.location(in: self), velocity = oneFinger.velocity(in: self)
         switch oneFinger.state {
         case .began:
-            // Where the finger landed, not where the drag was recognized.
-            let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
             dragBegan = CACurrentMediaTime()
             pushesAtEdges = false
-            lastTranslation = .zero
-            if let id = actions.resizeHandle(start) {
+            lastLocation = landing
+            if let id = actions.resizeHandle(landing) {
                 drag = .picture(.resize(id))
-            } else if let id = actions.picture(start) {
+            } else if let id = actions.picture(landing) {
                 drag = .picture(.move(id))
             } else {
                 drag = .pan
             }
             if case .picture(let picture) = drag {
-                actions.beginDrag(picture, start)
+                actions.beginDrag(picture, landing)
                 if case .move = picture { startLink() }
             }
-            continueDrag(to: location, translation: translation, velocity: velocity)
+            continueDrag(to: location, velocity: velocity)
         case .changed:
-            continueDrag(to: location, translation: translation, velocity: velocity)
+            continueDrag(to: location, velocity: velocity)
         case .ended:
             let ended = drag
             drag = nil
@@ -187,11 +187,11 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
         }
     }
 
-    private func continueDrag(to location: CGPoint, translation: CGPoint, velocity: CGPoint) {
+    private func continueDrag(to location: CGPoint, velocity: CGPoint) {
         switch drag {
         case .pan:
-            actions.pan(CGSize(width: translation.x - lastTranslation.x, height: translation.y - lastTranslation.y))
-            lastTranslation = translation
+            actions.pan(CGSize(width: location.x - lastLocation.x, height: location.y - lastLocation.y))
+            lastLocation = location
         case .picture(let picture):
             actions.drag(picture, location, CGSize(width: velocity.x, height: velocity.y))
         case nil:

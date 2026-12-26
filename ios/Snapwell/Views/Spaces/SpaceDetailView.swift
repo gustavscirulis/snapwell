@@ -91,20 +91,7 @@ struct SpaceDetailView<AddMenu: View>: View {
         .navigationBarTitleDisplayMode(showsCanvas ? .inline : .large)
         .toolbar {
             if showsCanvas, canvasToolbar.isAvailable {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    let history = appState.canvasHistory[spaceId] ?? CanvasHistory()
-                    if !history.undoSteps.isEmpty || !history.redoSteps.isEmpty {
-                        Menu {
-                            Button("Undo", systemImage: "arrow.uturn.backward") { changeHistory { $0.undo($1) } }
-                                .disabled(history.undoSteps.isEmpty)
-                            Button("Redo", systemImage: "arrow.uturn.forward") { changeHistory { $0.redo($1) } }
-                                .disabled(history.redoSteps.isEmpty)
-                        } label: {
-                            Label("Undo", systemImage: "arrow.uturn.backward")
-                        } primaryAction: {
-                            changeHistory { $0.undo($1) }
-                        }
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Tidy Up", systemImage: "rectangle.3.group") { canvasToolbar.requested = .tidyUp }
                 }
             }
@@ -131,14 +118,6 @@ struct SpaceDetailView<AddMenu: View>: View {
         entersFromGrid = shows
         isLeavingCanvas = !shows
         canvasStore.setShowsCanvas(shows, for: spaceId)
-    }
-
-    private func changeHistory(_ change: (inout CanvasHistory, (CanvasPlacements) -> CanvasPlacements) -> Void) {
-        var history = appState.canvasHistory[spaceId] ?? CanvasHistory()
-        withAnimation(CanvasMotion.rearrange(reduced: UIAccessibility.isReduceMotionEnabled)) {
-            change(&history) { canvasStore.apply($0, to: spaceId) }
-        }
-        appState.canvasHistory[spaceId] = history
     }
 
     private func gridColumns(_ width: CGFloat) -> Int {

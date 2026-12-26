@@ -785,7 +785,7 @@ final class SnapwellUITests: XCTestCase {
         captureGridScreenshot("Canvas")
 
         let center = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 40, dy: 110)),
+        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: -20, dy: 110)),
                      withVelocity: .slow, thenHoldForDuration: 0.3)
         waitForStillFrame(card)
         let moved = card.frame
@@ -800,10 +800,10 @@ final class SnapwellUITests: XCTestCase {
         XCTAssertLessThan(card.frame.width, moved.width - 25)
         captureGridScreenshot("Canvas after resizing")
 
-        app.navigationBars.buttons["Undo"].tap()
+        app.buttons["Undo"].tap()
         waitForStillFrame(card)
         XCTAssertEqual(card.frame.width, moved.width, accuracy: 3)
-        app.navigationBars.buttons["Undo"].tap()
+        app.buttons["Undo"].tap()
         waitForStillFrame(card)
         XCTAssertEqual(card.frame.minY, start.minY, accuracy: 3)
 

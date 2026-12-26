@@ -158,6 +158,7 @@ struct SpaceCanvasView: View {
                 .allowsHitTesting(false)
             }
             .overlay { CanvasTouchReader(isEnabled: !isLeaving && !isGliding && openItemId == nil, actions: touchActions) }
+            .overlay(alignment: .bottomLeading) { historyButton }
             .overlay(alignment: .bottomTrailing) { showAllButton }
             .opacity(hasOpened ? 1 : 0)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
@@ -175,6 +176,16 @@ struct SpaceCanvasView: View {
         CanvasShowAllButton(camera: camera, isAvailable: isToolbarAvailable && !isGliding, action: showAll)
             .padding(.trailing, insets.trailing + 16)
             .padding(.bottom, insets.bottom + 12)
+    }
+
+    /// Not in the toolbar, where a fourth button would leave no room for the Space's name.
+    private var historyButton: some View {
+        CanvasHistoryButton(
+            history: appState.canvasHistory[spaceId] ?? CanvasHistory(),
+            isAvailable: isToolbarAvailable && !isGliding, onChange: changeHistory
+        )
+        .padding(.leading, insets.leading + 16)
+        .padding(.bottom, insets.bottom + 12)
     }
 
     private func showAll() {
@@ -462,6 +473,14 @@ struct SpaceCanvasView: View {
         appState.canvasHistory[spaceId, default: CanvasHistory()].add(store.apply(changes, to: spaceId))
     }
 
+    private func changeHistory(_ change: (inout CanvasHistory, (CanvasPlacements) -> CanvasPlacements) -> Void) {
+        var history = appState.canvasHistory[spaceId] ?? CanvasHistory()
+        withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) {
+            change(&history) { store.apply($0, to: spaceId) }
+        }
+        appState.canvasHistory[spaceId] = history
+    }
+
     private func tidyUp() {
         let changes = CanvasGeometry.tidyChanges(placements, shapes: shapes)
         appState.canvasSelection = nil
@@ -609,18 +628,63 @@ private struct CanvasShowAllButton: View {
 
     @ViewBuilder
     private var button: some View {
-        let label = Label("Show All", systemImage: "arrow.down.right.and.arrow.up.left")
+        Button(action: action) {
+            CanvasFloatingLabel(title: "Show All", systemImage: "arrow.down.right.and.arrow.up.left")
+        }
+        .modifier(CanvasFloatingButtonStyle())
+    }
+}
+
+/// Undoes with a tap, and offers Redo when held.
+private struct CanvasHistoryButton: View {
+    let history: CanvasHistory
+    let isAvailable: Bool
+    let onChange: ((inout CanvasHistory, (CanvasPlacements) -> CanvasPlacements) -> Void) -> Void
+
+    var body: some View {
+        let isVisible = isAvailable && !(history.undoSteps.isEmpty && history.redoSteps.isEmpty)
+        ZStack {
+            if isVisible {
+                Menu {
+                    Button("Undo", systemImage: "arrow.uturn.backward") { onChange { $0.undo($1) } }
+                        .disabled(history.undoSteps.isEmpty)
+                    Button("Redo", systemImage: "arrow.uturn.forward") { onChange { $0.redo($1) } }
+                        .disabled(history.redoSteps.isEmpty)
+                } label: {
+                    CanvasFloatingLabel(title: "Undo", systemImage: "arrow.uturn.backward")
+                } primaryAction: {
+                    onChange { $0.undo($1) }
+                }
+                .modifier(CanvasFloatingButtonStyle())
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: isVisible)
+    }
+}
+
+private struct CanvasFloatingLabel: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        let label = Label(title, systemImage: systemImage)
             .labelStyle(.iconOnly)
             .font(.body.weight(.medium))
         if #available(iOS 26, *) {
-            Button(action: action) { label.frame(width: 30, height: 30) }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
+            label.frame(width: 30, height: 30)
         } else {
-            Button(action: action) {
-                label.frame(width: 44, height: 44).background(.regularMaterial, in: .circle)
-            }
-            .buttonStyle(.plain)
+            label.frame(width: 44, height: 44).background(.regularMaterial, in: .circle)
+        }
+    }
+}
+
+private struct CanvasFloatingButtonStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.buttonStyle(.glass).buttonBorderShape(.circle)
+        } else {
+            content.buttonStyle(.plain)
         }
     }
 }
