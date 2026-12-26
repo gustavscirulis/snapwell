@@ -96,7 +96,7 @@ export default function PrivacyPage() {
               apps on your Mac, such as Claude and ChatGPT, search and view your
               library, add media to it, and organize it into Spaces. It is{" "}
               <strong>off by default</strong>, and AI apps can&rsquo;t delete
-              anything through it.
+              your images or videos through it.
             </p>
             <p className="mt-3">
               The server runs only on your Mac and has no network listener.

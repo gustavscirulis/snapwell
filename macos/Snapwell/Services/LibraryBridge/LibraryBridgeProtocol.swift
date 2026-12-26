@@ -27,6 +27,7 @@ struct LibraryBridgeRequest: Codable, Equatable, Sendable {
         case add = "add_media"
         case updateSpaces = "update_spaces"
         case createSpace = "create_space"
+        case deleteSpace = "delete_space"
     }
 
     var tool: Tool
