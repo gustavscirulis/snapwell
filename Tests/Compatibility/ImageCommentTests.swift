@@ -304,6 +304,25 @@ struct ImageCommentTests {
         #expect(session.store.comments(on: "item-1").map(\.text) == ["Keep me"])
     }
 
+    @Test("A late save doesn't replace what was written meanwhile")
+    func retryKeepsNewerWords() throws {
+        let library = try Library()
+        let session = ImageCommentSession(store: library.store())
+        var saved = comment()
+        try session.store.apply(.save(saved))
+        let metadata = library.root.appendingPathComponent("metadata")
+        try FileManager.default.removeItem(at: metadata)
+        session.edit(saved)
+        session.draft?.text = "Typed offline"
+        session.reset()
+
+        try FileManager.default.createDirectory(at: metadata, withIntermediateDirectories: true)
+        saved.text = "From the iPhone"
+        try session.store.apply(.save(saved))
+        session.retryUnsaved()
+        #expect(Set(session.store.comments(on: "item-1").map(\.text)) == ["From the iPhone", "Typed offline"])
+    }
+
     @Test("A draft that can't be saved stays open")
     func failedDraft() {
         let session = ImageCommentSession(store: ImageCommentStore(library: { nil }))

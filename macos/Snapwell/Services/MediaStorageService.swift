@@ -240,7 +240,7 @@ final class MediaStorageService: Sendable {
         let fm = FileManager.default
         for dir in [trashMediaDir, trashMetadataDir, trashThumbnailDir] {
             if let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-                if dir == trashMediaDir, !removeComments(ofTrashed: files) { continue }
+                if dir == trashMediaDir, !removeComments(ofTrashed: files) { return }
                 for file in files { try? fm.removeItem(at: file) }
             }
         }
@@ -259,7 +259,7 @@ final class MediaStorageService: Sendable {
                 else { return false }
                 return trashed < cutoff
             }
-            if dir == trashMediaDir, !removeComments(ofTrashed: expired) { continue }
+            if dir == trashMediaDir, !removeComments(ofTrashed: expired) { return }
             for file in expired { try? fm.removeItem(at: file) }
         }
     }

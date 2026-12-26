@@ -102,6 +102,7 @@ struct ImageCommentPins: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 await session.store.refresh()
+                session.retryUnsaved()
             }
         }
     }

@@ -119,7 +119,7 @@ enum MediaDeleteService {
             }
             // Counting placeholders is also safe in a library that isn't in iCloud.
             if dir == trashDirs[0], !ImageCommentFiles(root: rootURL, isUsingiCloud: true)
-                .removeComments(ofItems: ImageCommentFiles.itemIds(ofTrashed: expired)) { continue }
+                .removeComments(ofItems: ImageCommentFiles.itemIds(ofTrashed: expired)) { return }
             for file in expired { try? fm.removeItem(at: file) }
         }
     }

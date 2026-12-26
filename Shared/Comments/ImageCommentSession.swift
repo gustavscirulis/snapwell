@@ -20,10 +20,10 @@ final class ImageCommentSession {
     /// The last spot of the image under the pointer, for the shortcut menu.
     @ObservationIgnored var pointer: CGPoint?
 
-    /// The text when editing began.
-    @ObservationIgnored private var originalText = ""
-    /// Comments that couldn't be saved before the viewer moved on.
-    @ObservationIgnored private var unsaved: [ImageComment] = []
+    /// The comment as it was when editing began. Nil for a new one.
+    @ObservationIgnored private var original: ImageComment?
+    /// Comments that couldn't be saved before the viewer moved on, and what they were changed from.
+    @ObservationIgnored private var unsaved: [(comment: ImageComment, original: ImageComment?)] = []
 
     init(store: ImageCommentStore) {
         self.store = store
@@ -57,7 +57,7 @@ final class ImageCommentSession {
         isPlacing = false
         openID = nil
         showsPins = true
-        originalText = ""
+        original = nil
         draft = ImageComment(itemId: itemId, x: point.x, y: point.y)
     }
 
@@ -71,7 +71,7 @@ final class ImageCommentSession {
     func edit(_ comment: ImageComment) {
         guard finishDraft() else { return }
         openID = nil
-        originalText = comment.text
+        original = comment
         draft = comment
     }
 
@@ -111,7 +111,7 @@ final class ImageCommentSession {
     /// Call when another image is shown.
     func reset(openID: String? = nil) {
         if !finishDraft(), let comment = trimmedDraft {
-            unsaved.append(comment)
+            unsaved.append((comment, original))
             draft = nil
         }
         isPlacing = false
@@ -122,7 +122,13 @@ final class ImageCommentSession {
 
     /// Call when the library may be available again.
     func retryUnsaved() {
-        unsaved.removeAll { comment in
+        unsaved.removeAll { comment, original in
+            var comment = comment
+            let current = store.comments(on: comment.itemId).first { $0.id == comment.id }
+            if current?.text != original?.text {
+                // Another device changed or deleted it meanwhile. Keep these words beside that.
+                comment = ImageComment(itemId: comment.itemId, x: comment.x, y: comment.y, text: comment.text)
+            }
             guard let inverse = try? store.apply(.save(comment)) else { return false }
             onChange?(inverse)
             return true
@@ -140,7 +146,7 @@ final class ImageCommentSession {
         guard let comment = trimmedDraft else { return true }
         // Clearing the text of a saved comment isn't a way to delete it. Text that wasn't changed here
         // may have been changed or deleted on another device meanwhile.
-        if !comment.text.isEmpty, comment.text != originalText, !apply(.save(comment)) { return false }
+        if !comment.text.isEmpty, comment.text != original?.text, !apply(.save(comment)) { return false }
         draft = nil
         return true
     }
@@ -149,6 +155,8 @@ final class ImageCommentSession {
     private func apply(_ change: ImageCommentChange) -> Bool {
         do {
             let inverse = try store.apply(change)
+            // Newer than anything still waiting to be saved.
+            unsaved.removeAll { $0.comment.id == change.id }
             onChange?(inverse)
             return true
         } catch {

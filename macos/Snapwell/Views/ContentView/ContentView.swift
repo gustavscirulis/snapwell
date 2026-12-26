@@ -451,7 +451,10 @@ struct ContentView: View {
                 searchService.addToIndex(item: item)
             }
         }
-        .onDisappear { LibraryBridgeService.windowSyncs[bridgeSyncID] = nil }
+        .onDisappear {
+            LibraryBridgeService.windowSyncs[bridgeSyncID] = nil
+            appState.comments.reset()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .libraryBridgeChangedSpaces)) { notification in
             handleSpacesChangedByAIApp(notification.object as? [LibraryBridgeSpaceChange] ?? [])
         }
