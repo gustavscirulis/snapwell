@@ -806,6 +806,9 @@ final class SnapwellUITests: XCTestCase {
         app.buttons["Undo"].tap()
         waitForStillFrame(card)
         XCTAssertEqual(card.frame.minY, start.minY, accuracy: 3)
+        app.buttons["Redo"].tap()
+        waitForStillFrame(card)
+        XCTAssertEqual(card.frame.minY, moved.minY, accuracy: 3)
 
         app.buttons["Tidy Up"].tap()
         waitForStillFrame(card)
