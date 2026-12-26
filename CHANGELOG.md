@@ -5,6 +5,10 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ## Unreleased
 
+### Chrome extension (prototype, not published)
+
+- [chrome-full-page-capture] Capture the full height of the page you're looking at in Chrome and download it as an image.
+
 ### macOS
 
 - [mac-library-unavailable] Show a message with Try Again when iCloud Drive or the library folder isn't available, instead of an empty library.

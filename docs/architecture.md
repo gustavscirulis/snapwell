@@ -144,6 +144,20 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
   Other apps get an `mcpServers` JSON snippet to paste, or the helper path alone.
 - Automation builds never open the real socket. Tests use temporary sockets.
 
+## Chrome extension (prototype)
+
+`extension/` captures the whole height of the page in the current tab. It isn't in the Chrome Web Store
+and doesn't send anything to Snapwell yet; a preview tab offers the PNG as a download. To try it, turn on
+Developer mode in `chrome://extensions`, choose Load unpacked and pick the folder.
+
+- It uses only `activeTab` and `scripting`, so it can read a page only after the user clicks it.
+- `page.js` visits the whole page so late images load, then scrolls one screen at a time. Sticky elements
+  return to their place in the layout, fixed ones at the top appear once, and those in the lower half
+  (cookie notices, chat buttons) are left out. It restores the page afterwards.
+- `background.js` joins the screens and stops if another tab comes to the front, so that tab is never
+  captured. Chrome allows two captures a second, and canvas limits cap the height at 65,535 pixels.
+- An app that scrolls a panel instead of the page has that panel extended.
+
 ## Common gotchas
 
 - Check `@Environment(\.accessibilityReduceMotion)` / `UIAccessibility.isReduceMotionEnabled` before spring animations or shimmer effects
