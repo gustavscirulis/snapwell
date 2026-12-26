@@ -29,6 +29,9 @@ final class SearchIndexService {
     private var tokensByItem: [String: Set<String>] = [:]
     /// Hashes of neighbouring words, to rank "dark dashboard" above "dashboard … dark".
     private var wordPairsByItem: [String: Set<Int>] = [:]
+    /// Words and whole names from each item's patterns and summary, to compare items with each other.
+    private var traitsByItem: [String: Set<String>] = [:]
+    private var traitFrequency: [String: Int] = [:]
     /// Hash of the text each item was last indexed with, so rebuilds only touch changed items.
     private var indexedContent: [String: Int] = [:]
     private var totalDocLength: Double = 0
@@ -62,6 +65,8 @@ final class SearchIndexService {
     private let embeddingSimilarityThreshold: Double = 0.65
     /// Only use embeddings when BM25 returns fewer than this many results
     private let embeddingFallbackThreshold = 3
+    /// Items below this have little more in common than a generic word. Chosen by comparing real analyses.
+    private let relatedItemThreshold = 0.1
 
     // MARK: - Field Weights
 
@@ -237,6 +242,7 @@ final class SearchIndexService {
         embeddedContent.removeValue(forKey: itemId)
         indexedContent.removeValue(forKey: itemId)
         wordPairsByItem.removeValue(forKey: itemId)
+        replaceTraits(itemId: itemId, traits: [])
         replaceDocument(itemId: itemId, termFreqs: [:])
     }
 
@@ -261,8 +267,29 @@ final class SearchIndexService {
             }
         }
         wordPairsByItem[item.id] = pairs.isEmpty ? nil : pairs
+        replaceTraits(itemId: item.id, traits: item.analysisResult.map(Self.traits) ?? [])
 
         replaceDocument(itemId: item.id, termFreqs: termFreqs)
+    }
+
+    private nonisolated static func traits(of result: AnalysisResult) -> Set<String> {
+        var traits: Set<String> = []
+        for name in result.patterns.map(\.name) + [result.imageSummary] {
+            let words = tokenize(name).map(singular)
+            traits.formUnion(words)
+            if words.count > 1 { traits.insert(words.joined(separator: " ")) }
+        }
+        return traits
+    }
+
+    private func replaceTraits(itemId: String, traits: Set<String>) {
+        for trait in traitsByItem.removeValue(forKey: itemId) ?? [] {
+            let count = (traitFrequency[trait] ?? 0) - 1
+            traitFrequency[trait] = count > 0 ? count : nil
+        }
+        guard !traits.isEmpty else { return }
+        traitsByItem[itemId] = traits
+        for trait in traits { traitFrequency[trait, default: 0] += 1 }
     }
 
     private func replaceDocument(itemId: String, termFreqs: [String: Double]) {
@@ -359,6 +386,33 @@ final class SearchIndexService {
         }
 
         return results
+    }
+
+    // MARK: - Similar Items
+
+    /// Other items described in a similar way, closest first. Traits that few items share count most.
+    func similarItemIDs(to itemId: String, limit: Int = 200) -> [String] {
+        guard let source = traitsByItem[itemId] else { return [] }
+        let count = Double(traitsByItem.count)
+        func weight(_ trait: String) -> Double {
+            let frequency = Double(traitFrequency[trait] ?? 0)
+            let idf = log((count - frequency + 0.5) / (frequency + 0.5) + 1)
+            return idf * idf
+        }
+        let sourceWeights = source.map { (trait: $0, weight: weight($0)) }
+        let sourceLength = sourceWeights.reduce(0) { $0 + $1.weight }
+
+        var scores: [(id: String, score: Double)] = []
+        for (id, traits) in traitsByItem where id != itemId {
+            let shared = sourceWeights.reduce(0) { traits.contains($1.trait) ? $0 + $1.weight : $0 }
+            guard shared > 0 else { continue }
+            let length = traits.reduce(0) { $0 + weight($1) }
+            let score = shared / (sourceLength * length).squareRoot()
+            if score >= relatedItemThreshold { scores.append((id, score)) }
+        }
+        return scores
+            .sorted { $0.score == $1.score ? $0.id < $1.id : $0.score > $1.score }
+            .prefix(limit).map(\.id)
     }
 
     private func similarity(_ vector: [Double]?, itemId: String) -> Double? {

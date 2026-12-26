@@ -258,6 +258,16 @@ Apple Intelligence tests inject analyzer fixtures instead of invoking the system
 uses the same confidence filtering, sidecar writes, search indexing, per-space guidance, and
 sampled video-frame merge paths as remote providers.
 
+## Similar items
+
+`SimilarItemsSection` is a masonry grid below the fullscreen metadata on both platforms, with the library's
+column preference and up to 24 matches. `SearchIndexService.similarItemIDs`
+compares the words and whole names in each item's patterns and summary, and weighs rare ones most, so it runs on
+the device without new analysis. Items without analysis have no matches, and the section is hidden when nothing
+passes the threshold. Items hidden from All Media only appear beside items that share a Space with them. Opening a match
+places it after the current item in the viewer's own list, so going back returns to where the user was. It
+can come from outside the open Space or search.
+
 ## Search and thumbnail loading
 
 Each query word must match, as the same word in singular or plural or as the start of a word. All its

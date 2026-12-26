@@ -279,4 +279,54 @@ struct SearchIndexServiceTests {
         #expect(results.count == 2)
         #expect(results[0].itemId == "1") // Pattern match should rank higher
     }
+
+    @Test("Similar items share distinctive traits, closest first")
+    func similarItems() throws {
+        let container = try TestContainer.create()
+        func add(_ id: String, _ summary: String, _ patterns: [String]) -> MediaItem {
+            makeItem(id: id, summary: summary, context: "Shown on a page", patterns: patterns, container: container)
+        }
+        let house = add("house", "Modern Architecture", ["Glass Facade", "Wood Ceiling", "Dark Mode"])
+        let twin = add("twin", "Modern Architecture", ["Glass Facades", "Wood Ceilings"])
+        let courtyard = add("courtyard", "Courtyard", ["Glass Facade", "River Pebbles"])
+        let others = ["Login Form", "Volume Slider", "Data Table", "Chat Bubble", "Line Chart"].enumerated().map {
+            add("other-\($0.offset)", $0.element, ["Dark Mode", "Panel \($0.offset)0", "\($0.element) Control"])
+        }
+        let service = SearchIndexService()
+        service.buildIndex(items: [house, twin, courtyard] + others)
+
+        #expect(service.similarItemIDs(to: "house").prefix(2) == ["twin", "courtyard"])
+        #expect(!service.similarItemIDs(to: "house").contains("house"))
+        #expect(service.similarItemIDs(to: "missing").isEmpty)
+
+        service.removeFromIndex(itemId: "twin")
+        #expect(service.similarItemIDs(to: "house").first == "courtyard")
+
+        courtyard.analysisResult?.imageSummary = "Spreadsheet"
+        courtyard.analysisResult?.patterns = [PatternTag(name: "Formula Bar", confidence: 0.9)]
+        service.addToIndex(item: courtyard)
+        #expect(!service.similarItemIDs(to: "house").contains("courtyard"))
+    }
+
+    @Test("Similar items stay out of hidden Spaces unless the open item is in one of them")
+    func similarItemsRespectHiddenSpaces() throws {
+        let container = try TestContainer.create()
+        let items = ["open", "visible", "hidden"].map {
+            makeItem(id: $0, summary: "Wooden Shelf", context: "", patterns: ["Slatted Wood"], container: container)
+        }
+        let space = Space(name: "Private", order: 0)
+        space.hideFromAllMedia = true
+        container.mainContext.insert(space)
+        items[2].spaces = [space]
+        try container.mainContext.save()
+        let service = SearchIndexService()
+        service.buildIndex(items: items)
+
+        func similar(to item: MediaItem) -> [String] {
+            SimilarItems.find(for: item, index: service, context: container.mainContext).map(\.id).sorted()
+        }
+        #expect(similar(to: items[0]) == ["visible"])
+        items[0].spaces = [space]
+        #expect(similar(to: items[0]) == ["hidden", "visible"])
+    }
 }

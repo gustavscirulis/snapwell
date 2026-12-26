@@ -7,7 +7,6 @@ struct DetailMetadataSection: View {
     let onRetryAnalysis: () -> Void
     var onSearchPattern: ((String) -> Void)?
 
-
     var body: some View {
         Group {
             if !hasNarrative {
