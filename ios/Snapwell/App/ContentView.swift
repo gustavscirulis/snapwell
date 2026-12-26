@@ -39,9 +39,7 @@ struct ContentView: View {
             if !fileSystem.isAccessGranted {
                 fileSystem.restoreAccess()
             }
-            if !fileSystem.isUsingiCloud {
-                fileSystem.checkAndMigrateToiCloud(context: modelContext)
-            }
+            fileSystem.checkAndMigrateToiCloud(context: modelContext)
             refreshKeySettings()
         }
         .onChange(of: fileSystem.isUsingiCloud) { _, usingiCloud in

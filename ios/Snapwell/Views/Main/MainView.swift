@@ -13,8 +13,11 @@ struct MainView: View {
     @State private var appState = AppState()
     @State private var isLoading = true
     @State private var deleteError: String?
+    @State private var restoreError: String?
     @State private var shareError: String?
     @State private var hasAttemptedRescan = false
+    @State private var missingMediaAttempts = 0
+    @State private var rescannedMissingMedia = Set<String>()
     @State private var syncService = SyncService()
     @State private var searchService = SearchIndexService()
     @State private var analysisCoordinator = AnalysisCoordinator()
@@ -194,6 +197,14 @@ struct MainView: View {
         } message: {
             Text(deleteError ?? "The media file could not be moved to Trash.")
         }
+        .alert("Couldn’t restore item", isPresented: Binding(
+            get: { restoreError != nil },
+            set: { if !$0 { restoreError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(restoreError ?? "")
+        }
         .alert("Couldn’t share item", isPresented: Binding(
             get: { shareError != nil },
             set: { if !$0 { shareError = nil } }
@@ -221,6 +232,7 @@ struct MainView: View {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled else { return }
                 searchService.buildIndex(items: allItems)
+                searchService.buildEmbeddingsInBackground(items: allItems)
             }
         }
         .onChange(of: keySyncService.isConfigured) { _, isConfigured in
@@ -232,6 +244,9 @@ struct MainView: View {
             }
         }
         .onChange(of: fileSystem.rootURL) { _, _ in
+            Task { await loadContent() }
+        }
+        .onChange(of: fileSystem.migrationCount) { _, _ in
             Task { await loadContent() }
         }
         .onChange(of: keepThumbnailsLocal) { _, _ in
@@ -326,6 +341,20 @@ struct MainView: View {
                 .background(.regularMaterial, in: Capsule())
                 .padding(.bottom, 70)
                 .accessibilityLabel("\(appState.importStage) \(appState.importCompletedCount) of \(appState.importTotalCount)")
+            } else if let deletion = appState.undoableDeletion {
+                HStack(spacing: 16) {
+                    Text("Deleted")
+                    Button("Undo") { undoDeletion(deletion) }
+                        .fontWeight(.semibold)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .accessibilityIdentifier("undo-delete")
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 16)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 70)
+                .transition(.opacity)
             } else if let message = appState.importMessage {
                 Text(message)
                     .font(.subheadline.weight(.medium))
@@ -577,15 +606,28 @@ struct MainView: View {
     }
 
     private func commitNewSpace(name: String) {
-        let space = Space(name: name, order: spaces.count)
+        let space = Space(name: name, order: (spaces.map(\.order).max() ?? -1) + 1)
         modelContext.insert(space)
         modelContext.saveOrLog()
 
-        if let rootURL = fileSystem.rootURL {
-            SidecarWriteService.upsertSpace(space, rootURL: rootURL)
-        }
+        saveSpace(space)
 
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    private func saveSpace(_ space: Space, fields: Set<SidecarWriteService.SpaceField>? = nil) {
+        guard let rootURL = fileSystem.rootURL else { return }
+        SidecarWriteService.upsertSpace(space, fields: fields, rootURL: rootURL)
+        retryPendingSpaceEdits(rootURL: rootURL)
+    }
+
+    /// The first Spaces list in iCloud waits a while, and no sync may be due after that.
+    private func retryPendingSpaceEdits(rootURL: URL) {
+        guard SidecarWriteService.hasPendingSpaceEdits(rootURL: rootURL) else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(SidecarWriteService.unlistedSpacesGracePeriod + 1))
+            SidecarWriteService.flushPending(rootURL: rootURL)
+        }
     }
 
     private func beginRenameSpace(_ id: String) {
@@ -600,9 +642,7 @@ struct MainView: View {
         space.hideFromAllMedia.toggle()
         modelContext.saveOrLog()
 
-        if let rootURL = fileSystem.rootURL {
-            SidecarWriteService.upsertSpace(space, rootURL: rootURL)
-        }
+        saveSpace(space, fields: [.visibility])
 
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
@@ -612,9 +652,7 @@ struct MainView: View {
         space.name = newName
         modelContext.saveOrLog()
 
-        if let rootURL = fileSystem.rootURL {
-            SidecarWriteService.upsertSpace(space, rootURL: rootURL)
-        }
+        saveSpace(space, fields: [.name])
 
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
@@ -626,17 +664,16 @@ struct MainView: View {
             appState.activeSpaceId = nil
         }
 
-        let itemsToUpdate = space.items
-        for item in itemsToUpdate {
-            item.removeSpace(id: id)
-        }
+        let changes = space.items.map { (item: $0, previous: $0.orderedSpaceIDs) }
+        for change in changes { change.item.removeSpace(id: id) }
         modelContext.delete(space)
         modelContext.saveOrLog()
 
         if let rootURL = fileSystem.rootURL {
-            SidecarWriteService.deleteSpace(id: id, rootURL: rootURL)
-            for item in itemsToUpdate {
-                SidecarWriteService.writeSpaceMembership(for: item, rootURL: rootURL)
+            SidecarWriteService.deleteSpace(id: id, from: modelContext, rootURL: rootURL)
+            retryPendingSpaceEdits(rootURL: rootURL)
+            for change in changes {
+                SidecarWriteService.writeSpaceMembership(for: change.item, previous: change.previous, rootURL: rootURL)
             }
         }
 
@@ -648,6 +685,7 @@ struct MainView: View {
     private func handleAssignToSpace(itemId: String, spaceId: String?) {
         guard let item = allItems.first(where: { $0.id == itemId }) else { return }
         var shouldReanalyze = false
+        let previousSpaceIDs = item.orderedSpaceIDs
 
         if let spaceId {
             guard let space = spaces.first(where: { $0.id == spaceId }) else { return }
@@ -660,7 +698,7 @@ struct MainView: View {
         modelContext.saveOrLog()
 
         if let rootURL = fileSystem.rootURL {
-            SidecarWriteService.writeSpaceMembership(for: item, rootURL: rootURL)
+            SidecarWriteService.writeSpaceMembership(for: item, previous: previousSpaceIDs, rootURL: rootURL)
         }
 
         if shouldReanalyze {
@@ -685,11 +723,35 @@ struct MainView: View {
             return false
         }
         SidecarWriteService.discardItemEdit(id: item.id, rootURL: rootURL)
+        let deletion = UndoableDeletion(id: item.id, filename: item.filename)
         modelContext.delete(item)
         withAnimation(SnapSpring.resolvedStandard) {
             modelContext.saveOrLog()
+            appState.undoableDeletion = deletion
+        }
+        AccessibilityNotification.Announcement("Deleted. Undo is available.").post()
+        Task { @MainActor in
+            // VoiceOver needs longer to reach the button.
+            try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 20 : 6))
+            guard appState.undoableDeletion == deletion else { return }
+            withAnimation(SnapSpring.resolvedStandard) { appState.undoableDeletion = nil }
         }
         return true
+    }
+
+    private func undoDeletion(_ deletion: UndoableDeletion) {
+        withAnimation(SnapSpring.resolvedStandard) { appState.undoableDeletion = nil }
+        guard let rootURL = fileSystem.rootURL else {
+            restoreError = "The Snapwell folder is unavailable. Try again when access returns."
+            return
+        }
+        do {
+            try MediaDeleteService.restoreFromTrash(filename: deletion.filename, id: deletion.id, rootURL: rootURL)
+        } catch {
+            restoreError = error.localizedDescription
+            return
+        }
+        Task { await loadContent() }
     }
 
     // MARK: - Item Sharing
@@ -746,9 +808,7 @@ struct MainView: View {
         guard let rootURL = fileSystem.rootURL else {
             appState.isImporting = false
             appState.importMessage = "Snapwell folder unavailable; import cancelled"
-            for item in picked.items {
-                if case .video(let url) = item { try? FileManager.default.removeItem(at: url) }
-            }
+            for item in picked.items { try? FileManager.default.removeItem(at: item.stagedURL) }
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(5))
                 if appState.importMessage == "Snapwell folder unavailable; import cancelled" {
@@ -845,15 +905,32 @@ struct MainView: View {
 
         Task { await evaluateNudges() }
 
-        if skipped > 0 && !hasAttemptedRescan && (FileSystemManager.shared?.isUsingiCloud ?? false) {
+        if skipped > 0 && !hasAttemptedRescan && (FileSystemManager.shared?.isUsingiCloud ?? false),
+           let delay = rescanDelay(pendingFiles: skipped) {
             hasAttemptedRescan = true
-            print("[MainView] \(skipped) files pending iCloud download, will re-scan in 15s")
+            print("[MainView] \(skipped) files pending iCloud download, will re-scan in \(delay)s")
             Task {
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: .seconds(delay))
                 hasAttemptedRescan = false
                 await loadContent()
             }
         }
+    }
+
+    /// Downloads are checked every 15 seconds. A sidecar whose original isn't in the library may be
+    /// left over, so when nothing else is pending, checks slow down and then wait for the next foreground.
+    private func rescanDelay(pendingFiles: Int) -> Int? {
+        let missing = syncService.missingMediaIDs
+        guard pendingFiles <= missing.count else {
+            missingMediaAttempts = 0
+            return 15
+        }
+        if !missing.isSubset(of: rescannedMissingMedia) { missingMediaAttempts = 0 }
+        rescannedMissingMedia = missing
+        let delays = [15, 60, 300]
+        guard missingMediaAttempts < delays.count else { return nil }
+        defer { missingMediaAttempts += 1 }
+        return delays[missingMediaAttempts]
     }
 
     // MARK: - Nudges

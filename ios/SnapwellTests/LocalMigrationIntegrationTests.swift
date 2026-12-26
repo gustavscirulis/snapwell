@@ -6,10 +6,10 @@ import Testing
 struct LocalMigrationIntegrationTests {
     private let migrationKey = "localToiCloudMigrationComplete_v1"
 
-    @Test("Image and video migrations copy all files before removing their local source", arguments: ["png", "gif", "mp4"])
+    @Test("Image and video migrations copy all files before removing their local source", arguments: ["png", "gif", "jpg", "heic", "mp4", "mov"])
     func successfulMigration(ext: String) async throws {
         try await withRoots { local, cloud, defaults in
-            let json = sidecar(type: ext == "mp4" ? "video" : "image")
+            let json = sidecar(type: ["mp4", "mov"].contains(ext) ? "video" : "image")
             try stage(local, json: json, ext: ext)
             await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
             #expect(try Data(contentsOf: cloud.appendingPathComponent("images/item.\(ext)")) == Data([1, 2, 3]))
@@ -42,28 +42,51 @@ struct LocalMigrationIntegrationTests {
         }
     }
 
-    @Test("A sidecar without recoverable media is retained for retry")
+    @Test("A sidecar without its original stays on the device and doesn't hold back the rest")
     func missingMedia() async throws {
         try await withRoots { local, cloud, defaults in
             try stage(local, json: sidecar())
             try FileManager.default.removeItem(at: local.appendingPathComponent("images/item.png"))
+            try Data([1]).write(to: local.appendingPathComponent("images/other.mov"))
+            try Data(#"{"id":"other","type":"video","width":8,"height":6,"createdAt":"2026-10-23T00:00:00Z"}"#.utf8)
+                .write(to: local.appendingPathComponent("metadata/other.json"))
             let completed = await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
-            #expect(!completed)
+            #expect(completed)
             #expect(!defaults.bool(forKey: migrationKey))
+            #expect(FileManager.default.fileExists(atPath: cloud.appendingPathComponent("images/other.mov").path))
+            #expect(!FileManager.default.fileExists(atPath: local.appendingPathComponent("images/other.mov").path))
+            #expect(!LocalToiCloudMigrationService.hasLibrary(at: local))
             #expect(FileManager.default.fileExists(atPath: local.appendingPathComponent("metadata/item.json").path))
             #expect(!FileManager.default.fileExists(atPath: cloud.appendingPathComponent("metadata/item.json").path))
+        }
+    }
+
+    @Test("Items saved locally after an earlier migration move too")
+    func migratesAgain() async throws {
+        try await withRoots { local, cloud, defaults in
+            defaults.set(true, forKey: migrationKey)
+            try stage(local, json: sidecar(type: "video"), ext: "mov")
+            #expect(LocalToiCloudMigrationService.hasLibrary(at: local))
+            #expect(await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults))
+            #expect(FileManager.default.fileExists(atPath: cloud.appendingPathComponent("images/item.mov").path))
+            #expect(!LocalToiCloudMigrationService.hasLibrary(at: local))
         }
     }
 
     @Test("Spaces migrate even when the local media library is empty")
     func spacesOnly() async throws {
         try await withRoots { local, cloud, defaults in
-            let data = spaces(name: "Local", guidance: "Local guidance")
-            try data.write(to: local.appendingPathComponent("spaces.json"))
+            try spaces(name: "Local", guidance: "Local guidance").write(to: local.appendingPathComponent("spaces.json"))
             await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
-            #expect(try Data(contentsOf: cloud.appendingPathComponent("spaces.json")) == data)
             #expect(!FileManager.default.fileExists(atPath: local.appendingPathComponent("spaces.json").path))
             #expect(defaults.bool(forKey: migrationKey))
+
+            // iCloud may not have listed an existing file yet, so a new one waits a minute.
+            let file = cloud.appendingPathComponent("spaces.json")
+            await SidecarWriteService.flushPending(rootURL: cloud, isUsingiCloud: true)
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+            await SidecarWriteService.flushPending(rootURL: cloud, isUsingiCloud: true, now: .now.addingTimeInterval(61))
+            #expect(try String(contentsOf: file, encoding: .utf8).contains("Local"))
         }
     }
 
@@ -98,17 +121,61 @@ struct LocalMigrationIntegrationTests {
         }
     }
 
-    @Test("Corrupt metadata or spaces never triggers local cleanup", arguments: ["metadata", "spaces"])
+    @Test("A Spaces list that iCloud lists later is merged, without Spaces deleted meanwhile")
+    func unlistedSpaces() async throws {
+        try await withRoots { local, cloud, defaults in
+            var file = try JSONSerialization.jsonObject(
+                with: spaces(name: "Local", guidance: "Local guidance", extra: true)) as! [String: Any]
+            var entries = file["spaces"] as! [[String: Any]]
+            entries.append(["id": "deleted", "name": "Deleted", "order": 2, "createdAt": "2026-10-23T00:00:00Z"])
+            file["spaces"] = entries
+            try JSONSerialization.data(withJSONObject: file).write(to: local.appendingPathComponent("spaces.json"))
+            await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
+            await SidecarWriteService.deleteSpace(id: "deleted", from: nil, rootURL: cloud, isUsingiCloud: true)
+
+            let url = cloud.appendingPathComponent("spaces.json")
+            try spaces(name: "Cloud", guidance: "Cloud guidance").write(to: url)
+            await SidecarWriteService.flushPending(rootURL: cloud, isUsingiCloud: true)
+            let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+            let names = (saved["spaces"] as! [[String: Any]]).compactMap { $0["name"] as? String }
+            #expect(names == ["Cloud", "Local only"])
+            #expect(saved["allSpaceGuidance"] as? String == "Cloud guidance")
+        }
+    }
+
+    @Test("One damaged item doesn't hold back the rest or bring back what was deleted since")
+    func damagedItem() async throws {
+        try await withRoots { local, cloud, defaults in
+            try stage(local, json: sidecar())
+            try Data([1]).write(to: local.appendingPathComponent("images/damaged.png"))
+            try Data("not JSON".utf8).write(to: local.appendingPathComponent("metadata/damaged.json"))
+            #expect(await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults))
+            #expect(!defaults.bool(forKey: migrationKey))
+            #expect(FileManager.default.fileExists(atPath: local.appendingPathComponent("images/damaged.png").path))
+
+            for path in ["images/item.png", "metadata/item.json"] {
+                try FileManager.default.removeItem(at: cloud.appendingPathComponent(path))
+            }
+            #expect(await !LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults))
+            #expect(!FileManager.default.fileExists(atPath: cloud.appendingPathComponent("metadata/item.json").path))
+        }
+    }
+
+    @Test("Corrupt metadata or spaces stay on the device", arguments: ["metadata", "spaces"])
     func corruptInput(kind: String) async throws {
         try await withRoots { local, cloud, defaults in
             try stage(local, json: sidecar())
             let broken = kind == "metadata" ? "metadata/item.json" : "spaces.json"
             try Data("not JSON".utf8).write(to: local.appendingPathComponent(broken))
             let completed = await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
-            #expect(!completed)
+            // A healthy item moves even when the Spaces list can't.
+            #expect(completed == (kind == "spaces"))
             #expect(!defaults.bool(forKey: migrationKey))
-            #expect(FileManager.default.fileExists(atPath: local.appendingPathComponent("images/item.png").path))
-            #expect(FileManager.default.fileExists(atPath: local.appendingPathComponent("metadata/item.json").path))
+            #expect(FileManager.default.fileExists(atPath: local.appendingPathComponent(broken).path))
+            for root in [local, cloud] {
+                #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("images/item.png").path)
+                    == ((root == local) == (kind == "metadata")))
+            }
         }
     }
 

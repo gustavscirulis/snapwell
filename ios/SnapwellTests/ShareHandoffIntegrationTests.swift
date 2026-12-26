@@ -43,10 +43,10 @@ struct ShareHandoffIntegrationTests {
         }
     }
 
-    @Test("Staged image and video reach the library unchanged and import only once", arguments: ["image", "video"])
-    func importShare(type: String) throws {
+    @Test("Staged image and video reach the library unchanged and import only once", arguments: ["png", "jpg", "heic", "mp4", "mov"])
+    func importShare(ext: String) throws {
         try withRoots { pending, library in
-            let ext = type == "video" ? "mp4" : "png"
+            let type = MediaFormats.videos.contains(ext) ? "video" : "image"
             let media = Data("media from extension".utf8)
             let metadata = sidecar(type: type)
             try ShareStagingStore.stage(media: media, sidecar: metadata, id: "shared", mediaExtension: ext, in: pending)

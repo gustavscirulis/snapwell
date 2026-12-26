@@ -20,7 +20,8 @@ struct NudgeStoreTests {
     @Test("Fresh install does not see the Mac nudge on day one")
     func macNudgeWaitsForTheSecondDay() {
         let (store, _) = makeStore()
-        let now = Date()
+        // Noon, so an hour later is still the same day whenever the test runs.
+        let now = Calendar.current.startOfDay(for: Date()).addingTimeInterval(day / 2)
         store.stampFirstLaunchIfNeeded(now: now, isReturningUser: false)
 
         #expect(store.nextNudge(now: now, hasMedia: true, hasAIConfiguration: true) == nil)

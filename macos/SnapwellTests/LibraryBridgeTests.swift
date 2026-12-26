@@ -139,6 +139,8 @@ struct LibraryBridgeTests {
         context.insert(buttons)
         let first = fixture.add("first", summary: "Forest", space: inbox)
         let second = fixture.add("second", summary: "Forest")
+        // Without its original, an item with no sidecar looks deleted on another device.
+        try Data([1]).write(to: fixture.storage.mediaURL(filename: "first.png"))
         let sidecars = MetadataSidecarService(storage: fixture.storage)
         func update(_ ids: [String]?, add: String? = nil, remove: String? = nil) async -> LibraryBridgeResponse {
             await fixture.service.respond(to: .init(

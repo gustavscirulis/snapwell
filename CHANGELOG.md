@@ -7,6 +7,18 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
+- [mac-library-unavailable] Show a message with Try Again when iCloud Drive or the library folder isn't available, instead of an empty library.
+- [mac-merge-edits] Keep Spaces, analysis and guidance saved on your iPhone when you edit the same items or Spaces on your Mac, including edits made before iCloud finishes downloading.
+- [mac-old-library-move] Keep every original when an old library can't be moved completely, for example because the disk is full, and try again at the next launch.
+- [mac-sync-reliability] Pick up changes from other devices that arrive while you are editing or importing on your Mac.
+- [mac-activation-speed] Switch back to Snapwell faster with a large library, because only changed files are read again.
+- [mac-local-items-to-icloud] Move items saved while iCloud was unavailable into your iCloud library once it's back.
+- [search-close-words] Find items with singular and plural words, and rank items where your words appear together or match in meaning first.
+- [mac-import-speed] See imports finish straight away, while analysis continues in the background.
+- [mac-analysis-reliability] Continue analysis after a file that can't be read, analyse an item again when it joins a Space with guidance during analysis, and stop when it's deleted.
+- [large-library-search] Add and remove items without rebuilding the whole search index.
+- [mac-text-shortcuts] Use Undo, Redo and Cmd-Delete on the text you're editing, instead of on your library.
+- [mac-thumbnail-memory] Use less memory while loading thumbnails.
 - [mcp-server] Connect Claude, ChatGPT and other AI apps to your library with the built-in MCP server, so they can search it, view it, add images, GIFs and videos from web links, X posts or files on your Mac, and organise items into Spaces. Set it up in Settings > MCP. They can't delete anything.
 - [mcp-chat-images] AI apps now know how to save an image you attach to a chat, when the app keeps it as a file on your Mac. ChatGPT may ask for permission first.
 - [import-queue] Drop images, GIFs or videos into the `queue` folder in your Snapwell storage folder, and Snapwell imports them automatically.
@@ -28,6 +40,17 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
+- [search-close-words-ios] Find items with singular and plural words, and rank items where your words appear together or match in meaning first.
+- [ios-delete-during-analysis] Delete an item during analysis without leaving its details behind.
+- [large-library-search-ios] Add and remove items without rebuilding the whole search index.
+- [ios-undo-delete] Undo a delete from the message that appears after it.
+- [ios-video-loop-sound] Loop full-screen videos, and choose whether they play with sound in Settings.
+- [ios-grid-voiceover] Hear each item's description, size and status in the grid with VoiceOver.
+- [ios-grid-scrolling] Reduce freezes when scrolling deep into a large library.
+- [ios-original-photos] Keep photos in their original format when importing from Photos, Files or the share sheet, instead of converting them to much larger PNG files. Originals keep the details your camera saved, such as date and location.
+- [ios-share-several] Save every photo and video you share at once, keep the web page they came from, and report links that can't be opened.
+- [ios-local-items-to-icloud] Move all items saved without iCloud into your iCloud library, including MOV videos, even when one item is missing its file.
+- [ios-sync-responsiveness] Keep scrolling smooth while a large library syncs, and stop checking endlessly for files that aren't in the library.
 - [animated-gifs-ios] Play GIFs full screen, preview them with an iPad pointer, and keep animation when importing from Photos, Files, or the share sheet.
 
 - [library-sync-and-search-ios] Keep fullscreen images at original quality and preserve transparency. Improve large-library sync and keep search current when analysis finishes during indexing.

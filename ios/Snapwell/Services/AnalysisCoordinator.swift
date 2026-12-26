@@ -274,10 +274,19 @@ final class AnalysisCoordinator {
             let job = entry.value
             let item = job.item
             let configuration = job.configuration
+            // Deleted items can't be read or saved, whether that happened in the queue or mid-request.
+            guard !item.isRemoved else {
+                workQueue.finishActive(enqueueRerun: false)
+                continue
+            }
 
             do {
                 try Task.checkCancellation()
                 let result = try await performAnalysis(job)
+                guard !item.isRemoved else {
+                    workQueue.finishActive(enqueueRerun: false)
+                    continue
+                }
 
                 item.analysisResult = result
                 item.analysisError = nil
@@ -289,10 +298,16 @@ final class AnalysisCoordinator {
                 modelContext.saveOrLog()
                 print("[Analysis] Completed: \(item.id)")
             } catch {
+                if item.isRemoved, !Task.isCancelled {
+                    workQueue.finishActive(enqueueRerun: false)
+                    continue
+                }
                 if Task.isCancelled {
                     workQueue.finishActive(enqueueRerun: false)
-                    item.isAnalyzing = false
-                    item.analysisError = nil
+                    if !item.isRemoved {
+                        item.isAnalyzing = false
+                        item.analysisError = nil
+                    }
                     releasePendingWork()
                     modelContext.saveOrLog()
                     print("[Analysis] Cancelled coordinator work without recording a failure")
@@ -341,7 +356,7 @@ final class AnalysisCoordinator {
     }
 
     private func releasePendingWork() {
-        for entry in workQueue.removeAllPending() {
+        for entry in workQueue.removeAllPending() where !entry.value.item.isRemoved {
             entry.value.item.isAnalyzing = false
         }
     }
@@ -475,6 +490,7 @@ final class AnalysisCoordinator {
         guidance: String?,
         spaceContext: String?
     ) async throws -> AnalysisResult {
+        guard !item.isRemoved else { throw CancellationError() }
         if let analysisRunner {
             return try await analysisRunner(
                 item, rootURL, provider, model, apiKey, guidance, spaceContext
@@ -482,9 +498,10 @@ final class AnalysisCoordinator {
         }
 
         let fileURL = rootURL.appendingPathComponent("images/\(item.filename)")
-        try await ensureMediaAvailable(at: fileURL, mediaType: item.mediaType)
+        let mediaType = item.mediaType
+        try await ensureMediaAvailable(at: fileURL, mediaType: mediaType)
 
-        if item.isVideo {
+        if mediaType == .video {
             let frames = try await extractVideoFrames(from: fileURL)
             return try await AIAnalysisService.shared.analyzeVideo(
                 frames: frames,

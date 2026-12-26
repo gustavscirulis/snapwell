@@ -192,6 +192,8 @@ final class SyncService {
     private let embeddedVideoMetadataBackfill = EmbeddedVideoMetadataBackfill()
     private var syncGeneration = 0
     private(set) var searchRevision = 0
+    /// iCloud sidecars from the last sync whose original isn't in the library.
+    private(set) var missingMediaIDs = Set<String>()
     private var previewBackfillTask: Task<Void, Never>?
     private var previewRoot: URL?
     private var availableThumbnailIds = Set<String>()
@@ -234,11 +236,22 @@ final class SyncService {
         }
 
         // Check before allowing a staged import or pending edit to recreate a missing directory.
-        if importPendingShares { ShareImportService.importPendingItems(to: rootURL) }
+        if importPendingShares {
+            await Task.detached(priority: .userInitiated) {
+                ShareImportService.importPendingItems(to: rootURL)
+            }.value
+            guard isCurrent() else { return nil }
+        }
         SidecarWriteService.flushPending(rootURL: rootURL)
 
-        let metadataScan = ContainerScanner.scanMetadata(metadataDir, isUsingiCloud: isUsingiCloud)
-        let mediaScan = ContainerScanner.scanMedia(imagesDir, isUsingiCloud: isUsingiCloud)
+        let thumbnailsDir = rootURL.appendingPathComponent("thumbnails")
+        // Large libraries take long enough to list that this can't run on the main thread.
+        let (metadataScan, mediaScan, thumbnailScan) = await Task.detached(priority: .userInitiated) {
+            (ContainerScanner.scanMetadata(metadataDir, isUsingiCloud: isUsingiCloud),
+             ContainerScanner.scanMedia(imagesDir, isUsingiCloud: isUsingiCloud),
+             ContainerScanner.scanThumbnails(thumbnailsDir))
+        }.value
+        guard isCurrent() else { return nil }
         if hasMediaDirectories || metadataScan != nil || mediaScan != nil {
             guard metadataScan != nil, mediaScan != nil else {
                 embeddedVideoMetadataBackfill.cancel()
@@ -249,10 +262,10 @@ final class SyncService {
         let metadataFiles = metadataScan ?? [:]
         let mediaFiles = mediaScan ?? [:]
         var skipped = 0
-        let thumbnailsDir = rootURL.appendingPathComponent("thumbnails")
+        var missingMedia = Set<String>()
         let keepOriginals = keepsOriginals()
         var originals: [URL] = []
-        let thumbnails = ContainerScanner.scanThumbnails(thumbnailsDir) ?? [:]
+        let thumbnails = thumbnailScan ?? [:]
         if isUsingiCloud && keepsThumbnails() {
             let pending = thumbnails.values.filter { $0.state == .downloading }.map(\.url)
             downloadRequester.enqueueDownloads(pending, kind: .thumbnail)
@@ -318,15 +331,17 @@ final class SyncService {
                 }
                 guard case .decoded(let sidecar) = read else { continue }
                 // A local edit or deletion may have landed during the background read.
-                let currentDate = try? metadataFile.url.resourceValues(forKeys: [.contentModificationDateKey])
-                    .contentModificationDate
+                let currentDate = ICloudFile.modificationDate(of: metadataFile.url)
                 guard let currentDate, currentDate == metadataFile.modDate || metadataFile.modDate == .distantPast else {
                     skipped += 1
                     continue
                 }
 
                 guard let mediaFile = mediaFiles[id] else {
-                    if isUsingiCloud { skipped += 1 }
+                    if isUsingiCloud {
+                        skipped += 1
+                        missingMedia.insert(id)
+                    }
                     continue
                 }
                 if keepOriginals, mediaFile.state == .downloading {
@@ -417,6 +432,7 @@ final class SyncService {
                 onTagsAdded: { [weak searchService] item in searchService?.addToIndex(item: item) }
             )
         }
+        missingMediaIDs = missingMedia
         print("[SyncService] Sync complete: \(imported) new, \(skipped) pending iCloud, \(removed) removed")
         return skipped
     }
@@ -514,7 +530,8 @@ final class SyncService {
         var existingById: [String: Space] = [:]
         for space in existing { existingById[space.id] = space }
 
-        for sidecar in sidecars {
+        var seenIds = Set<String>()
+        for sidecar in sidecars where seenIds.insert(sidecar.id).inserted {
             if let space = existingById[sidecar.id] {
                 if space.name != sidecar.name { space.name = sidecar.name }
                 if space.order != sidecar.order { space.order = sidecar.order }

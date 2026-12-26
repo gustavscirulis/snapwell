@@ -59,6 +59,17 @@ struct GridItemView: View {
         width / item.gridAspectRatio
     }
 
+    /// Reads the same details as the Mac grid.
+    private var accessibilityDescription: String {
+        var parts = [item.isVideo ? "Video" : (item.isGIF ? "GIF" : "Image")]
+        if let summary = item.analysisResult?.imageSummary, !summary.isEmpty { parts.append(summary) }
+        parts.append("\(item.width) by \(item.height)")
+        if item.isAnalyzing { parts.append("Analyzing") }
+        if item.analysisError != nil { parts.append("Analysis failed") }
+        if loadFailed { parts.append("Preview unavailable, tap to retry") }
+        return parts.joined(separator: ", ")
+    }
+
     private var targetPixelWidth: CGFloat {
         width * UIScreen.main.scale
     }
@@ -143,7 +154,7 @@ struct GridItemView: View {
         .onHover { hovering in
             if item.isGIF { isHoveringGIF = hovering }
         }
-        .accessibilityLabel(item.isVideo ? "Video" : (item.isGIF ? "GIF" : "Image"))
+        .accessibilityLabel(accessibilityDescription)
         .accessibilityIdentifier("media-\(item.id)")
         .accessibilityHint("Double tap to view full screen")
         .opacity(isSelected ? 0 : 1)

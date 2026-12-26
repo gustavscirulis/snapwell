@@ -49,6 +49,15 @@ enum DataCleanupService {
         UserDefaults.standard.set(true, forKey: videoDimensionsMigratedKey)
     }
 
+    /// A library with no originals at all was moved or restored in part. Each file isn't an orphan.
+    private static func hasMedia(in storage: MediaStorageService) -> Bool {
+        guard let media = ContainerScanner.scanMedia(storage.mediaDir, isUsingiCloud: true), !media.isEmpty else {
+            print("[DataCleanup] Skipped orphan cleanup because no originals were found")
+            return false
+        }
+        return true
+    }
+
     /// Remove SwiftData records whose media files no longer exist on disk.
     @MainActor
     static func cleanOrphanedRecords(
@@ -61,6 +70,7 @@ enum DataCleanupService {
             print("[DataCleanup] Skipped orphaned record deletion for iCloud storage")
             return
         }
+        guard hasMedia(in: storage) else { return }
 
         guard let items = try? context.fetch(FetchDescriptor<MediaItem>()) else { return }
 
@@ -112,6 +122,7 @@ enum DataCleanupService {
             print("[DataCleanup] Skipped orphaned sidecar deletion for iCloud storage")
             return
         }
+        guard hasMedia(in: storage) else { return }
 
         guard let files = try? fm.contentsOfDirectory(
             at: storage.metadataDir,

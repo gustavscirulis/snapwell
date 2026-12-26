@@ -129,6 +129,7 @@ struct SidecarWriteServiceIntegrationTests {
         context.saveOrLog()
 
         // No existing sidecar on disk
+        try IntegrationTestSupport.createDummyMedia(id: "fallback-1", in: tempRoot)
         SidecarWriteService.writeAnalysis(for: item, rootURL: tempRoot)
 
         // Complete sidecar should exist now

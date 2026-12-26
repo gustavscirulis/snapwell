@@ -22,7 +22,7 @@ Note the iOS project does **not** use XcodeGen — `ios/Snapwell.xcodeproj/proje
 
 **iCloud handling is critical** — files may exist as `.icloud` placeholders. All loading code must detect placeholders, trigger downloads with `startDownloadingUbiquitousItem()`, and wait for completion.
 
-**Library refresh** reads iOS media sidecars in bounded background batches and applies changes on the model context's actor. Both apps resolve memberships from a Space lookup for the sync pass. If the Space store cannot be read, defer media reconciliation until it is available. iOS foreground refresh rebuilds search when synced searchable content changes. Incremental analysis and backfill update the index directly.
+**Library refresh** reads iOS media sidecars in bounded background batches and applies changes on the model context's actor. Both apps resolve memberships from a Space lookup for the sync pass. If the Space store cannot be read, defer media reconciliation until it is available. `Shared/SearchIndexService.swift` compares content hashes, so a rebuild only processes new, changed and removed items. Analysis and backfill update the index directly.
 
 **iOS preview cache** uses the full source URL and target width for disk keys. Fullscreen originals bypass the JPEG disk cache to preserve quality and transparency.
 
@@ -51,13 +51,34 @@ curves and the shrink/fade fallback for an offscreen return target remain in pla
 
 **iOS AppState**: UI state lives in `AppState` (`@Observable @MainActor`), not scattered `@State` on views. Match this pattern for new state.
 
-**Analysis coordination**: AI analysis logic lives in `AnalysisCoordinator` (iOS) and `ImportService` (Mac), NOT in views.
+**Analysis coordination**: AI analysis logic lives in `AnalysisCoordinator` (iOS) and `ImportService` (Mac), NOT in views. Both run one item at a time and check `MediaItem.isRemoved` after every wait, because a deleted model can't be read. Mac imports return before analysis starts; `ImportService` works through one backlog, skips unreadable files and stops on failures that affect every item. `repeatIfBusy` repeats an analysis when guidance arrives during it.
 
 **Apple Intelligence analysis**: `AIProvider.appleIntelligence` persists as `apple_intelligence` with the fixed model identifier `system`. `SystemAppleIntelligenceAnalyzer` is an injectable boundary around Foundation Models availability and vision prompting. On SDK 27 it passes `CGImage` attachments to `LanguageModelSession` and maps a generated structured response into the existing `AnalysisResult`; older SDKs compile the unavailable adapter while deployment targets remain iOS 17 and macOS 15. The adapter bypasses Base64 encoding, API keys, model discovery, HTTP, and network retries.
 
 Provider initialization is versioned with `aiProviderDefaultInitialization_v1`. Resolve synced settings before calling `AIProvider.initializeDefaultIfNeeded`; an existing recognized provider always wins. A new configuration chooses Apple Intelligence when the OS 27 device is eligible even if Apple Intelligence is disabled or its model is downloading, and otherwise chooses OpenAI. Synced Apple Intelligence selections remain selected on unsupported devices. Coordinators leave work unanalyzed while readiness is unavailable, refresh readiness when the app becomes active, and never fall back to a cloud provider.
 
 **Sidecar writes**: ALL sidecar JSON mutations go through `SidecarWriteService` (iOS) or `MetadataSidecarService` (Mac). NEVER write sidecar JSON directly in views.
+
+`Shared/Sync/SidecarWriteService.swift` merges edits on both platforms; Mac code reaches it through
+`MetadataSidecarService`. An edit changes only its own fields (for a Space, pass the edited
+`SpaceField`s), and a membership change adds or removes only the Spaces that changed, so data from
+other devices and unknown fields stay. A waiting analysis gives way to a later one in the file, and
+edits to an item whose sidecar and original are gone are dropped. `writeSidecar(for:)`
+writes a whole file and is for new items only. Edits to a file that iCloud hasn't downloaded are
+journaled in `pending-sidecar-edits.json` and merged when it arrives; until then sync leaves that item
+or the Spaces list alone. With no `spaces.json` listed in iCloud, edits wait a minute before a new one
+is written, because a new device may not have listed the existing one yet. A new file lists every Space
+in the store.
+
+**Mac sync**: `SyncWatcher` compares modification dates (any difference, not only newer ones) and reads
+changed sidecars on a background thread. Before applying a file it checks that the file is still the one
+it read. File events are ignored while a local change is written, and a sync always follows, so remote
+files that land in between are not missed. Sidecars without an original get four retries.
+
+**Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
+which creates folders. When iCloud was used before and isn't available, or the folders are missing while
+the store has items, the window, Settings and AI app access show or report that instead of opening the
+library. Opening an empty folder would make sync remove every item from the store.
 
 **Space icons**: `Space.symbolName` and `isSymbolManuallySelected` are persisted in
 `spaces.json` and round-trip on both platforms. macOS renders and edits the symbol in the
@@ -141,6 +162,9 @@ without these directories, including when it contains only Spaces. Import create
 when needed. Retry and returning to the foreground recheck the active library.
 
 `ShareStagingStore` publishes media before its sidecar; the extension reports save failures.
+Imports from Photos, Files and the share sheet keep the original bytes and extension of the formats in
+`MediaFormats` (`OriginalImage` reads the real format and displayed size); other images become PNG.
+The extension saves every shared photo and video and follows links only when no media is attached.
 `ShareImportService` retains the staged pair until the destination sidecar commits, preserves
 existing enriched sidecars and leaves conflicting media staged for recovery. Automation hosts
 only import explicitly supplied temporary staging folders, never the real App Group.
@@ -148,9 +172,14 @@ Destination media is published through a temporary file before metadata is publi
 Retries can finish a media-only import without its staged media and wait for evicted destination
 files to download before inspecting them. Staged metadata is removed last after publication.
 
-Local-to-cloud migration keeps local sources and its completion flag unset after read/copy/merge
-failures or remote placeholders. The app switches its active root only after migration succeeds.
-Retries repair partial copies. Newer local analysis updates only
+Local-to-cloud migration removes the local files of every item it copied, even when another one failed,
+so a retry can't bring back an item deleted from iCloud since. Items that can't move (missing original, damaged file, sidecar still in
+iCloud) stay local and are retried without blocking the rest; the completion flag stays unset meanwhile.
+Until iCloud's `spaces.json` can be read, local Spaces wait in the journal of pending Space edits.
+At launch iOS migrates before opening iCloud, then opens it even if some items must be retried;
+a running app switches its active root unless nothing could move. Mac migrates items from
+Application Support before its first sync. Both use `LocalToiCloudMigrationService`.
+Originals are copied under a temporary name, so an interrupted copy is never taken for a complete one. Newer local analysis updates only
 analysis fields, preserving remote memberships/source metadata. Cleanup removes copied item files
 and merged spaces only; unrelated files, pending imports and trash remain local.
 
@@ -162,6 +191,9 @@ uses the same confidence filtering, sidecar writes, search indexing, per-space g
 sampled video-frame merge paths as remote providers.
 
 ## Search and thumbnail loading
+
+Each query word must match, as the same word in singular or plural or as the start of a word. All its
+matches count as one word. Neighbouring words and similar meaning then raise an item's rank.
 
 Imports read descriptive video tags with AVFoundation. Title, description, keywords, comment,
 artist, album and genre values are stored verbatim in the optional `embeddedVideoMetadata`
@@ -187,7 +219,8 @@ Each estimate stays hidden until its scan finds at least one file and a positive
 Background sync requests originals only while their switch is on.
 Fullscreen can fetch an online-only original on either platform.
 Sharing and analysis use local originals when the setting is off. Internal Mac
-drags can still organize online-only items. Trash and Undo move online-only files
+drags can still organize online-only items. Undo on iOS is offered for a few seconds after a delete:
+it moves the files back and lets sync add the item from its sidecar. Trash and Undo move online-only files
 within the container without downloading them. The 30 days in Trash count from
 when a file entered the trash directory, not from its modification date.
 
@@ -207,7 +240,7 @@ thumbnails lazily, with memory and disk caching, downsampling and bounded decode
 
 ## Grid column preferences
 
-On Mac, each masonry column gives its lazy stack one fixed child per item. Keep the
+On both platforms, each masonry column gives its lazy stack one fixed child per item. Keep the
 deletion check inside that child so SwiftUI can estimate deep scroll offsets without
 evaluating every item in the column.
 
