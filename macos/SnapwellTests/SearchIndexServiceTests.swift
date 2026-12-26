@@ -288,7 +288,7 @@ struct SearchIndexServiceTests {
         }
         let house = add("house", "Modern Architecture", ["Glass Facade", "Wood Ceiling", "Dark Mode"])
         let twin = add("twin", "Modern Architecture", ["Glass Facades", "Wood Ceilings"])
-        let courtyard = add("courtyard", "Courtyard", ["Glass Facade", "River Pebbles"])
+        let courtyard = add("courtyard", "Courtyard", ["Glass Facade", "Wood Ceiling"])
         let others = ["Login Form", "Volume Slider", "Data Table", "Chat Bubble", "Line Chart"].enumerated().map {
             add("other-\($0.offset)", $0.element, ["Dark Mode", "Panel \($0.offset)0", "\($0.element) Control"])
         }

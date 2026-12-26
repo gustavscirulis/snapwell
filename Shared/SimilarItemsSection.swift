@@ -134,7 +134,6 @@ private struct SimilarItemTile: View {
     let onSelect: (SimilarItemThumbnail?) -> Void
 
     @State private var thumbnail: SimilarItemThumbnail?
-    @State private var isHovered = false
 
     var body: some View {
         Button { onSelect(thumbnail) } label: {
@@ -147,7 +146,6 @@ private struct SimilarItemTile: View {
                             .scaledToFill()
                     }
                 }
-                .overlay { Color.white.opacity(isHovered ? 0.12 : 0) }
                 .overlay(alignment: .bottomTrailing) {
                     if match.isPlayable {
                         Image(systemName: "play.fill")
@@ -162,7 +160,6 @@ private struct SimilarItemTile: View {
                 .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
         .accessibilityLabel(match.label)
         .accessibilityHint("Opens this item")
         .accessibilityIdentifier("similar-\(match.id)")
