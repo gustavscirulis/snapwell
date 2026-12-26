@@ -26,6 +26,9 @@ enum CanvasFileState: Equatable, Sendable {
 /// `canvas/{spaceId}.json`. Layouts stay out of `spaces.json`, because Mac versions up to 1.1.4
 /// rewrite that file without the fields they don't know.
 enum CanvasFile {
+    /// How long a first file waits, as for `spaces.json` in `SidecarWriteService`.
+    static let unlistedGracePeriod: TimeInterval = 60
+
     static func decode(_ data: Data) -> CanvasPlacements? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let items = json["items"] as? [String: [String: Any]] else { return nil }
@@ -110,7 +113,7 @@ extension MetadataSidecarService {
         guard state != .downloading else { return false }
         // On a new device iCloud may not have listed the file yet. Writing a new one would replace it.
         if state == .notPresent, storage.isUsingiCloud,
-           now.timeIntervalSince(queuedAt) < SidecarWriteService.unlistedSpacesGracePeriod { return false }
+           now.timeIntervalSince(queuedAt) < CanvasFile.unlistedGracePeriod { return false }
         do {
             let existing = state == .downloaded ? try Data(contentsOf: url) : nil
             let merged = try CanvasFile.merging(placements, into: existing)
