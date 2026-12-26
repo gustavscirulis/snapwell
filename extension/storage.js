@@ -3,12 +3,11 @@
 const DAY = 24 * 60 * 60 * 1000;
 
 export async function saveCapture({ blob, ...details }) {
-  const id = crypto.randomUUID();
+  const { id } = details;
   const folder = await navigator.storage.getDirectory();
   await removeOldCaptures(folder);
   await write(folder, `${id}.png`, blob);
   await write(folder, `${id}.json`, JSON.stringify(details));
-  return id;
 }
 
 export async function loadCapture(id) {

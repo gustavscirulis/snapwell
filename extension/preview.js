@@ -29,7 +29,7 @@ try {
       element('message').textContent = status === 'saved'
         ? 'From now on, pages are saved with one click.' : "It'll appear when Snapwell can add it. Open Snapwell to check.";
       element('save').hidden = true;
-      await removeCapture(id);
+      await removeCapture(id).catch(() => {}); // Old captures are cleared anyway.
     } catch (error) {
       console.error(error);
       explain(error instanceof NotConnectedError);

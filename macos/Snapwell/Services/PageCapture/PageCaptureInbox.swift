@@ -92,10 +92,6 @@ final class PageCaptureInbox {
                 importService.sidecarService.writeSidecar(for: item)
             }
         } else {
-            let leftover = importService.storage.mediaURL(filename: "\(id).png")
-            if FileManager.default.fileExists(atPath: leftover.path) {
-                try FileManager.default.removeItem(at: leftover)
-            }
             item = try await importService.importSingleFile(
                 image, into: context, spaceId: nil, sourceURL: link, id: id, analyze: false)
         }

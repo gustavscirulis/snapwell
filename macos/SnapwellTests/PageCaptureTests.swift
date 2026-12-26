@@ -55,14 +55,17 @@ struct PageCaptureTests {
         defer { IntegrationTestSupport.cleanup(root) }
         let image = try png()
         var opened = 0
-        let statuses = try replies(to: [
-            .init(type: .start, url: "https://example.com/page?a=1"),
+        let messages: [PageCaptureHost.Message] = [
+            .init(type: .start, url: "https://example.com/page?a=1", id: UUID()),
             .init(type: .data, data: image.prefix(20)),
             .init(type: .data, data: image.dropFirst(20)),
             .init(type: .finish)
-        ]) { opened += 1 }
-        #expect(statuses == [.waiting])
-        #expect(opened == 1)
+        ]
+        #expect(try replies(to: messages) { opened += 1 } == [.waiting])
+        // Trying again while the first is still waiting changes nothing.
+        #expect(try replies(to: messages) { opened += 1 } == [.waiting])
+        #expect(opened == 2)
+        #expect(files("png").count == 1)
         #expect(files("partial").isEmpty)
         #expect(try Data(contentsOf: #require(files("png").first)) == image)
 
@@ -72,6 +75,8 @@ struct PageCaptureTests {
         let inbox = PageCaptureInbox(
             folder: captures, importService: ImportService(storage: storage, sidecarService: sidecars))
         await inbox.importCaptures(context: context)
+        // Trying again after it was imported doesn't add it twice.
+        _ = try replies(to: messages)
         await inbox.importCaptures(context: context)
 
         let items = try context.fetch(FetchDescriptor<MediaItem>())
@@ -145,7 +150,7 @@ struct PageCaptureTests {
     @Test("An interrupted or invalid capture leaves nothing behind")
     func interruptedCapture() throws {
         defer { IntegrationTestSupport.cleanup(root) }
-        let start = PageCaptureHost.Message(type: .start, url: "https://example.com")
+        let start = PageCaptureHost.Message(type: .start, url: "https://example.com", id: UUID())
         #expect(try replies(to: [start, .init(type: .data, data: png())]) == [])
         #expect(try replies(to: [start, .init(type: .data, data: Data("GIF89a".utf8))]) == [.failed])
         #expect(try replies(to: [start, .init(type: .finish)]) == [.failed])

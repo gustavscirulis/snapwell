@@ -56,8 +56,10 @@ async function save(result, tab) {
   } catch (error) {
     console.error(error);
     // Keeps the capture, and explains how to connect or try again.
-    const id = await saveCapture({ ...result, needsConnection: error instanceof NotConnectedError });
-    await chrome.tabs.create({ url: `preview.html#${id}`, index: tab.index + 1, openerTabId: tab.id });
+    await saveCapture({ ...result, needsConnection: error instanceof NotConnectedError });
+    const url = `preview.html#${result.id}`;
+    await chrome.tabs.create({ url, index: tab.index + 1, openerTabId: tab.id })
+      .catch(() => chrome.tabs.create({ url })); // The page's tab was closed.
   }
 }
 
@@ -138,7 +140,7 @@ async function stitch(tab, page, show) {
 
   const height = Math.min(canvas.height, Math.round((bottom + extraHeight) * scale));
   if (height < canvas.height) canvas = cropped(canvas, height);
-  return { blob: await canvas.convertToBlob({ type: 'image/png' }), url: page.url };
+  return { id: crypto.randomUUID(), blob: await canvas.convertToBlob({ type: 'image/png' }), url: page.url };
 }
 
 /** Continues what is beside a scrolling panel, such as a sidebar, and moves what is below it to the end. */

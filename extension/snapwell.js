@@ -18,7 +18,7 @@ export async function sayHello() {
 }
 
 /** Returns "saved", or "waiting" when Snapwell has the capture but can't import it yet. */
-export async function sendToSnapwell({ blob, url }) {
+export async function sendToSnapwell({ id, blob, url }) {
   const port = chrome.runtime.connectNative(HOST);
   const reply = new Promise((resolve, reject) => {
     port.onMessage.addListener(({ status }) => {
@@ -35,7 +35,7 @@ export async function sendToSnapwell({ blob, url }) {
   reply.catch(() => {});
   try {
     port.postMessage({ type: 'hello' });
-    port.postMessage({ type: 'start', url });
+    port.postMessage({ type: 'start', id, url });
     for (let start = 0; start < blob.size; start += PART_BYTES) {
       port.postMessage({ type: 'data', data: await base64(blob.slice(start, start + PART_BYTES)) });
     }

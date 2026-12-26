@@ -44,6 +44,8 @@ struct PageCaptureHost {
         enum Kind: String, Codable { case hello, start, data, finish }
         var type: Kind
         var url: String?
+        /// Stays the same when the extension sends a capture again, so it's added only once.
+        var id: UUID?
         /// Base64 in JSON.
         var data: Data?
     }
@@ -83,8 +85,8 @@ struct PageCaptureHost {
                     try Data().write(to: PageCapture.extensionMarker(in: folder))
                     try Self.write(Reply(status: .ready), to: output)
                 case .start:
-                    guard capture == nil, let url = message.url else { throw HostError.unexpectedMessage }
-                    capture = try PartialCapture(folder: folder, url: url)
+                    guard capture == nil, let url = message.url, let id = message.id else { throw HostError.unexpectedMessage }
+                    capture = try PartialCapture(folder: folder, id: id.uuidString, url: url)
                 case .data:
                     guard let data = message.data, capture != nil else { throw HostError.unexpectedMessage }
                     try capture?.append(data)
@@ -114,14 +116,15 @@ struct PageCaptureHost {
 
     private struct PartialCapture {
         let folder: URL
-        let id = UUID().uuidString
+        let id: String
         let details: PageCapture.Details
         let partialFile: URL
         let handle: FileHandle
         var size = 0
 
-        init(folder: URL, url: String) throws {
+        init(folder: URL, id: String, url: String) throws {
             self.folder = folder
+            self.id = id
             details = PageCapture.Details(url: url)
             partialFile = folder.appendingPathComponent("\(id).partial")
             try Data().write(to: partialFile)
@@ -140,6 +143,12 @@ struct PageCaptureHost {
             try handle.close()
             let image = folder.appendingPathComponent("\(id).png")
             let detailsFile = folder.appendingPathComponent("\(id).json")
+            // Sent before, and still waiting for the app.
+            if FileManager.default.fileExists(atPath: detailsFile.path) {
+                try FileManager.default.removeItem(at: partialFile)
+                return detailsFile
+            }
+            try? FileManager.default.removeItem(at: image)
             try FileManager.default.moveItem(at: partialFile, to: image)
             do {
                 try JSONEncoder().encode(details).write(to: detailsFile, options: .atomic)
