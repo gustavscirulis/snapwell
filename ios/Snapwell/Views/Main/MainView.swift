@@ -241,6 +241,8 @@ struct MainView: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 Task { await loadContent() }
+            } else if newPhase == .background {
+                finishSavingCanvases()
             }
         }
         .onChange(of: fileSystem.rootURL) { _, _ in
@@ -630,6 +632,28 @@ struct MainView: View {
         }
     }
 
+    /// A Space's first canvas also waits for iCloud. Uses the time iOS gives a closed app, and what
+    /// can't be saved in it is saved at the next launch.
+    private func finishSavingCanvases() {
+        let store = SpaceCanvasStore.shared
+        guard store.hasUnsavedChanges else { return }
+        var task = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "Save canvas") { end() }
+        Task { @MainActor in
+            while store.hasUnsavedChanges, task != .invalid {
+                store.saveUnsavedEdits()
+                guard store.hasUnsavedChanges else { break }
+                try? await Task.sleep(for: .seconds(3))
+            }
+            end()
+        }
+    }
+
     private func beginRenameSpace(_ id: String) {
         guard let space = spaces.first(where: { $0.id == id }) else { return }
         renameSpaceName = space.name
@@ -879,6 +903,10 @@ struct MainView: View {
         if isInitialLoad {
             MediaDeleteService.emptyOldTrash(rootURL: rootURL)
         }
+        if fileSystem.isUsingiCloud {
+            SpaceCanvasStore.shared.adoptLayouts(from: fileSystem.localStorageURL)
+        }
+        SpaceCanvasStore.shared.saveUnsavedEdits()
 
         let ownedIDs = analysisCoordinator.activeAndPendingIDs
         if let count = try? AnalysisRecovery.clearStaleFlags(in: modelContext, ownedIDs: ownedIDs), count > 0 {

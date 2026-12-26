@@ -79,10 +79,8 @@ struct CanvasCardView: View {
         _image = State(initialValue: ImageCacheService.shared.image(forKey: item.id))
     }
 
-    static func cornerRadius(width: CGFloat) -> CGFloat { min(20, max(8, width * 0.06)) }
-
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius(width: size.width), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: CanvasGeometry.cornerRadius(width: size.width), style: .continuous)
         picture
             .frame(width: size.width, height: size.height)
             .overlay(alignment: .bottomTrailing) { playBadge }
@@ -303,31 +301,5 @@ struct CanvasCornerGrabber: View {
             // The same size on screen at any zoom.
             .scaleEffect(1 / camera.zoom)
             .accessibilityHidden(true)
-    }
-}
-
-private struct CanvasCornerArc: Shape {
-    let corner: CanvasCorner
-    var cornerRadius: CGFloat
-
-    /// The picture's corner is in the middle of `rect`, and the arc runs just outside it.
-    nonisolated func path(in rect: CGRect) -> Path {
-        let radius = min(20, max(6, cornerRadius))
-        let outer = radius + 8
-        let x: CGFloat = corner.isLeading ? 1 : -1
-        let y: CGFloat = corner.isTop ? 1 : -1
-        let center = CGPoint(x: rect.midX + x * radius, y: rect.midY + y * radius)
-        let middle: Double = switch corner {
-        case .bottomTrailing: 45
-        case .bottomLeading: 135
-        case .topLeading: 225
-        case .topTrailing: 315
-        }
-        var path = Path()
-        path.addArc(
-            center: center, radius: outer,
-            startAngle: .degrees(middle - 38), endAngle: .degrees(middle + 38), clockwise: false
-        )
-        return path
     }
 }

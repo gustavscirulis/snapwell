@@ -768,6 +768,66 @@ final class SnapwellUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 30))
     }
 
+    #endif
+
+    #if os(iOS)
+    func testSpaceCanvasMovesResizesAndRestoresItems() {
+        launch("library")
+        selectTab("Spaces")
+        app.staticTexts["Inspiration"].tap()
+        let canvasButton = app.navigationBars.buttons["Canvas"]
+        XCTAssertTrue(canvasButton.waitForExistence(timeout: 30))
+        canvasButton.tap()
+
+        let card = media("fixture-orange")
+        waitForStillFrame(card)
+        let start = card.frame
+        captureGridScreenshot("Canvas")
+
+        let center = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 40, dy: 110)),
+                     withVelocity: .slow, thenHoldForDuration: 0.3)
+        waitForStillFrame(card)
+        let moved = card.frame
+        XCTAssertGreaterThan(moved.minY, start.minY + 60)
+        captureGridScreenshot("Canvas after moving")
+
+        // The moved picture stays selected, so its corner can be dragged.
+        let corner = card.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: 6, dy: 6))
+        corner.press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: -60, dy: -60)),
+                     withVelocity: .slow, thenHoldForDuration: 0.3)
+        waitForStillFrame(card)
+        XCTAssertLessThan(card.frame.width, moved.width - 25)
+        captureGridScreenshot("Canvas after resizing")
+
+        app.navigationBars.buttons["Undo"].tap()
+        waitForStillFrame(card)
+        XCTAssertEqual(card.frame.width, moved.width, accuracy: 3)
+        app.navigationBars.buttons["Undo"].tap()
+        waitForStillFrame(card)
+        XCTAssertEqual(card.frame.minY, start.minY, accuracy: 3)
+
+        app.navigationBars.buttons["Tidy Up"].tap()
+        waitForStillFrame(card)
+        captureGridScreenshot("Canvas after Tidy Up")
+
+        // The first tap selects, and the second opens.
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        captureGridScreenshot("Canvas with a selected picture")
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let close = app.buttons["Close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 30))
+        close.tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 30), .completed)
+
+        app.navigationBars.buttons["Grid"].tap()
+        XCTAssertTrue(app.navigationBars.buttons["Canvas"].waitForExistence(timeout: 30))
+        waitForStillFrame(card)
+        captureGridScreenshot("Back in the grid")
+    }
+    #endif
+
     /// Waits until springs have come to rest.
     private func waitForStillFrame(_ element: XCUIElement) {
         XCTAssertTrue(element.waitForExistence(timeout: 30))
@@ -781,6 +841,7 @@ final class SnapwellUITests: XCTestCase {
         XCTFail("Expected \(element.identifier) to come to rest")
     }
 
+    #if os(macOS)
     func testMacZoomUpdatesTheSettingsSelection() {
         launch("grid")
         openGridSettings()
