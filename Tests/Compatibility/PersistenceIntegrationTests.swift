@@ -22,6 +22,7 @@ struct PersistenceIntegrationTests {
             space.symbolName = "briefcase"
             space.isSymbolManuallySelected = true
             let analysis = AnalysisResult(imageContext: "A toolbar", imageSummary: "Toolbar", patterns: [PatternTag(name: "Button", confidence: 0.95)], provider: "openai", model: "test-model")
+            analysis.moments = [VideoMoment(seconds: 2.5, title: "Fade", detail: "Toolbar appears", keywords: "animation")]
             context.insert(item)
             context.insert(space)
             context.insert(analysis)
@@ -39,6 +40,7 @@ struct PersistenceIntegrationTests {
             #expect(item.mediaType == .video)
             #expect(item.embeddedVideoMetadata == ["keywords": ["leveling foot, threaded stud"]])
             #expect(item.duration == 4.5)
+            #expect(item.matchingMoments("fade").first?.seconds == 2.5)
             #expect(item.width == 1920 && item.height == 1080)
             #expect(item.sourceURL == "https://example.com/shared")
             #expect(item.analysisResult?.imageContext == "A toolbar")

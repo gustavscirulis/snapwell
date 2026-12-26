@@ -109,6 +109,9 @@ final class AnalysisCoordinator {
     private struct AnalysisJob {
         let item: MediaItem
         let configuration: AnalysisConfiguration
+        let screens: Int
+        /// Runs on this device because the chosen provider can't be used.
+        let isStandIn: Bool
     }
 
     enum MediaPreparationError: Error {
@@ -159,8 +162,23 @@ final class AnalysisCoordinator {
 
     /// Analyze specific items. New work is coalesced into the existing serial queue instead of
     /// cancelling an in-flight provider request.
-    func analyzeItems(_ items: [MediaItem], allItems _: [MediaItem]) {
-        guard let configuration = currentConfiguration() else { return }
+    func analyzeItems(_ items: [MediaItem], allItems _: [MediaItem], userInitiated: Bool = false) {
+        let screens = VideoScreens.limit
+        let needsProvider = items.contains { !$0.isVideo || screens > 0 }
+        let configured = needsProvider ? currentConfiguration() : nil
+        let local = fileSystem?.rootURL.map {
+            AnalysisConfiguration(rootURL: $0, provider: .appleIntelligence, apiKey: "",
+                                  storedModel: AIProvider.appleIntelligence.defaultModel, usesRecommendedModel: false)
+        }
+        guard configured != nil || (local != nil && items.contains(where: { $0.isVideo })) else {
+            if userInitiated {
+                analysisAlert = AnalysisAlertState(
+                    title: "Analysis unavailable",
+                    message: "Check your AI provider in Settings and make sure your library is available."
+                )
+            }
+            return
+        }
         guard let modelContext else { return }
         let items = items.filter { item in
             guard mediaAvailabilityChecker == nil, fileSystem?.isUsingiCloud == true,
@@ -176,7 +194,9 @@ final class AnalysisCoordinator {
         analysisAlert = nil
         var newlyScheduled = 0
         for item in items {
-            let job = AnalysisJob(item: item, configuration: configuration)
+            guard let configuration = item.isVideo ? (screens == 0 ? local : configured ?? local) : configured else { continue }
+            let job = AnalysisJob(item: item, configuration: configuration, screens: screens,
+                                  isStandIn: configuration.provider.rawValue != keySyncService?.activeProvider)
             if workQueue.enqueue(id: item.id, value: job) {
                 newlyScheduled += 1
             }
@@ -197,9 +217,11 @@ final class AnalysisCoordinator {
         }
         let descriptor = FetchDescriptor<MediaItem>()
         let allCurrentItems = (try? modelContext.fetch(descriptor)) ?? []
+        let awaiting = allCurrentItems.filter { $0.awaitsDescription && VideoScreens.limit > 0 }
+        let describes = !awaiting.isEmpty && currentConfiguration()?.provider.requiresAPIKey == true
         let unanalyzed = allCurrentItems.filter {
             $0.analysisResult == nil && !$0.isAnalyzing && $0.analysisError == nil
-        }
+        } + (describes ? awaiting.filter { !$0.isAnalyzing } : [])
 
         analyzeItems(unanalyzed, allItems: allItems)
     }
@@ -282,12 +304,24 @@ final class AnalysisCoordinator {
 
             do {
                 try Task.checkCancellation()
+                let priorDate = item.analysisResult?.analyzedAt
+                let priorContext = item.analysisResult?.imageContext
+                let started = Date()
                 let result = try await performAnalysis(job)
                 guard !item.isRemoved else {
                     workQueue.finishActive(enqueueRerun: false)
                     continue
                 }
 
+                if item.isVideo {
+                    guard result.canReplace(item.analysisResult, readAt: priorDate, described: priorContext) else {
+                        item.isAnalyzing = workQueue.finishActive(enqueueRerun: true)
+                        modelContext.saveOrLog()
+                        continue
+                    }
+                    result.analyzedAt = max(started, item.analysisResult?.analyzedAt ?? started)
+                    result.preserveVideoLabels(from: item.analysisResult, isStandIn: job.isStandIn)
+                }
                 item.analysisResult = result
                 item.analysisError = nil
                 let hasRerun = workQueue.finishActive(enqueueRerun: true)
@@ -377,6 +411,7 @@ final class AnalysisCoordinator {
             return try await runAnalysis(
                 item,
                 rootURL: configuration.rootURL,
+                screens: job.screens,
                 provider: configuration.provider,
                 model: resolvedModel,
                 apiKey: configuration.apiKey,
@@ -396,6 +431,7 @@ final class AnalysisCoordinator {
             return try await runAnalysis(
                 item,
                 rootURL: configuration.rootURL,
+                screens: job.screens,
                 provider: configuration.provider,
                 model: resolvedModel,
                 apiKey: configuration.apiKey,
@@ -435,21 +471,7 @@ final class AnalysisCoordinator {
             }
         }
 
-        let nsError = error as NSError
-        if nsError.domain == NSURLErrorDomain {
-            let message: String
-            switch nsError.code {
-            case NSURLErrorNotConnectedToInternet:
-                message = "You appear to be offline. Reconnect, then try again."
-            case NSURLErrorTimedOut:
-                message = "\(provider.displayName) took too long to respond. Try again."
-            case NSURLErrorCancelled, NSURLErrorNetworkConnectionLost:
-                message = "The connection to \(provider.displayName) was interrupted. Try again."
-            case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed:
-                message = "Snapwell couldn’t connect to \(provider.displayName). Check your connection and try again."
-            default:
-                message = "\(provider.displayName) couldn’t complete the analysis. Check your connection and try again."
-            }
+        if let message = provider.connectionMessage(for: error) {
             return AnalysisAlertState(title: title, message: message)
         }
 
@@ -485,6 +507,7 @@ final class AnalysisCoordinator {
     private func runAnalysis(
         _ item: MediaItem,
         rootURL: URL,
+        screens: Int,
         provider: AIProvider,
         model: String,
         apiKey: String,
@@ -503,15 +526,14 @@ final class AnalysisCoordinator {
         try await ensureMediaAvailable(at: fileURL, mediaType: mediaType)
 
         if mediaType == .video {
-            let frames = try await extractVideoFrames(from: fileURL)
-            return try await AIAnalysisService.shared.analyzeVideo(
-                frames: frames,
-                provider: provider,
-                model: model,
-                apiKey: apiKey,
-                guidance: guidance,
-                spaceContext: spaceContext
-            )
+            do {
+                return try await AIAnalysisService.shared.analyzeVideo(
+                    url: fileURL, provider: provider, model: model, apiKey: apiKey, screens: screens,
+                    guidance: guidance, spaceContext: spaceContext
+                )
+            } catch is AIAnalysisService.VideoReadError {
+                throw MediaPreparationError.unreadable(.video)
+            }
         }
 
         let image = try loadImage(from: fileURL)
@@ -549,35 +571,5 @@ final class AnalysisCoordinator {
             throw MediaPreparationError.unreadable(.image)
         }
         return image
-    }
-
-    /// Extract frames at 33% and 66% of video duration for multi-frame analysis,
-    /// matching the Mac app's VideoFrameExtractor.extractAnalysisFrames behavior.
-    private func extractVideoFrames(from fileURL: URL) async throws -> [UIImage] {
-        do {
-            let asset = AVURLAsset(url: fileURL)
-            let generator = AVAssetImageGenerator(asset: asset)
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 1280, height: 1280)
-
-            let durationTime = try await asset.load(.duration)
-            let duration = CMTimeGetSeconds(durationTime)
-            guard duration > 0 else {
-                let (cgImage, _) = try await generator.image(at: .zero)
-                return [UIImage(cgImage: cgImage)]
-            }
-
-            var frames: [UIImage] = []
-            for fraction in [0.33, 0.66] {
-                try Task.checkCancellation()
-                let time = CMTime(seconds: duration * fraction, preferredTimescale: 600)
-                let (cgImage, _) = try await generator.image(at: time)
-                frames.append(UIImage(cgImage: cgImage))
-            }
-            return frames
-        } catch {
-            try Task.checkCancellation()
-            throw MediaPreparationError.unreadable(.video)
-        }
     }
 }

@@ -362,5 +362,4 @@ extension Notification.Name {
     static let searchIndexItemChanged = Notification.Name("searchIndexItemChanged")
     static let closeDetail = Notification.Name("closeDetail")
     static let showAPIKeyToast = Notification.Name("showAPIKeyToast")
-    static let thumbnailsRegenerated = Notification.Name("thumbnailsRegenerated")
 }

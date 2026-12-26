@@ -259,6 +259,8 @@ private struct FloatingVideoHoverCard: View {
 /// Minimal controls (play/pause, scrubber, mute, time) shown on hover over video content.
 struct VideoControlsOverlay: View {
     let player: AVPlayer
+    let moments: [VideoMoment]
+    let matches: Set<Double>
 
     @Environment(AppState.self) private var appState
     @AppStorage("videoAudioEnabled") private var videoAudioDefault: Bool = false
@@ -267,6 +269,7 @@ struct VideoControlsOverlay: View {
     @State private var currentTime: Double = 0
     @State private var duration: Double = 0
     @State private var showControls = false
+    @State private var overTimeline = false
     @State private var hasAudio = false
     @State private var timeObserver: Any?
     /// The player instance the time observer was added to — may differ from
@@ -301,11 +304,11 @@ struct VideoControlsOverlay: View {
                     .transition(.opacity)
             }
         }
-        .onHover { hovering in
-            if hovering {
-                withAnimation(.easeIn(duration: 0.15)) { showControls = true }
+        .onContinuousHover { phase in
+            if case .active = phase {
+                showControls = true
                 scheduleHide()
-            } else {
+            } else if !isScrubbing {
                 hideTask?.cancel()
                 withAnimation(.easeOut(duration: 0.3)) { showControls = false }
             }
@@ -315,7 +318,13 @@ struct VideoControlsOverlay: View {
             withAnimation(.easeIn(duration: 0.15)) { showControls = true }
             scheduleHide()
         }
-        .onAppear { addTimeObserver() }
+        .onAppear {
+            addTimeObserver()
+            if !moments.isEmpty {
+                showControls = true
+                scheduleHide()
+            }
+        }
         .onDisappear { removeTimeObserver() }
         .onChange(of: ObjectIdentifier(player)) { _, _ in
             addTimeObserver()
@@ -324,6 +333,11 @@ struct VideoControlsOverlay: View {
             isScrubbing = false
             currentTime = 0
             duration = 0
+            overTimeline = false
+            if !moments.isEmpty {
+                showControls = true
+                scheduleHide()
+            }
         }
         .onChange(of: audioEnabled) { _, enabled in
             player.isMuted = !enabled
@@ -335,6 +349,30 @@ struct VideoControlsOverlay: View {
 
     @ViewBuilder
     private var controlsContent: some View {
+        if moments.isEmpty {
+            basicControls
+        } else {
+            VStack {
+                Spacer(minLength: 0)
+                VideoPlaybackBar(
+                    player: player, scrubbing: isScrubbing,
+                    moments: moments, matches: matches, duration: duration, time: displayTime,
+                    playing: isPlaying, muted: !audioEnabled, togglePlayback: togglePlayback,
+                    toggleMute: muteAction, seek: { target, finished in
+                        seekTimeline(target, finished: finished)
+                    }
+                )
+                .onHover { inside in
+                    overTimeline = inside
+                    if inside { hideTask?.cancel() } else { scheduleHide() }
+                }
+                .padding(12)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var basicControls: some View {
         // Center play/pause button
         Button(action: togglePlayback) {
             let icon = Image(systemName: isPlaying ? "pause.fill" : "play.fill")
@@ -353,7 +391,6 @@ struct VideoControlsOverlay: View {
         .buttonStyle(.plain)
         .accessibilityLabel(isPlaying ? "Pause" : "Play")
 
-        // Bottom bar: elapsed time, scrubber, mute
         VStack {
             Spacer()
             HStack(spacing: 8) {
@@ -362,7 +399,6 @@ struct VideoControlsOverlay: View {
                     .foregroundStyle(.white.opacity(0.8))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-
                 if #available(macOS 26, *) {
                     timeText.glassEffect(.regular, in: .rect(cornerRadius: 4))
                 } else {
@@ -370,23 +406,38 @@ struct VideoControlsOverlay: View {
                         .background(.black.opacity(0.4))
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
-
-                scrubber
-
-                if hasAudio {
-                    muteButton
+                PlaybackClock(player: player, time: displayTime, playing: isPlaying, scrubbing: isScrubbing) { position in
+                    scrubber(at: position)
                 }
+                if hasAudio { muteButton }
             }
             .padding(8)
         }
     }
 
+    private func seekTimeline(_ target: Double, finished: Bool) {
+        hideTask?.cancel()
+        if !isScrubbing {
+            wasPlayingBeforeScrub = player.rate > 0
+            isScrubbing = true
+            player.pause()
+        }
+        scrubTime = target
+        seek(to: target, precise: finished)
+        if finished {
+            currentTime = target
+            isScrubbing = false
+            if wasPlayingBeforeScrub { player.play() }
+            scheduleHide()
+        }
+    }
+
     // MARK: - Scrubber
 
-    private var scrubber: some View {
+    private func scrubber(at position: Double) -> some View {
         GeometryReader { geo in
             let width = geo.size.width
-            let fraction = duration > 0 ? min(max(displayTime / duration, 0), 1) : 0
+            let fraction = duration > 0 ? min(max(position / duration, 0), 1) : 0
             let barHeight: CGFloat = isScrubbing ? 6 : 4
 
             ZStack(alignment: .leading) {
@@ -401,30 +452,18 @@ struct VideoControlsOverlay: View {
             .frame(width: width, height: geo.size.height, alignment: .leading)
             // Tall invisible hit area — the bar itself is too thin to grab.
             .contentShape(Rectangle())
-            .animation(.easeOut(duration: 0.12), value: isScrubbing)
             // minimumDistance 0 so a plain click also seeks, and so the tap
             // never falls through to the overlay's play/pause tap gesture.
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         guard duration > 0, width > 0 else { return }
-                        if !isScrubbing {
-                            isScrubbing = true
-                            wasPlayingBeforeScrub = player.rate > 0
-                            player.pause()
-                        }
-                        hideTask?.cancel()
                         let position = min(max(value.location.x / width, 0), 1)
-                        scrubTime = position * duration
-                        seek(to: scrubTime, precise: false)
+                        seekTimeline(position * duration, finished: false)
                     }
                     .onEnded { _ in
                         guard isScrubbing else { return }
-                        seek(to: scrubTime, precise: true)
-                        currentTime = scrubTime
-                        isScrubbing = false
-                        if wasPlayingBeforeScrub { player.play() }
-                        scheduleHide()
+                        seekTimeline(scrubTime, finished: true)
                     }
             )
             .accessibilityElement()
@@ -466,6 +505,11 @@ struct VideoControlsOverlay: View {
         .accessibilityLabel(audioEnabled ? "Mute" : "Unmute")
     }
 
+    private var muteAction: (() -> Void)? {
+        guard hasAudio else { return nil }
+        return { toggleMute() }
+    }
+
     private func toggleMute() {
         let enabled = !audioEnabled
         appState.videoAudioOverride = enabled
@@ -504,7 +548,7 @@ struct VideoControlsOverlay: View {
     private func addTimeObserver() {
         removeTimeObserver()
         observedPlayer = player
-        let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
+        let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak player] time in
             Task { @MainActor [weak player] in
                 if let item = player?.currentItem {
@@ -530,9 +574,10 @@ struct VideoControlsOverlay: View {
 
     private func scheduleHide() {
         hideTask?.cancel()
+        guard !overTimeline else { return }
         hideTask = Task {
             try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !isScrubbing, isPlaying else { return }
             withAnimation(.easeOut(duration: 0.3)) { showControls = false }
         }
     }

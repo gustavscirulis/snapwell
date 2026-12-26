@@ -94,6 +94,55 @@ struct CloudProviderHTTPTests {
         #expect(try canonicalBody(fixture.requests.first) == canonicalBody(fixture.requests.last))
     }
 
+    private static let video = #"{"imageContext":"A map turns.\n\nThen a form opens.","imageSummary":"World map","patterns":[{"name":"Map","confidence":0.9}],"chapters":[{"image":3,"title":"Sign up","detail":"A form opens"},{"image":1,"title":"World map","detail":"A map turns"},{"image":9,"title":"Nowhere","detail":""}]}"#
+
+    @Test("A video is one request with separate screens, and one answer about the whole", arguments: providers)
+    func wholeVideo(provider: AIProvider) async throws {
+        let fixture = HTTPFixture(steps: [.response(200, Self.envelope(provider, text: Self.video))])
+        defer { fixture.close() }
+        let times = [2.0, 7.5, 12]
+        let request = VideoPrompt.request(images: ["b25l", "dHdv", "dGhyZWU="], times: times, duration: 20,
+                                          guidance: "Focus on maps", spaceContext: nil)
+        let (result, chapters) = try await fixture.service().describeVideo(
+            request, times: times, provider: provider, model: "test-model", apiKey: "fake-test-key")
+        #expect(result.imageSummary == "World map")
+        #expect(result.imageContext == "A map turns. Then a form opens.")
+        #expect(chapters.map(\.seconds) == [0, 12])
+        #expect(chapters.map(\.title) == ["World map", "Sign up"])
+        #expect(fixture.requests.count == 1)
+        let body = try #require(fixture.requests.first?.httpBody.flatMap { String(data: $0, encoding: .utf8) })
+        for text in ["b25l", "dHdv", "dGhyZWU=", "Focus on maps", "image 2 at 0:07.5"] { #expect(body.contains(text)) }
+    }
+
+    @Test("A description without usable chapters becomes one chapter")
+    func videoWithoutChapters() async throws {
+        let fixture = HTTPFixture(steps: [.response(200, Self.envelope(.openai))])
+        defer { fixture.close() }
+        let request = VideoPrompt.request(images: ["b25l"], times: [1], duration: 5, guidance: nil, spaceContext: nil)
+        let (_, chapters) = try await fixture.service().describeVideo(request, times: [1], provider: .openai, model: "test-model", apiKey: "fake-test-key")
+        #expect(chapters.map(\.title) == ["Orange Screen"])
+        #expect(chapters.map(\.seconds) == [0])
+        let loose = #"{"chapters":[{"image":"2","title":"Later"},{"image":0,"title":"Start","detail":"Opens"}]}"#
+        #expect(VideoPrompt.chapters(in: loose, times: [1, 4]).map(\.title) == ["Start", "Later"])
+    }
+
+    @Test("A video answer that was cut off is asked for once more with more room, then reported")
+    func unusableVideoAnswer() async throws {
+        let cut = Self.envelope(.openai, text: #"{"imageContext":"A map"#)
+        let fixture = HTTPFixture(steps: [.response(200, cut), .response(200, cut)])
+        defer { fixture.close() }
+        let request = VideoPrompt.request(images: ["b25l"], times: [0], duration: 5, guidance: nil, spaceContext: nil)
+        do {
+            _ = try await fixture.service().describeVideo(request, times: [0], provider: .openai, model: "test-model", apiKey: "fake-test-key")
+            Issue.record("Expected an unusable answer")
+        } catch AIAnalysisService.AnalysisError.invalidAnalysisFormat {}
+        let limits = try fixture.requests.map { request in
+            let body = try JSONSerialization.jsonObject(with: try #require(request.httpBody)) as? [String: Any]
+            return try #require(body?["max_completion_tokens"] as? Int)
+        }
+        #expect(limits == [2600, 5200])
+    }
+
     @Test("Timeout recovers without changing the model or image")
     func transportRetry() async throws {
         let fixture = HTTPFixture(steps: [.failure(.timedOut), .response(200, Self.envelope(.gemini))])
@@ -127,6 +176,46 @@ struct CloudProviderHTTPTests {
         defer { fixture.close() }
         await #expect(throws: AIAnalysisService.AnalysisError.self) { try await analyze(fixture.service()) }
         #expect(fixture.requests.count == 2)
+    }
+
+    @Test("OpenRouter retries incomplete Gemini JSON with bounded output", arguments: [
+        #"{"choices":[{"finish_reason":"length","message":{"content":""}}]}"#,
+        #"{"choices":[{"native_finish_reason":"MAX_TOKENS","message":{"content":null}}]}"#,
+        #"{"choices":[{"message":{"content":"{"}}]}"#
+    ])
+    func openRouterRecoversFromShortResponse(_ reply: String) async throws {
+        let fixture = HTTPFixture(steps: [.response(200, reply), .response(200, Self.envelope(.openrouter))])
+        defer { fixture.close() }
+        let model = "google/gemini-3.8-flash"
+        let result = try await fixture.service().analyzeEncodedImage(
+            base64Image: "aW1hZ2U=", provider: .openrouter, model: model,
+            apiKey: "fake-test-key", prompt: "Describe this interaction")
+        #expect(result.imageSummary == "Orange Screen")
+        let requests = fixture.requests
+        #expect(requests.count == 2)
+        var limits = [Int]()
+        for request in requests {
+            let data = try #require(request.httpBody)
+            let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            limits.append(try #require(body["max_tokens"] as? Int))
+            #expect(body["model"] as? String == model)
+            #expect((body["reasoning"] as? [String: String])?["effort"] == "minimal")
+            #expect(body["response_format"] != nil)
+        }
+        #expect(limits == [1200, 2400])
+    }
+
+    @Test("OpenRouter stops after one output-limit retry")
+    func openRouterOutputLimit() async throws {
+        let truncated = #"{"choices":[{"finish_reason":"length","message":{"content":""}}]}"#
+        let fixture = HTTPFixture(steps: Array(repeating: .response(200, truncated), count: 3))
+        defer { fixture.close() }
+        do {
+            _ = try await analyze(fixture.service(), provider: .openrouter)
+            Issue.record("Expected an output limit error")
+        } catch AIAnalysisService.AnalysisError.openRouterOutputLimit {
+            #expect(fixture.requests.count == 2)
+        }
     }
 
     @Test("Missing provider response content fails without inventing an analysis", arguments: providers)

@@ -111,12 +111,18 @@ struct GridItemView: View, Equatable {
         width / itemAspectRatio
     }
 
+    private var firstMatch: VideoMoment? {
+        guard item.isVideo else { return nil }
+        return item.matchingMoments(appState.searchText).first
+    }
+
     private var accessibilityDescription: String {
         var parts: [String] = []
         if itemIsVideo { parts.append("Video") } else if item.isGIF { parts.append("GIF") } else { parts.append("Image") }
         if let summary = item.analysisResult?.imageSummary, !summary.isEmpty {
             parts.append(summary)
         }
+        if let match = firstMatch { parts.append("Plays at \(match.timestamp), \(match.title)") }
         parts.append("\(item.width) by \(item.height)")
         if item.isAnalyzing { parts.append("Analyzing") }
         if item.analysisError != nil { parts.append("Analysis failed") }
@@ -242,12 +248,17 @@ struct GridItemView: View, Equatable {
                         Spacer()
                         HStack {
                             Spacer()
-                            Image(systemName: "play.fill")
+                            HStack(spacing: 4) {
+                                Image(systemName: "play.fill")
+                                if let match = firstMatch {
+                                    Text(match.timestamp).monospacedDigit()
+                                }
+                            }
                                 .font(.caption2)
                                 .foregroundStyle(.white)
                                 .padding(6)
                                 .background(.black.opacity(0.5))
-                                .clipShape(Circle())
+                                .clipShape(Capsule())
                                 .padding(8)
                         }
                     }
@@ -410,6 +421,7 @@ struct GridItemView: View, Equatable {
                             itemId: item.id,
                             url: storage.mediaURL(filename: item.filename),
                             frame: globalFrame,
+                            moment: firstMatch,
                             patternNames: item.analysisResult?.patterns.prefix(5).map(\.name) ?? [],
                             isAnalyzing: item.isAnalyzing,
                             hasAnalysisError: !item.isAnalyzing && item.analysisError != nil
@@ -951,63 +963,16 @@ private final class GridDragSourceView: NSView, NSDraggingSource {
 
 // MARK: - Shimmer Text
 
-/* ─────────────────────────────────────────────────────────
- * SHIMMER ANIMATION
- *
- * A bright band sweeps left → right across the text in a
- * 2.5s cycle. The gradient starts fully off-screen left
- * (-0.6) and exits fully off-screen right (1.6), so the
- * highlight enters and leaves smoothly with no pop-in.
- * The loop-point jump is invisible (both ends off-screen).
- *
- * Gradient band width: 0.8 (phase ± 0.4)
- * Brightness:  base 0.5 → peak 1.0 → base 0.5
- * ───────────────────────────────────────────────────────── */
-
-private enum ShimmerConfig {
-    static let cycle: Double = 1.5     // seconds per sweep
-    static let bandHalf: CGFloat = 0.4 // half-width of bright band
-    static let rangeStart: CGFloat = -0.6
-    static let rangeEnd: CGFloat = 1.6
-    static let baseBrightness: CGFloat = 0.5
-    static let peakBrightness: CGFloat = 1.0
-}
-
 struct ShimmerText: View {
     let text: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(_ text: String) {
         self.text = text
     }
 
     var body: some View {
-        if reduceMotion {
-            Text(text)
-                .font(.callout)
-                .foregroundStyle(.white.opacity(ShimmerConfig.peakBrightness))
-        } else {
-            TimelineView(.animation) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                    .truncatingRemainder(dividingBy: ShimmerConfig.cycle)
-                    / ShimmerConfig.cycle
-                let phase = t * (ShimmerConfig.rangeEnd - ShimmerConfig.rangeStart)
-                    + ShimmerConfig.rangeStart
-
-                Text(text)
-                    .font(.callout)
-                    .foregroundStyle(
-                        .linearGradient(
-                            colors: [
-                                .white.opacity(ShimmerConfig.baseBrightness),
-                                .white.opacity(ShimmerConfig.peakBrightness),
-                                .white.opacity(ShimmerConfig.baseBrightness),
-                            ],
-                            startPoint: .init(x: phase - ShimmerConfig.bandHalf, y: 0.5),
-                            endPoint: .init(x: phase + ShimmerConfig.bandHalf, y: 0.5)
-                        )
-                    )
-            }
-        }
+        Text(text)
+            .font(.callout)
+            .shimmer(still: 1)
     }
 }
