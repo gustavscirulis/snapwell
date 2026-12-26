@@ -13,7 +13,8 @@ submission, verification, public records and scoped cleanup to the agent. The ag
 1. Reads Apple state and private receipts first, resuming existing work rather than uploading
    another build. Prepares each platform's next patch/build and drafts its checked-in notes.
 2. Adds the `full-tests` label to the release PR once the last native change is in, and waits for
-   both platforms to pass on GitHub. A version-only bump doesn't need another run. Commits the
+   the Mac suite and iPhone logic tests to pass on GitHub. The release command runs the full iPhone
+   suite on the Mac. A version-only bump doesn't need another run. Commits the
    prepared versions/notes before any Terminal handoff.
 3. Runs the release itself where Apple services permit. If the sandbox blocks native signing,
    supplies this single command from the prepared workspace root:
@@ -42,15 +43,15 @@ do not run another upload merely to verify the new handoff command.
 
 ## Validation reuse
 
-Run the full suites once, on GitHub, for the final candidate:
+Run each full suite once for the final candidate, the Mac one on GitHub and the iPhone one on the Mac:
 
 1. Add the `full-tests` label to the PR after the last native change. Version, notes and record
    commits don't change the tested inputs, so they need no new run.
 2. Record the counts in the PR. If a test fails, investigate it before running again. Never
    combine partial runs or discard a newer failure to qualify an older pass.
 3. Run the release command. It looks up GitHub's result for exactly the code being released and
-   checks the run, its repository, the tested commit, the fingerprint and the counts. It runs the
-   suites on the Mac only if there is no matching result.
+   checks the run, its repository, the tested commit, the fingerprint and the counts. It runs a
+   suite on the Mac only if there is no matching result, which is always the case for iPhone.
 
 XcodeGen presets are checked after generation. If the command reports missing presets, put a
 complete XcodeGen install first on PATH and discard the generated project changes.

@@ -37,14 +37,12 @@ The pre-commit hook runs only the privacy scan. GitHub runs the tests, so nothin
 A new push cancels the previous run. Merging doesn't run the tests again; `test-cache.yml` only compiles `main`
 in the background so that new pull requests start from compiled code.
 
-Add the `full-tests` label to run both complete suites, including UI tests, once on the current
-commit. To run them again after a change, remove the label and add it again. Each platform's
-result is saved with a fingerprint of the code it tested, and a release on the Mac finds and
-reuses it. See [release validation](workflows/release-automation.md#validation-reuse).
+Add the `full-tests` label to run the complete Mac suite, including UI tests, once on the current
+commit. iPhone UI tests run on the owner's Mac instead: GitHub's machines are too slow for the
+simulator, so different ones time out in every run. A release runs them there by itself.
 
-In a full run, a test that fails gets one more try, because UI tests can run out of time on these
-small machines. The log says "Passed only on its second try" for each one: fix a test that keeps
-appearing there. The quick run on every push never retries.
+To run the Mac suite again after a change, remove the label and add it again. Its result is saved
+with a fingerprint of the code it tested, and a release on the Mac finds and reuses it. See [release validation](workflows/release-automation.md#validation-reuse).
 
 Read a failed job with `gh api repos/{owner}/{repo}/actions/jobs/{job_id}/logs`. The log lists
 failed tests and compiler errors.

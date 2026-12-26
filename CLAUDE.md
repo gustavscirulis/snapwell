@@ -35,12 +35,13 @@ same task when its behavior changes. User instructions always take precedence.
 | Check | Where it runs | When |
 | --- | --- | --- |
 | Mac and iPhone logic tests, tooling tests, privacy scan | GitHub | Every PR push, only for the platforms it affects |
-| Full suites including UI tests | GitHub, by adding the `full-tests` label | Once, on a release candidate or a change to a tested user flow |
+| Full Mac suite including UI tests | GitHub, by adding the `full-tests` label | Once, on a release candidate or a change to a tested user flow |
+| Full iPhone suite including UI tests | The Mac (GitHub's machines are too slow for it) | Same |
 | One focused test while fixing a failure | The Mac, if a session is already there | Only the failing test |
 | Test app, real library, real iCloud, signing and upload | The Mac | When the task needs it |
 
 - Push a draft PR to compile and test; a cloud session needs no Mac for that. Don't run logic or
-  full suites on the Mac first, after, or "to be sure". Releases reuse GitHub's result.
+  full Mac suites on the Mac first, after, or "to be sure". Releases reuse GitHub's result.
 - Copy, layout and other view-only work needs inspection or a preview, not new or extra tests.
 - If GitHub is unavailable, say so and ask before running a full suite on the Mac.
 - A build, a skipped test or an unavailable service is not a pass. Say what was not run.

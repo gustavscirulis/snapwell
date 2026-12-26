@@ -1,7 +1,7 @@
 name: Tests
 
 # Every pull request runs the logic tests for the platforms it changes. The `full-tests` label
-# runs the complete suites once, including UI tests, for a release candidate. See docs/testing.md.
+# runs the complete Mac suite once, including UI tests, for a release candidate. See docs/testing.md.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -56,7 +56,8 @@ jobs:
         platform: ${{ fromJSON(needs.checks.outputs.native) }}
     env:
       SNAPWELL_COMPILATION_CACHE: .context/compilation-cache
-      SUITE: ${{ needs.checks.outputs.suite }}
+      # iPhone UI tests are too slow for these machines: different ones time out in every run.
+      SUITE: ${{ matrix.platform == 'macos' && needs.checks.outputs.suite || 'logic' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -95,9 +96,6 @@ jobs:
           SCRIPT
           nohup bash -c 'while sleep 3; do osascript "$RUNNER_TEMP/answer.applescript"; done' > /dev/null 2>&1 &
       - name: Test
-        env:
-          # A UI test can run out of time on these small machines. The log names any that needed a second try.
-          SNAPWELL_RETRY_FAILED_TESTS: ${{ env.SUITE == 'all' && '1' || '' }}
         run: ./dev.sh test --platform ${{ matrix.platform }} --suite "$SUITE" --native-only ${{ matrix.platform == 'ios' && '--prebuilt' || '' }}
       - name: Stop the simulator
         if: always() && matrix.platform == 'ios'
