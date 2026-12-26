@@ -102,14 +102,17 @@ struct MasonryLayoutTests {
         #expect(columns.map(\.id) == [0, 1, 2])
     }
 
-    @Test("Distribution excludes deleted items")
-    func distributionExcludesDeleted() throws {
+    /// Once a deletion is saved, `isDeleted` is false again but the item still can't be read.
+    @Test("Distribution excludes deleted items, before and after saving", arguments: [false, true])
+    func distributionExcludesDeleted(saves: Bool) throws {
         let container = try TestContainer.create()
         let keep = MediaItem(mediaType: .image, filename: "keep.png", width: 100, height: 100)
         let drop = MediaItem(mediaType: .image, filename: "drop.png", width: 100, height: 100)
         container.mainContext.insert(keep)
         container.mainContext.insert(drop)
+        try container.mainContext.save()
         container.mainContext.delete(drop)
+        if saves { try container.mainContext.save() }
 
         let columns = MasonryLayout.distribute(
             [keep, drop], columns: 2, columnWidth: 300, spacing: 16)
