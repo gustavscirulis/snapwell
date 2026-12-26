@@ -44,6 +44,9 @@ simulator, so different ones time out in every run. A release runs them there by
 To run the Mac suite again after a change, remove the label and add it again. Its result is saved
 with a fingerprint of the code it tested, and a release on the Mac finds and reuses it. See [release validation](workflows/release-automation.md#validation-reuse).
 
+A job that ends as "cancelled" or "abandoned" after 15 minutes never got a machine. Start it again
+with `gh api -X POST repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs`.
+
 Read a failed job with `gh api repos/{owner}/{repo}/actions/jobs/{job_id}/logs`. The log lists
 failed tests and compiler errors.
 
