@@ -271,12 +271,6 @@ final class MetadataSidecarService: Sendable {
     /// Saves an analysis, leaving the item's other fields as they are on disk.
     @MainActor
     func writeAnalysis(for item: MediaItem) {
-        let url = storage.metadataDir.appendingPathComponent("\(item.id).json")
-        guard ICloudFile.entryURL(for: url) != nil
-                || storage.mediaDownloadState(filename: item.filename) != .notPresent else {
-            // Another device deleted the item. A new sidecar would bring back half of it.
-            return
-        }
         SidecarWriteService.writeAnalysis(
             for: item, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
         )
@@ -307,32 +301,23 @@ final class MetadataSidecarService: Sendable {
     // MARK: - Spaces
 
     @MainActor
-    func upsertSpace(_ space: Space) {
-        guard spacesFileExists else {
-            // The first file has to list every Space, or the next sync would remove the others.
-            if let context = space.modelContext { writeSpaces(from: context) } else { writeSpaces([space]) }
-            return
-        }
-        writeSpaces([space])
+    func upsertSpace(_ space: Space, fields: Set<SidecarWriteService.SpaceField>? = nil) {
+        writeSpaces([space], fields: fields)
     }
 
     /// Call after deleting the Space from `context`.
     @MainActor
     func deleteSpace(id: String, from context: ModelContext) {
-        if !spacesFileExists { writeSpaces(from: context) }
-        SidecarWriteService.deleteSpace(id: id, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
+        SidecarWriteService.deleteSpace(
+            id: id, from: context, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
+        )
     }
 
     @MainActor
     func writeAllSpaceGuidance(_ text: String?, isEnabled: Bool, from context: ModelContext) {
-        if !spacesFileExists { writeSpaces(from: context) }
         SidecarWriteService.writeAllSpaceGuidance(
-            text, isEnabled: isEnabled, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
+            text, isEnabled: isEnabled, from: context, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
         )
-    }
-
-    private var spacesFileExists: Bool {
-        ICloudFile.entryURL(for: storage.baseURL.appendingPathComponent("spaces.json")) != nil
     }
 
     /// Merges every Space in the store into spaces.json. Spaces that only exist in the file are
@@ -345,9 +330,9 @@ final class MetadataSidecarService: Sendable {
     }
 
     @MainActor
-    func writeSpaces(_ spaces: [Space]) {
+    func writeSpaces(_ spaces: [Space], fields: Set<SidecarWriteService.SpaceField>? = nil) {
         SidecarWriteService.upsertSpaces(
-            spaces, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
+            spaces, fields: fields, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
         )
     }
 

@@ -54,7 +54,12 @@ struct LibraryAvailabilityTests {
         try withFolder(nil) { root in
             let cloud = LibraryLocation(url: root, isICloud: true)
             #expect(LibraryAvailability.state(of: cloud, usedICloud: false, hasStoredItems: true) == .available)
+            // iCloud can be new on the first launch after updating too, with everything still local.
+            #expect(LibraryAvailability.state(
+                of: cloud, usedICloud: nil, hasStoredItems: true, hasLocalFiles: true) == .available)
         }
+        try withFolder(["images/a.png"]) { #expect(LibraryLocation(url: $0, isICloud: false).hasMedia) }
+        try withFolder([]) { #expect(!LibraryLocation(url: $0, isICloud: false).hasMedia) }
     }
 
     @Test("iCloud coming back opens the library, and a local library needs a choice")
@@ -64,7 +69,7 @@ struct LibraryAvailabilityTests {
             let defaults = try #require(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             let local = LibraryLocation(url: root, isICloud: false)
-            let availability = LibraryAvailability(defaults: defaults, location: { local }, storedItemCount: { 3 })
+            let availability = LibraryAvailability(defaults: defaults, location: { local }, hasLocalFiles: { false }, storedItemCount: { 3 })
             availability.update(for: LibraryLocation(url: root, isICloud: true))
             #expect(availability.state == .available)
             availability.update(for: local)

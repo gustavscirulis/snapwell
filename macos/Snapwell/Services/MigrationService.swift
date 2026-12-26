@@ -27,7 +27,7 @@ enum MigrationService {
 
         if hasOldData && hasSwiftDataRecords {
             // Existing Mac app user — move files from App Support to iCloud container
-            migrateFromAppSupport(oldBase: oldBase, context: context)
+            guard migrateFromAppSupport(oldBase: oldBase, context: context) else { return }
         }
         // Note: if SwiftData is empty but sidecars exist in iCloud (fresh install or DB reset),
         // SyncWatcher.initialSync handles it asynchronously with UI yielding.
@@ -37,18 +37,21 @@ enum MigrationService {
 
     // MARK: - Migrate from Application Support
 
+    /// Returns false when a file couldn't be moved. The old folders then stay for the next launch.
     @MainActor
-    private static func migrateFromAppSupport(oldBase: URL, context: ModelContext) {
+    static func migrateFromAppSupport(
+        oldBase: URL, context: ModelContext, storage: MediaStorageService = .shared,
+        sidecarService: MetadataSidecarService = .shared
+    ) -> Bool {
         let fm = FileManager.default
-        let storage = MediaStorageService.shared
-        let sidecarService = MetadataSidecarService.shared
 
         let oldMediaDir = oldBase.appendingPathComponent("media", isDirectory: true)
         let oldThumbDir = oldBase.appendingPathComponent("thumbnails", isDirectory: true)
 
-        guard let items = try? context.fetch(FetchDescriptor<MediaItem>()) else { return }
+        guard let items = try? context.fetch(FetchDescriptor<MediaItem>()) else { return false }
 
         var migrated = 0
+        var failed = 0
         for item in items {
             let oldMediaURL = oldMediaDir.appendingPathComponent(item.filename)
             let newMediaURL = storage.mediaDir.appendingPathComponent(item.filename)
@@ -59,7 +62,8 @@ enum MigrationService {
                     try fm.moveItem(at: oldMediaURL, to: newMediaURL)
                 } catch {
                     print("[Migration] Failed to move media \(item.filename): \(error)")
-                    continue
+                    // The sidecar below keeps the item in the library until the next try.
+                    failed += 1
                 }
             }
 
@@ -87,6 +91,8 @@ enum MigrationService {
             print("[Migration] Migrated \(migrated) items from Application Support to iCloud container")
         }
 
+        guard failed == 0 else { return false }
+
         // Clean up old directories (keep SwiftData store)
         try? fm.removeItem(at: oldMediaDir)
         try? fm.removeItem(at: oldThumbDir)
@@ -94,6 +100,7 @@ enum MigrationService {
         try? fm.removeItem(at: oldQueueDir)
         let oldTrashDir = oldBase.appendingPathComponent(".trash", isDirectory: true)
         try? fm.removeItem(at: oldTrashDir)
+        return true
     }
 
     // MARK: - Helpers

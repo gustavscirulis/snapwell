@@ -9,6 +9,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 - [mac-library-unavailable] Show a message with Try Again when iCloud Drive or the library folder isn't available, instead of an empty library.
 - [mac-merge-edits] Keep Spaces, analysis and guidance saved on your iPhone when you edit the same items or Spaces on your Mac, including edits made before iCloud finishes downloading.
+- [mac-old-library-move] Keep every original when an old library can't be moved completely, for example because the disk is full, and try again at the next launch.
 - [mac-sync-reliability] Pick up changes from other devices that arrive while you are editing or importing on your Mac.
 - [mac-activation-speed] Switch back to Snapwell faster with a large library, because only changed files are read again.
 - [mcp-server] Connect Claude, ChatGPT and other AI apps to your library with the built-in MCP server, so they can search it, view it, add images, GIFs and videos from web links, X posts or files on your Mac, and organise items into Spaces. Set it up in Settings > MCP. They can't delete anything.

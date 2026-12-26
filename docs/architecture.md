@@ -60,12 +60,15 @@ Provider initialization is versioned with `aiProviderDefaultInitialization_v1`. 
 **Sidecar writes**: ALL sidecar JSON mutations go through `SidecarWriteService` (iOS) or `MetadataSidecarService` (Mac). NEVER write sidecar JSON directly in views.
 
 `Shared/Sync/SidecarWriteService.swift` merges edits on both platforms; Mac code reaches it through
-`MetadataSidecarService`. An edit changes only its own fields, and a Space change adds or removes
-only the Spaces that changed, so data from other devices and unknown fields stay. `writeSidecar(for:)`
+`MetadataSidecarService`. An edit changes only its own fields (for a Space, pass the edited
+`SpaceField`s), and a membership change adds or removes only the Spaces that changed, so data from
+other devices and unknown fields stay. A waiting analysis gives way to a later one in the file, and
+edits to an item whose sidecar and original are gone are dropped. `writeSidecar(for:)`
 writes a whole file and is for new items only. Edits to a file that iCloud hasn't downloaded are
 journaled in `pending-sidecar-edits.json` and merged when it arrives; until then sync leaves that item
 or the Spaces list alone. With no `spaces.json` listed in iCloud, edits wait a minute before a new one
-is written, because a new device may not have listed the existing one yet.
+is written, because a new device may not have listed the existing one yet. A new file lists every Space
+in the store.
 
 **Mac sync**: `SyncWatcher` compares modification dates (any difference, not only newer ones) and reads
 changed sidecars on a background thread. Before applying a file it checks that the file is still the one
