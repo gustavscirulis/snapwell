@@ -31,6 +31,7 @@ final class SearchIndexService {
     private var tokensByItem: [String: Set<String>] = [:]
     /// Hashes of neighbouring words, to rank "dark dashboard" above "dashboard … dark".
     private var wordPairsByItem: [String: Set<Int>] = [:]
+    private(set) var traits = ItemTraits()
     /// Hash of the text each item was last indexed with, so rebuilds only touch changed items.
     private var indexedContent: [String: Int] = [:]
     private var totalDocLength: Double = 0
@@ -276,6 +277,7 @@ final class SearchIndexService {
         embeddedContent.removeValue(forKey: itemId)
         indexedContent.removeValue(forKey: itemId)
         wordPairsByItem.removeValue(forKey: itemId)
+        traits.replace(itemId: itemId, traits: [])
         replaceDocument(itemId: itemId, termFreqs: [:])
     }
 
@@ -304,8 +306,24 @@ final class SearchIndexService {
             for token in tokens { termFreqs[token, default: 0] += commentWeight }
         }
         wordPairsByItem[item.id] = pairs.isEmpty ? nil : pairs
+        traits.replace(itemId: item.id, traits: item.analysisResult.map(Self.traits) ?? [])
 
         replaceDocument(itemId: item.id, termFreqs: termFreqs)
+    }
+
+    /// Finishing details found on all sorts of items, which say little about what an item is.
+    private nonisolated static let incidentalWords: Set<String> = [
+        "corner", "cursor", "drop", "hover", "mouse", "pointer", "rounded", "shadow", "state",
+    ]
+
+    private nonisolated static func traits(of result: AnalysisResult) -> Set<String> {
+        var traits: Set<String> = []
+        for name in result.patterns.map(\.name) + [result.imageSummary] {
+            let words = tokenize(name).map(singular).filter { !incidentalWords.contains($0) }
+            traits.formUnion(words)
+            if words.count > 1 { traits.insert(words.joined(separator: " ")) }
+        }
+        return traits
     }
 
     private func replaceDocument(itemId: String, termFreqs: [String: Double]) {

@@ -356,6 +356,7 @@ struct ContentView: View {
                 searchGeneration += 1
             }
         }
+        .updatesImageLooks(for: searchService)
         .onChange(of: searchService.generation) { _, _ in
             guard isSearchActive else { return }
             refreshSearchScores(for: appState.searchText)

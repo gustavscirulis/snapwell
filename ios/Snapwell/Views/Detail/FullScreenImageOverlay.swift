@@ -640,7 +640,7 @@ struct FullScreenImageOverlay: View {
         let screen = CGRect(origin: .zero, size: screenSize)
         let imageBottom = heroFrame.minY + finalFrame.height
         let compactMetadata = screen.width < 900
-        let metadataMaxWidth: CGFloat = compactMetadata ? 640 : 800
+        let metadataWidth = min(max(screen.width - 48, 0), compactMetadata ? 640 : 800)
         // The first viewport belongs to the media, even for small images.
         // Metadata begins just below it and is reached by scrolling.
         let metadataGap = max(56, screen.height - imageBottom + 24)
@@ -688,20 +688,23 @@ struct FullScreenImageOverlay: View {
                     if phase == .settled, !isNavigating, !isDeleting { mediaStatusView }
                 }
 
-                DetailMetadataSection(
-                    item: item,
-                    compact: compactMetadata,
-                    image: displayImage,
-                    comments: item.isVideo ? [] : comments.store.comments(on: item.id),
-                    onOpenComment: { comment in
-                        comments.open(comment)
-                        revealComment(with: scroll)
-                    },
-                    onRetryAnalysis: { onRetryAnalysis?(item) },
-                    onSearchPattern: { pattern in searchAndClose(pattern: pattern) }
-                )
+                VStack(spacing: 0) {
+                    DetailMetadataSection(
+                        item: item,
+                        compact: compactMetadata,
+                        image: displayImage,
+                        comments: item.isVideo ? [] : comments.store.comments(on: item.id),
+                        onOpenComment: { comment in
+                            comments.open(comment)
+                            revealComment(with: scroll)
+                        },
+                        onRetryAnalysis: { onRetryAnalysis?(item) },
+                        onSearchPattern: { pattern in searchAndClose(pattern: pattern) }
+                    )
+                    SimilarItemsSection(item: item, width: metadataWidth, onSelect: showSimilar)
+                }
                 .id(item.id)
-                .frame(width: min(max(screen.width - 48, 0), metadataMaxWidth))
+                .frame(width: metadataWidth)
                 .padding(.top, metadataGap)
                 .padding(.bottom, 64)
                 .opacity(isDeleting || isZoomed ? 0 : metadataDismissOpacity)
@@ -1174,6 +1177,20 @@ struct FullScreenImageOverlay: View {
             preloadAdjacentImages()
             isNavigating = false
         }
+    }
+
+    /// Places the item after the current one, so that swiping back returns here.
+    private func showSimilar(_ similar: MediaItem, thumbnail: UIImage?) {
+        let currentID = item.id
+        guard phase == .settled, !isNavigating, !isZoomed, !isDeleting, !gestureActive,
+              similar.id != currentID else { return }
+        var reordered = items.filter { $0.id != similar.id }
+        guard let index = reordered.firstIndex(where: { $0.id == currentID }) else { return }
+        reordered.insert(similar, at: index + 1)
+        items = reordered
+        currentIndex = index
+        if adjacentImages[similar.id] == nil { adjacentImages[similar.id] = thumbnail }
+        navigateTo(index + 1)
     }
 
     // MARK: - Search & Close
