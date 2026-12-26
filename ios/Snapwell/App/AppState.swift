@@ -28,6 +28,11 @@ struct DetailGridTarget: Equatable {
     }
 }
 
+struct UndoableDeletion: Equatable {
+    let id: String
+    let filename: String
+}
+
 @Observable
 @MainActor
 final class AppState {
@@ -64,6 +69,8 @@ final class AppState {
     var importCompletedCount = 0
     var importTotalCount = 0
     var importMessage: String?
+    /// The last deleted item, while Undo is on screen.
+    var undoableDeletion: UndoableDeletion?
     var itemToDelete: MediaItem?
     var shareItem: URL?
     var activeNudge: Nudge?

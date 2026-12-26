@@ -217,7 +217,8 @@ Each estimate stays hidden until its scan finds at least one file and a positive
 Background sync requests originals only while their switch is on.
 Fullscreen can fetch an online-only original on either platform.
 Sharing and analysis use local originals when the setting is off. Internal Mac
-drags can still organize online-only items. Trash and Undo move online-only files
+drags can still organize online-only items. Undo on iOS is offered for a few seconds after a delete:
+it moves the files back and lets sync add the item from its sidecar. Trash and Undo move online-only files
 within the container without downloading them. The 30 days in Trash count from
 when a file entered the trash directory, not from its modification date.
 
@@ -237,7 +238,7 @@ thumbnails lazily, with memory and disk caching, downsampling and bounded decode
 
 ## Grid column preferences
 
-On Mac, each masonry column gives its lazy stack one fixed child per item. Keep the
+On both platforms, each masonry column gives its lazy stack one fixed child per item. Keep the
 deletion check inside that child so SwiftUI can estimate deep scroll offsets without
 evaluating every item in the column.
 

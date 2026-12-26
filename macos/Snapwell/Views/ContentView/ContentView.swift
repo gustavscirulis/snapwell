@@ -359,6 +359,9 @@ struct ContentView: View {
                 Task { await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext) }
             }
         }
+        .onChange(of: appState.selectedIds) { _, selected in
+            if !selected.isEmpty { endTextEditing() }
+        }
         .onChange(of: allItems.count) { _, _ in
             indexRebuildTask?.cancel()
             indexRebuildTask = Task { @MainActor in
@@ -797,7 +800,10 @@ struct ContentView: View {
             modelContext.saveOrLog()
         }
         syncWatcher.endLocalChange()
-        if !trashed.isEmpty { appState.pushDeleteBatch(trashed) }
+        if !trashed.isEmpty {
+            endTextEditing()
+            appState.pushDeleteBatch(trashed)
+        }
         let trashedCount = trashed.count
 
         Task { @MainActor in
@@ -811,6 +817,13 @@ struct ContentView: View {
         if trashedCount < items.count {
             appState.showToast("Couldn't move \(items.count - trashedCount) item\(items.count - trashedCount == 1 ? "" : "s") to trash")
         }
+    }
+
+    /// Clicking the grid leaves the search field focused, and it would then receive the
+    /// Delete and Undo that are meant for the items.
+    private func endTextEditing() {
+        guard let window = NSApp.keyWindow, window.firstResponder is NSText else { return }
+        window.makeFirstResponder(nil)
     }
 
     private func deleteSelectedItems() {

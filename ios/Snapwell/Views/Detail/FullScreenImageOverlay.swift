@@ -190,6 +190,7 @@ struct FullScreenImageOverlay: View {
     @State private var pendingFullResImage: UIImage?
     @State private var mediaLoadStatus = MediaLoadStatus.idle
     @State private var player: AVPlayer?
+    @AppStorage("videoAudioEnabled") private var playsVideoSound = true
     @State private var loadTask: Task<Void, Never>?
 
     // Swipe navigation
@@ -638,6 +639,11 @@ struct FullScreenImageOverlay: View {
                         if item.isVideo, let player {
                             VideoPlayer(player: player)
                                 .frame(width: finalFrame.width * zoomScale, height: finalFrame.height * zoomScale)
+                                .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
+                                    guard notification.object as? AVPlayerItem === player.currentItem else { return }
+                                    player.seek(to: .zero)
+                                    player.play()
+                                }
                         } else if let displayImage {
                             Image(uiImage: displayImage)
                                 .resizable()
@@ -1290,6 +1296,7 @@ struct FullScreenImageOverlay: View {
         }
         if currentItem.isVideo {
             let newPlayer = AVPlayer(url: url)
+            newPlayer.isMuted = !playsVideoSound
             player = newPlayer
             newPlayer.play()
             return

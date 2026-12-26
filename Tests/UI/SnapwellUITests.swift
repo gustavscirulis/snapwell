@@ -338,10 +338,31 @@ final class SnapwellUITests: XCTestCase {
         waitForCount(1)
         #if os(macOS)
         app.typeKey("z", modifierFlags: .command)
+        #else
+        app.buttons["undo-delete"].tap()
+        #endif
         waitForCount(2)
         XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 30))
-        #endif
     }
+
+    #if os(macOS)
+    func testUndoWhileTypingLeavesTheLibraryAlone() {
+        launch("library")
+        let thumbnail = media("fixture-orange")
+        XCTAssertTrue(thumbnail.waitForExistence(timeout: 30))
+        clickMacMedia(thumbnail, rightClick: true)
+        clickVisibleMenuItem("Delete")
+        waitForCount(1)
+
+        app.typeKey("f", modifierFlags: .command)
+        app.typeText("blue")
+        app.typeKey("z", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: .command)
+        // An undone deletion would show up well within this time.
+        Thread.sleep(forTimeInterval: 2)
+        waitForCount(1)
+    }
+    #endif
 
     func testSpaceCanBeCreated() {
         launch("library")

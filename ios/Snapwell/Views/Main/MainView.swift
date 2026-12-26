@@ -13,6 +13,7 @@ struct MainView: View {
     @State private var appState = AppState()
     @State private var isLoading = true
     @State private var deleteError: String?
+    @State private var restoreError: String?
     @State private var shareError: String?
     @State private var hasAttemptedRescan = false
     @State private var missingMediaAttempts = 0
@@ -196,6 +197,14 @@ struct MainView: View {
         } message: {
             Text(deleteError ?? "The media file could not be moved to Trash.")
         }
+        .alert("Couldn’t restore item", isPresented: Binding(
+            get: { restoreError != nil },
+            set: { if !$0 { restoreError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(restoreError ?? "")
+        }
         .alert("Couldn’t share item", isPresented: Binding(
             get: { shareError != nil },
             set: { if !$0 { shareError = nil } }
@@ -332,6 +341,20 @@ struct MainView: View {
                 .background(.regularMaterial, in: Capsule())
                 .padding(.bottom, 70)
                 .accessibilityLabel("\(appState.importStage) \(appState.importCompletedCount) of \(appState.importTotalCount)")
+            } else if let deletion = appState.undoableDeletion {
+                HStack(spacing: 16) {
+                    Text("Deleted")
+                    Button("Undo") { undoDeletion(deletion) }
+                        .fontWeight(.semibold)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .accessibilityIdentifier("undo-delete")
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 16)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 70)
+                .transition(.opacity)
             } else if let message = appState.importMessage {
                 Text(message)
                     .font(.subheadline.weight(.medium))
@@ -700,11 +723,35 @@ struct MainView: View {
             return false
         }
         SidecarWriteService.discardItemEdit(id: item.id, rootURL: rootURL)
+        let deletion = UndoableDeletion(id: item.id, filename: item.filename)
         modelContext.delete(item)
         withAnimation(SnapSpring.resolvedStandard) {
             modelContext.saveOrLog()
+            appState.undoableDeletion = deletion
+        }
+        AccessibilityNotification.Announcement("Deleted. Undo is available.").post()
+        Task { @MainActor in
+            // VoiceOver needs longer to reach the button.
+            try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 20 : 6))
+            guard appState.undoableDeletion == deletion else { return }
+            withAnimation(SnapSpring.resolvedStandard) { appState.undoableDeletion = nil }
         }
         return true
+    }
+
+    private func undoDeletion(_ deletion: UndoableDeletion) {
+        withAnimation(SnapSpring.resolvedStandard) { appState.undoableDeletion = nil }
+        guard let rootURL = fileSystem.rootURL else {
+            restoreError = "The Snapwell folder is unavailable. Try again when access returns."
+            return
+        }
+        do {
+            try MediaDeleteService.restoreFromTrash(filename: deletion.filename, id: deletion.id, rootURL: rootURL)
+        } catch {
+            restoreError = error.localizedDescription
+            return
+        }
+        Task { await loadContent() }
     }
 
     // MARK: - Item Sharing

@@ -92,6 +92,43 @@ struct MediaDeleteServiceIntegrationTests {
         #expect(FileManager.default.fileExists(atPath: tempRoot.appendingPathComponent("metadata/rollback-1.json").path))
     }
 
+    // MARK: - Undo
+
+    @Test("Undo puts the files back and sync returns the item with its details")
+    @MainActor func restoreFromTrash() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        try IntegrationTestSupport.createDummyMedia(id: "undo-1", in: tempRoot)
+        try IntegrationTestSupport.writeSidecarJSON(
+            IntegrationTestSupport.makeSidecar(id: "undo-1", width: 640, height: 480), to: tempRoot)
+        try IntegrationTestSupport.createDummyThumbnail(id: "undo-1", in: tempRoot)
+        try MediaDeleteService.moveToTrash(filename: "undo-1.png", id: "undo-1", rootURL: tempRoot)
+
+        try MediaDeleteService.restoreFromTrash(filename: "undo-1.png", id: "undo-1", rootURL: tempRoot)
+        await SyncService().sync(rootURL: tempRoot, context: context)
+
+        let item = try #require(try context.fetch(FetchDescriptor<MediaItem>()).first)
+        #expect(item.id == "undo-1" && item.width == 640)
+        #expect(FileManager.default.fileExists(atPath: tempRoot.appendingPathComponent("thumbnails/undo-1.jpg").path))
+        #expect(throws: MediaDeleteService.DeleteError.self) {
+            try MediaDeleteService.restoreFromTrash(filename: "undo-1.png", id: "undo-1", rootURL: tempRoot)
+        }
+    }
+
+    @Test("A failed Undo leaves the files in the trash")
+    func failedRestoreRollsBack() throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        try IntegrationTestSupport.createDummyMedia(id: "undo-2", in: tempRoot)
+        try IntegrationTestSupport.writeSidecarJSON(IntegrationTestSupport.makeSidecar(id: "undo-2"), to: tempRoot)
+        try MediaDeleteService.moveToTrash(filename: "undo-2.png", id: "undo-2", rootURL: tempRoot)
+        try FileManager.default.removeItem(at: tempRoot.appendingPathComponent("metadata"))
+
+        #expect(throws: Error.self) {
+            try MediaDeleteService.restoreFromTrash(filename: "undo-2.png", id: "undo-2", rootURL: tempRoot)
+        }
+        #expect(FileManager.default.fileExists(atPath: tempRoot.appendingPathComponent(".trash/images/undo-2.png").path))
+        #expect(!FileManager.default.fileExists(atPath: tempRoot.appendingPathComponent("images/undo-2.png").path))
+    }
+
     // MARK: - Old Trash Cleanup
 
     @Test("emptyOldTrash counts from deletion, not from the file's modification date")

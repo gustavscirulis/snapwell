@@ -29,26 +29,30 @@ struct MasonryGrid: View {
             ForEach(columns) { column in
                 LazyVStack(spacing: spacing) {
                     ForEach(column.items) { item in
+                        // Give the lazy stack one child per item, as on Mac. A top-level conditional
+                        // makes deep scroll offsets require evaluating the entire column.
                         // The delete path keeps the model alive across the removal animation, so
                         // a cell can be re-evaluated against invalidated backing data.
-                        if !item.isDeleted {
-                            GridItemView(
-                                item: item,
-                                width: columnWidth,
-                                detailHost: detailHost,
-                                isSelected: selectedItemId == item.id,
-                                onSelect: onItemSelected,
-                                onRetryAnalysis: onRetryAnalysis.map { callback in
-                                    { callback(item) }
-                                },
-                                onShare: onShareItem.map { callback in
-                                    { callback(item) }
-                                },
-                                onDelete: onDeleteItem.map { callback in
-                                    { callback(item) }
-                                },
-                                onAssignToSpace: onAssignToSpace
-                            )
+                        VStack(spacing: 0) {
+                            if !item.isDeleted {
+                                GridItemView(
+                                    item: item,
+                                    width: columnWidth,
+                                    detailHost: detailHost,
+                                    isSelected: selectedItemId == item.id,
+                                    onSelect: onItemSelected,
+                                    onRetryAnalysis: onRetryAnalysis.map { callback in
+                                        { callback(item) }
+                                    },
+                                    onShare: onShareItem.map { callback in
+                                        { callback(item) }
+                                    },
+                                    onDelete: onDeleteItem.map { callback in
+                                        { callback(item) }
+                                    },
+                                    onAssignToSpace: onAssignToSpace
+                                )
+                            }
                         }
                     }
                 }
