@@ -109,16 +109,18 @@ enum CanvasGeometry {
 
     /// A picture resting on another one leans a little. On its own it lies straight.
     static func leans(_ rects: [String: CGRect], order: [String: Int]) -> [String: Double] {
+        let stack = rects.map { (id: $0.key, rect: $0.value, order: order[$0.key] ?? 0) }
+            .sorted { $0.order < $1.order }
         var result: [String: Double] = [:]
-        for (id, rect) in rects {
+        for (index, card) in stack.enumerated() {
             var overlap: CGFloat = 0
-            for (other, below) in rects where other != id && (order[other] ?? 0) < (order[id] ?? 0) {
-                let shared = rect.intersection(below)
-                guard !shared.isNull, shared.width > 10, shared.height > 10 else { continue }
+            for below in stack[..<index] where below.order < card.order && below.rect.intersects(card.rect) {
+                let shared = card.rect.intersection(below.rect)
+                guard shared.width > 10, shared.height > 10 else { continue }
                 overlap = max(overlap, min(shared.width, shared.height))
             }
             guard overlap > 0 else { continue }
-            result[id] = Double(min(1, overlap / 40)) * (stableHash(id) % 2 == 0 ? 2 : -2.2)
+            result[card.id] = Double(min(1, overlap / 40)) * (stableHash(card.id) % 2 == 0 ? 2 : -2.2)
         }
         return result
     }

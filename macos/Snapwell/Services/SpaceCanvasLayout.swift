@@ -102,10 +102,15 @@ extension MetadataSidecarService {
 
     /// Merges into the file, so positions from another device are kept. Returns false when the
     /// file can't be merged yet. The caller keeps the edit and tries again.
-    func writeCanvas(_ placements: CanvasPlacements, spaceId: String) -> Bool {
+    func writeCanvas(
+        _ placements: CanvasPlacements, spaceId: String, queuedAt: Date = .distantPast, now: Date = .now
+    ) -> Bool {
         guard let url = canvasURL(spaceId: spaceId) else { return false }
         let state = ICloudFile.downloadState(of: url, isUsingiCloud: storage.isUsingiCloud)
         guard state != .downloading else { return false }
+        // On a new device iCloud may not have listed the file yet. Writing a new one would replace it.
+        if state == .notPresent, storage.isUsingiCloud,
+           now.timeIntervalSince(queuedAt) < SidecarWriteService.unlistedSpacesGracePeriod { return false }
         do {
             let existing = state == .downloaded ? try Data(contentsOf: url) : nil
             let merged = try CanvasFile.merging(placements, into: existing)
@@ -134,18 +139,14 @@ extension MetadataSidecarService {
         }
     }
 
-    /// Moves layouts saved while iCloud was unavailable into the iCloud library. A file whose
-    /// iCloud copy hasn't downloaded stays for the next launch.
-    func adoptCanvases(from localRoot: URL) {
-        let folder = localRoot.appendingPathComponent("canvas", isDirectory: true)
-        guard localRoot.standardizedFileURL != storage.baseURL.standardizedFileURL,
+    /// Layouts in another library folder, such as the one used while iCloud was unavailable.
+    func localCanvases(in root: URL) -> [(file: URL, placements: CanvasPlacements)] {
+        let folder = root.appendingPathComponent("canvas", isDirectory: true)
+        guard root.standardizedFileURL != storage.baseURL.standardizedFileURL,
               let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        else { return }
-        for file in files where file.pathExtension == "json" {
-            guard let placements = (try? Data(contentsOf: file)).flatMap(CanvasFile.decode) else { continue }
-            let spaceId = file.deletingPathExtension().lastPathComponent
-            guard readCanvas(spaceId: spaceId) != .waiting, writeCanvas(placements, spaceId: spaceId) else { continue }
-            try? FileManager.default.removeItem(at: file)
+        else { return [] }
+        return files.filter { $0.pathExtension == "json" }.compactMap { file in
+            (try? Data(contentsOf: file)).flatMap(CanvasFile.decode).map { (file, $0) }
         }
     }
 }

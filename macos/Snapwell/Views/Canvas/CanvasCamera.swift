@@ -14,7 +14,7 @@ final class CanvasCamera {
     @ObservationIgnored private(set) var isFitted = true
     /// True when a picture is partly or fully outside the window.
     private(set) var hidesContent = false
-    @ObservationIgnored private(set) var viewSize: CGSize = .zero
+    private(set) var viewSize: CGSize = .zero
     @ObservationIgnored private(set) var contentBounds: CGRect = .null
 
     func resize(to size: CGSize) {

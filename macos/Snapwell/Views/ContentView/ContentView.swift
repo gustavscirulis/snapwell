@@ -230,6 +230,7 @@ struct ContentView: View {
             canvasSwitchSpaceId = nil
             leavingCanvasSpaceId = nil
         }
+        .onChange(of: isSearchActive) { canvasSwitchSpaceId = nil }
         .onChange(of: isDragTargeted) { _, targeted in
             if !targeted {
                 appState.isDraggingFromApp = false
@@ -336,6 +337,7 @@ struct ContentView: View {
             MediaStorageService.shared.emptyOldTrash()
             MigrationService.migrateIfNeeded(context: modelContext)
             await MigrationService.moveLocalLibraryToiCloud()
+            canvasStore.saveUnsavedEdits()
             await DataCleanupService.migrateVideoDimensions(context: modelContext)
 
             // Sync items that arrived via iCloud while app was closed
@@ -373,6 +375,7 @@ struct ContentView: View {
             for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
                 KeySyncService.syncFromiCloud()
                 await syncWatcher.resyncFromDisk()
+                canvasStore.saveUnsavedEdits()
                 ImportQueue.shared.scan(context: modelContext)
                 backfillSpaceIcons()
                 // A long backlog must not hold up the next time the app is activated.

@@ -81,8 +81,11 @@ files that land in between are not missed. Sidecars without an original get four
 `canvas/{spaceId}.json`. They stay out of `spaces.json` because Mac versions up to 1.1.4 rewrite that
 file without fields they don't know. Each item has its own `editedAt`, and the latest edit wins when
 devices or iCloud conflict versions differ. Positions Snapwell chose have `editedAt` 0, so any edit
-replaces them. Nothing is written until someone moves an item, a file that isn't downloaded is never
-replaced, and a damaged file is left alone. Entries of items that left the Space stay, so that Undo puts
+replaces them. Nothing is written until someone changes the layout, a file that isn't downloaded is never
+replaced, and a damaged file is left alone. Edits that can't be saved yet are kept in `UserDefaults` and
+retried, also after a relaunch. As with `spaces.json`, a first file waits a minute in case iCloud hasn't
+listed an existing one. An open canvas picks up another Mac's changes when Snapwell
+becomes active. Entries of items that left the Space, and files of deleted Spaces, stay so that Undo puts
 them back in place. Layouts saved while iCloud was unavailable are merged in at launch. Whether a Space
 opens as a canvas is remembered per Mac. During a drag, `CanvasInteraction` and `CanvasCamera` are read
 only by the views they move, so other cards aren't redrawn. Search results always use the grid.

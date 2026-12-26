@@ -33,7 +33,19 @@ final class CanvasInteraction {
     @ObservationIgnored var grabPoint: CGPoint = .zero
     @ObservationIgnored var restingRect: CGRect = .zero
     @ObservationIgnored var selectionBefore: Set<String> = []
+    @ObservationIgnored var selectableRects: [String: CGRect] = [:]
     @ObservationIgnored var swingReset: Task<Void, Never>?
+
+    /// Lets go of everything without keeping the change.
+    func cancel() {
+        swingReset?.cancel()
+        heldIds = []
+        anchorId = nil
+        translation = .zero
+        trailingTranslation = .zero
+        swing = 0
+        resizingId = nil
+    }
 }
 
 /// A Space shown as a board, where pictures can be moved and resized freely.
@@ -65,6 +77,8 @@ struct SpaceCanvasView: View {
     @State private var gridRects: [String: CGRect]?
     @State private var lastNudge: (ids: Set<String>, date: Date)?
     @FocusState private var isFocused: Bool
+    /// Falls back to false when a gesture ends, and also when the system cancels it.
+    @GestureState private var isGestureActive = false
 
     private static let coordinateSpace = "spaceCanvas"
     private static let settleDistance: CGFloat = 11
@@ -105,20 +119,24 @@ struct SpaceCanvasView: View {
         .onAppear {
             store.load(spaceId)
             store.place(shapes, in: spaceId)
+            removeMissingItemsFromUse()
             openIfReady()
         }
         .task {
-            // Only while iCloud holds something back. Otherwise activation is often enough.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                guard store.state(of: spaceId) == .waitingForICloud || store.hasUnsavedChanges(spaceId) else { continue }
-                reload()
+                if store.state(of: spaceId) == .waitingForICloud { reload() }
             }
+        }
+        .onChange(of: isGestureActive) { _, isActive in
+            // A gesture that ended normally has already let go.
+            if !isActive, !interaction.heldIds.isEmpty || interaction.resizingId != nil { cancelInteraction() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             reload()
         }
         .onChange(of: shapes) { _, newShapes in
+            removeMissingItemsFromUse()
             withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) {
                 let wasFitted = camera.isFitted
                 store.place(newShapes, in: spaceId)
@@ -147,7 +165,7 @@ struct SpaceCanvasView: View {
                 }
             }
         }
-        .focusedSceneValue(\.canvasCamera, camera)
+        .focusedSceneValue(\.canvasCamera, appState.detailItem == nil ? camera : nil)
     }
 
     // MARK: - Board
@@ -158,7 +176,8 @@ struct SpaceCanvasView: View {
         let leans = CanvasGeometry.leans(rects, order: placements.mapValues(\.z))
         let selectedIds = appState.selectedIds
         let heldIds = interaction.heldIds
-        let single = selectedIds.count == 1 ? selectedIds.first : nil
+        let resizingId = interaction.resizingId
+        let single = resizingId ?? (selectedIds.count == 1 ? selectedIds.first : nil)
 
         return Color.clear
             .contentShape(.rect)
@@ -300,6 +319,21 @@ struct SpaceCanvasView: View {
         camera.setContentBounds(CanvasGeometry.bounds(rects.values) ?? .null)
     }
 
+    // MARK: - Items that leave
+
+    /// An item that was deleted or left the Space must not be deleted or moved unseen later.
+    private func removeMissingItemsFromUse() {
+        let present = Set(liveItems.map(\.id))
+        if !appState.selectedIds.isSubset(of: present) { appState.selectedIds.formIntersection(present) }
+        if !interaction.heldIds.isSubset(of: present) || interaction.resizingId.map(present.contains) == false {
+            cancelInteraction()
+        }
+    }
+
+    private func cancelInteraction() {
+        withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) { interaction.cancel() }
+    }
+
     // MARK: - Opening a picture
 
     private func rootFrame(of id: String) -> CGRect? {
@@ -310,6 +344,8 @@ struct SpaceCanvasView: View {
 
     private func open(_ id: String) {
         guard appState.detailItem == nil, let frame = rootFrame(of: id) else { return }
+        // As in the grid, Delete must act on the open picture, not on the one that opened it.
+        appState.clearSelection()
         onSelect(id, frame, ImageCacheService.shared.image(forKey: id))
     }
 
@@ -347,6 +383,7 @@ struct SpaceCanvasView: View {
                     let flags = NSEvent.modifierFlags
                     interaction.selectionBefore = flags.contains(.shift) || flags.contains(.command)
                         ? appState.selectedIds : []
+                    interaction.selectableRects = CanvasGeometry.rects(placements, shapes: shapes)
                 }
                 let rect = CGRect(
                     x: min(value.startLocation.x, value.location.x), y: min(value.startLocation.y, value.location.y),
@@ -354,7 +391,7 @@ struct SpaceCanvasView: View {
                 )
                 interaction.selectionRect = rect
                 let area = camera.toCanvas(rect)
-                let touched = CanvasGeometry.rects(placements, shapes: shapes).filter { $0.value.intersects(area) }
+                let touched = interaction.selectableRects.filter { $0.value.intersects(area) }
                 let selection = interaction.selectionBefore.union(touched.keys)
                 if selection != appState.selectedIds { appState.selectedIds = selection }
             }
@@ -372,6 +409,7 @@ struct SpaceCanvasView: View {
 
     private func moveGesture(_ id: String) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.coordinateSpace))
+            .updating($isGestureActive) { _, isActive, _ in isActive = true }
             .onChanged { value in
                 if interaction.heldIds.isEmpty { beginMoving(id, at: value.startLocation) }
                 guard interaction.anchorId == id else { return }
@@ -400,6 +438,7 @@ struct SpaceCanvasView: View {
     private func beginMoving(_ id: String, at point: CGPoint) {
         guard gridRects == nil, !isLeaving else { return }
         isFocused = true
+        lastNudge = nil
         if !appState.selectedIds.contains(id) {
             appState.selectedIds = [id]
             appState.anchorId = id
@@ -479,7 +518,8 @@ struct SpaceCanvasView: View {
             changes[id]?.y += dy
         }
         // One Undo takes back a run of presses.
-        let continues = lastNudge.map { $0.ids == ids && $0.date.timeIntervalSinceNow > -1 } ?? false
+        let continues = appState.redoStack.isEmpty
+            && lastNudge.map { $0.ids == ids && $0.date.timeIntervalSinceNow > -1 } ?? false
         lastNudge = (ids, .now)
         withAnimation(SnapSpring.fast(reduced: reduceMotion)) { commit(changes, addsUndo: !continues) }
         return .handled
@@ -489,6 +529,7 @@ struct SpaceCanvasView: View {
 
     private func resizeGesture(_ id: String, corner: CanvasCorner) -> AnyGesture<Void> {
         let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.coordinateSpace))
+            .updating($isGestureActive) { _, isActive, _ in isActive = true }
             .onChanged { value in
                 if interaction.resizingId == nil {
                     guard let rect = CanvasGeometry.rects(placements, shapes: shapes)[id] else { return }
@@ -518,6 +559,10 @@ struct SpaceCanvasView: View {
 
     private func finishResizing(_ id: String, corner: CanvasCorner) {
         let rect = interaction.resizedRect
+        guard rect != interaction.restingRect else {
+            interaction.resizingId = nil
+            return
+        }
         let others = CanvasGeometry.rects(placements, shapes: shapes).filter { $0.key != id }.map(\.value)
         let width = CanvasGeometry.settledWidth(
             rect, corner: corner, among: others, within: Self.settleDistance / camera.zoom
@@ -613,7 +658,7 @@ private struct CanvasItemView: View {
 
         CanvasCardView(
             item: item, size: rect.size, isSelected: isSelected, isHeld: isHeld, isHidden: isHidden,
-            camera: camera, accessibilityText: accessibilityText, onOpen: onOpen, onResize: onResize
+            camera: camera, frame: rect, accessibilityText: accessibilityText, onOpen: onOpen, onResize: onResize
         )
         .overlay {
             if showsGrabbers, !isHeld, !isHidden {
@@ -638,6 +683,8 @@ private struct CanvasItemView: View {
         var parts = [item.isVideo ? "Video" : item.isGIF ? "GIF" : "Image"]
         if let summary = item.analysisResult?.imageSummary, !summary.isEmpty { parts.append(summary) }
         parts.append("\(item.width) by \(item.height)")
+        if item.isAnalyzing { parts.append("Analyzing") }
+        if item.analysisError != nil { parts.append("Analysis failed") }
         return parts.joined(separator: ", ")
     }
 }

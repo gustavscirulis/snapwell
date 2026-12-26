@@ -252,12 +252,65 @@ struct SpaceCanvasStorageTests {
         let local = try Library(), cloud = try Library()
         try local.write(#"{"items": {"a": {"x": 5, "y": 1, "width": 100, "z": 1, "editedAt": 20}, "b": {"x": 5, "y": 1, "width": 100, "z": 1, "editedAt": 20}}}"#)
         try cloud.write(#"{"items": {"a": {"x": 9, "y": 1, "width": 100, "z": 1, "editedAt": 30}}}"#)
-        cloud.sidecars.adoptCanvases(from: local.root)
         let store = cloud.store()
+        store.adoptLayouts(from: local.root)
         store.load("space")
         #expect(store.layouts["space"]?["a"]?.x == 9)
         #expect(store.layouts["space"]?["b"]?.x == 5)
         #expect(!FileManager.default.fileExists(atPath: local.file.path))
+    }
+
+    @Test("A new layout waits until iCloud had time to list an existing one, even across launches")
+    func unlistedFile() throws {
+        let library = try Library(isUsingiCloud: true)
+        let store = library.store()
+        store.load("space")
+        #expect(store.state(of: "space") == .ready)
+        let start = Date.now
+        store.apply(["a": CanvasPlacement(x: 5, y: 6, width: 300, z: 9)], to: "space", now: start)
+        #expect(!FileManager.default.fileExists(atPath: library.file.path))
+
+        let relaunched = library.store()
+        #expect(relaunched.hasUnsavedChanges("space"))
+        relaunched.load("space")
+        #expect(relaunched.layouts["space"]?["a"]?.x == 5)
+        #expect(!FileManager.default.fileExists(atPath: library.file.path))
+
+        relaunched.saveUnsavedEdits(now: start.addingTimeInterval(61))
+        #expect(!relaunched.hasUnsavedChanges("space"))
+        let reopened = library.store()
+        #expect(!reopened.hasUnsavedChanges("space"))
+        reopened.load("space")
+        #expect(reopened.layouts["space"]?["a"]?.x == 5)
+    }
+
+    @Test("A layout that iCloud lists late keeps its positions")
+    func fileListedLate() throws {
+        let library = try Library(isUsingiCloud: true)
+        let store = library.store()
+        store.load("space")
+        store.place(shapes, in: "space")
+        store.apply(["a": CanvasPlacement(x: 5, y: 6, width: 300, z: 9)], to: "space")
+        try library.write(#"{"items": {"b": {"x": 77, "y": 1, "width": 120, "z": 4, "editedAt": 10}}}"#)
+        store.load("space")
+        #expect(store.layouts["space"]?["a"]?.x == 5)
+        #expect(store.layouts["space"]?["b"]?.x == 77)
+        #expect(!store.hasUnsavedChanges("space"))
+    }
+
+    @Test("Moving pictures doesn't use up the Undo of a deletion")
+    func undoOfDeletionStays() {
+        let state = AppState()
+        state.pushDeleteBatch([])
+        for index in 0..<30 {
+            state.pushCanvasBatch(["a": CanvasPlacement(x: Double(index), y: 0, width: 9, z: 0)], spaceId: "space")
+        }
+        #expect(state.undoStack.count == 20)
+        guard case .deletion? = state.undoStack.first, case .canvas(_, let last)? = state.undoStack.last else {
+            Issue.record("Expected the deletion first and a move last")
+            return
+        }
+        #expect(last["a"]?.x == 29)
     }
 
     @Test("Each Space remembers whether it opens as a canvas")

@@ -143,7 +143,9 @@ final class AppState {
     func pushUndoBatch(_ batch: UndoBatch) {
         undoStack.append(batch)
         if undoStack.count > maxUndoBatches {
-            undoStack.removeFirst(undoStack.count - maxUndoBatches)
+            // Moving many pictures mustn't use up the Undo of an earlier deletion.
+            let oldestMove = undoStack.dropLast().firstIndex { if case .canvas = $0 { true } else { false } }
+            undoStack.remove(at: oldestMove ?? 0)
         }
     }
 

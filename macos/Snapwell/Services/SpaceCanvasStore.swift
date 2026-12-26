@@ -9,15 +9,24 @@ final class SpaceCanvasStore {
         case notLoaded, waitingForICloud, unreadable, ready
     }
 
+    /// An edit that isn't in the library yet, for example while iCloud downloads the file.
+    private struct UnsavedEdit: Codable {
+        var queuedAt: Date
+        /// In the format of a canvas file.
+        var layout: Data
+    }
+
     static let shared = SpaceCanvasStore()
     static let canvasSpacesKey = "canvasSpaceIds"
+    static let unsavedEditsKey = "unsavedCanvasEdits"
 
     private(set) var layouts: [String: CanvasPlacements] = [:]
     private(set) var states: [String: LoadState] = [:]
     /// Which Spaces open as a canvas. Local to this Mac, like the other view settings.
     private var canvasSpaceIds: Set<String>
-    /// Edits that couldn't be saved yet.
-    @ObservationIgnored private var unsaved: Set<String> = []
+    /// Kept on disk, so that quitting doesn't lose them.
+    @ObservationIgnored private var unsaved: [String: UnsavedEdit]
+    @ObservationIgnored private var retry: Task<Void, Never>?
 
     @ObservationIgnored private let sidecars: MetadataSidecarService
     @ObservationIgnored private let defaults: UserDefaults
@@ -26,6 +35,8 @@ final class SpaceCanvasStore {
         self.sidecars = sidecars
         self.defaults = defaults
         canvasSpaceIds = Set(defaults.stringArray(forKey: Self.canvasSpacesKey) ?? [])
+        unsaved = defaults.data(forKey: Self.unsavedEditsKey)
+            .flatMap { try? JSONDecoder().decode([String: UnsavedEdit].self, from: $0) } ?? [:]
     }
 
     func showsCanvas(_ spaceId: String) -> Bool { canvasSpaceIds.contains(spaceId) }
@@ -38,26 +49,28 @@ final class SpaceCanvasStore {
     func state(of spaceId: String) -> LoadState { states[spaceId] ?? .notLoaded }
 
     /// Reads the file again and keeps the newest position of each item. Nothing is written
-    /// until someone moves an item, so opening a canvas can't replace a file that iCloud
+    /// until someone changes the layout, so opening a canvas can't replace a file that iCloud
     /// hasn't listed yet.
     func load(_ spaceId: String) {
         let state: LoadState
+        let known = CanvasFile.newest(layouts[spaceId] ?? [:], unsavedPlacements(spaceId))
         switch sidecars.readCanvas(spaceId: spaceId) {
         case .missing:
+            if known != layouts[spaceId] ?? [:] { layouts[spaceId] = known }
             state = .ready
         case .placements(let saved):
             // A position chosen by Snapwell on this Mac gives way to the saved one.
-            let merged = CanvasFile.newest(saved, layouts[spaceId] ?? [:])
+            let merged = CanvasFile.newest(saved, known)
             if merged != layouts[spaceId] { layouts[spaceId] = merged }
             state = .ready
         case .waiting:
             // A layout that is already open stays usable while iCloud fetches a newer one.
             state = states[spaceId] == .ready ? .ready : .waitingForICloud
         case .unreadable:
-            state = states[spaceId] == .ready ? .ready : .unreadable
+            state = .unreadable
         }
         if states[spaceId] != state { states[spaceId] = state }
-        if unsaved.contains(spaceId) { save(spaceId) }
+        saveUnsavedEdits()
     }
 
     /// Gives items without a position a place. This isn't an edit, so it isn't saved by itself.
@@ -73,26 +86,80 @@ final class SpaceCanvasStore {
     func apply(_ changes: CanvasPlacements, to spaceId: String, now: Date = .now) -> CanvasPlacements {
         guard !changes.isEmpty else { return [:] }
         var layout = layouts[spaceId] ?? [:]
+        var saved: CanvasPlacements = [:]
+        if case .placements(let placements) = sidecars.readCanvas(spaceId: spaceId) { saved = placements }
         var previous: CanvasPlacements = [:]
         for (id, change) in changes {
             previous[id] = layout[id]
             var placement = change
             // Later than any earlier edit, even if another device's clock is ahead.
-            placement.editedAt = max(now.timeIntervalSince1970, (layout[id]?.editedAt ?? 0) + 0.001)
+            let lastEdit = max(layout[id]?.editedAt ?? 0, saved[id]?.editedAt ?? 0)
+            placement.editedAt = max(now.timeIntervalSince1970, lastEdit + 0.001)
             layout[id] = placement
         }
         layouts[spaceId] = layout
-        save(spaceId)
+        save(layout, spaceId: spaceId, now: now)
         return previous
     }
 
-    private func save(_ spaceId: String) {
-        if sidecars.writeCanvas(layouts[spaceId] ?? [:], spaceId: spaceId) {
-            unsaved.remove(spaceId)
-        } else {
-            unsaved.insert(spaceId)
+    // MARK: - Saving
+
+    func hasUnsavedChanges(_ spaceId: String) -> Bool { unsaved[spaceId] != nil }
+
+    private func unsavedPlacements(_ spaceId: String) -> CanvasPlacements {
+        unsaved[spaceId].flatMap { CanvasFile.decode($0.layout) } ?? [:]
+    }
+
+    private func save(_ placements: CanvasPlacements, spaceId: String, now: Date) {
+        let queuedAt = unsaved[spaceId]?.queuedAt ?? now
+        let placements = CanvasFile.newest(unsavedPlacements(spaceId), placements)
+        if sidecars.writeCanvas(placements, spaceId: spaceId, queuedAt: queuedAt, now: now) {
+            if unsaved.removeValue(forKey: spaceId) != nil { keepUnsavedEdits() }
+        } else if let layout = try? CanvasFile.merging(placements, into: nil) {
+            unsaved[spaceId] = UnsavedEdit(queuedAt: queuedAt, layout: layout)
+            keepUnsavedEdits()
+            retryLater()
         }
     }
 
-    func hasUnsavedChanges(_ spaceId: String) -> Bool { unsaved.contains(spaceId) }
+    /// Tries again to save edits that are waiting, including those from an earlier launch.
+    func saveUnsavedEdits(now: Date = .now) {
+        for (spaceId, edit) in unsaved {
+            guard sidecars.writeCanvas(
+                unsavedPlacements(spaceId), spaceId: spaceId, queuedAt: edit.queuedAt, now: now
+            ) else { continue }
+            unsaved[spaceId] = nil
+            keepUnsavedEdits()
+        }
+        retryLater()
+    }
+
+    private func keepUnsavedEdits() {
+        if unsaved.isEmpty {
+            defaults.removeObject(forKey: Self.unsavedEditsKey)
+        } else if let data = try? JSONEncoder().encode(unsaved) {
+            defaults.set(data, forKey: Self.unsavedEditsKey)
+        }
+    }
+
+    private func retryLater() {
+        guard !unsaved.isEmpty, retry == nil else { return }
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard let self, !Task.isCancelled else { return }
+            retry = nil
+            saveUnsavedEdits()
+        }
+    }
+
+    /// Moves layouts saved while iCloud was unavailable into the iCloud library.
+    func adoptLayouts(from localRoot: URL) {
+        for (file, placements) in sidecars.localCanvases(in: localRoot) {
+            let spaceId = file.deletingPathExtension().lastPathComponent
+            save(placements, spaceId: spaceId, now: .now)
+            if let layout = layouts[spaceId] { layouts[spaceId] = CanvasFile.newest(layout, placements) }
+            // What couldn't be saved yet is kept with the other unsaved edits.
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
 }

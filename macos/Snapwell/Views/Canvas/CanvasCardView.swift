@@ -23,6 +23,8 @@ struct CanvasCardView: View {
     let isHeld: Bool
     let isHidden: Bool
     let camera: CanvasCamera
+    /// Where the card is on the canvas, to tell whether it's in view.
+    let frame: CGRect
     let accessibilityText: String
     let onOpen: () -> Void
     let onResize: (CGFloat) -> Void
@@ -30,13 +32,16 @@ struct CanvasCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @State private var image: NSImage?
-    @State private var detail = CanvasImageDetail.thumbnail
+    /// Nil until the card first comes into view.
+    @State private var detail: CanvasImageDetail?
+    @State private var isLoading = false
+    @State private var previewFailed = false
     @State private var reloads = 0
     @State private var isHovered = false
 
     init(
         item: MediaItem, size: CGSize, isSelected: Bool, isHeld: Bool, isHidden: Bool, camera: CanvasCamera,
-        accessibilityText: String, onOpen: @escaping () -> Void, onResize: @escaping (CGFloat) -> Void
+        frame: CGRect, accessibilityText: String, onOpen: @escaping () -> Void, onResize: @escaping (CGFloat) -> Void
     ) {
         self.item = item
         self.size = size
@@ -44,6 +49,7 @@ struct CanvasCardView: View {
         self.isHeld = isHeld
         self.isHidden = isHidden
         self.camera = camera
+        self.frame = frame
         self.accessibilityText = accessibilityText
         self.onOpen = onOpen
         self.onResize = onResize
@@ -87,7 +93,7 @@ struct CanvasCardView: View {
             .accessibilityAction(named: "Make Larger") { onResize(1.2) }
             .accessibilityAction(named: "Make Smaller") { onResize(1 / 1.2) }
             .accessibilityHidden(isHidden)
-            .background { CanvasDetailReader(camera: camera, width: size.width, detail: $detail) }
+            .background { CanvasDetailReader(camera: camera, frame: frame, detail: $detail) }
             .task(id: ImageRequest(detail: detail, reloads: reloads)) { await loadImage() }
             .onReceive(NotificationCenter.default.publisher(for: .thumbnailsRegenerated)) { notification in
                 if let ids = notification.object as? Set<String> {
@@ -108,6 +114,13 @@ struct CanvasCardView: View {
                 )
         } else {
             Rectangle().fill(Color.snapMuted)
+                .overlay {
+                    if isLoading {
+                        ProgressView().controlSize(.small)
+                    } else if previewFailed {
+                        Image(systemName: "icloud.and.arrow.down").foregroundStyle(Color.snapMutedForeground)
+                    }
+                }
         }
     }
 
@@ -124,17 +137,26 @@ struct CanvasCardView: View {
     }
 
     private struct ImageRequest: Equatable {
-        let detail: CanvasImageDetail
+        let detail: CanvasImageDetail?
         let reloads: Int
     }
 
     private func loadImage() async {
+        guard let detail else { return }
         // Zooming passes through several levels, and only the one it stops at matters.
         if image != nil {
             try? await Task.sleep(for: .milliseconds(200))
             guard !Task.isCancelled else { return }
         }
-        guard let thumbnail = await loadThumbnail(), !Task.isCancelled else { return }
+        guard let thumbnail = await loadThumbnail() else {
+            guard !Task.isCancelled else { return }
+            previewFailed = true
+            try? await Task.sleep(for: .seconds(30))
+            if !Task.isCancelled { reloads += 1 }
+            return
+        }
+        guard !Task.isCancelled else { return }
+        previewFailed = false
         switch detail {
         case .thumbnail:
             image = thumbnail
@@ -158,6 +180,8 @@ struct CanvasCardView: View {
         var state = await cache.loadThumbnailState(id: id, filename: filename, requestCloudThumbnail: false)
         if case .downloading = state {
             let url = MediaStorageService.shared.thumbnailURL(id: id)
+            isLoading = true
+            defer { isLoading = false }
             DownloadRequester.shared.beginVisibleThumbnail(url)
             defer { DownloadRequester.shared.endVisibleThumbnail(url) }
             state = await cache.waitForThumbnail(
@@ -198,18 +222,25 @@ struct CanvasCardView: View {
     }
 }
 
-/// Reads the zoom apart from the card, so that zooming doesn't redraw every picture.
+/// Reads the camera apart from the card, so that panning and zooming don't redraw every picture.
 private struct CanvasDetailReader: View {
     let camera: CanvasCamera
-    let width: CGFloat
-    @Binding var detail: CanvasImageDetail
+    let frame: CGRect
+    @Binding var detail: CanvasImageDetail?
     @Environment(\.displayScale) private var displayScale
 
+    private var needed: CanvasImageDetail? {
+        let onScreen = camera.toView(frame)
+        let viewport = CGRect(origin: .zero, size: camera.viewSize)
+        // Pictures just outside the window get ready before they are scrolled into it.
+        guard onScreen.intersects(viewport.insetBy(dx: -viewport.width / 2, dy: -viewport.height / 2)) else {
+            return detail == nil ? nil : .small
+        }
+        return .needed(forPixelWidth: onScreen.width * displayScale)
+    }
+
     var body: some View {
-        Color.clear
-            .onChange(of: CanvasImageDetail.needed(forPixelWidth: width * camera.zoom * displayScale), initial: true) {
-                _, needed in detail = needed
-            }
+        Color.clear.onChange(of: needed, initial: true) { _, needed in detail = needed }
     }
 }
 
