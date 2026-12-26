@@ -160,6 +160,50 @@ enum CanvasGeometry {
         return (dx, dy)
     }
 
+    // MARK: - Moving
+
+    /// How near an edge has to be to line up with it, in points on screen.
+    static let settleDistance: CGFloat = 11
+
+    static func isThrown(_ velocity: CGSize) -> Bool { hypot(velocity.width, velocity.height) > 250 }
+
+    /// How far a picture goes when it's let go at `velocity`, in screen points per second. A thrown
+    /// one glides on to where a scroll view with a fast deceleration rate would come to rest.
+    static func landing(_ translation: CGSize, velocity: CGSize, zoom: CGFloat) -> CGSize {
+        guard isThrown(velocity) else { return translation }
+        return CGSize(
+            width: translation.width + velocity.width * 0.099 / zoom,
+            height: translation.height + velocity.height * 0.099 / zoom
+        )
+    }
+
+    /// Puts pictures down in front of the others, lined up with what is near.
+    static func moved(
+        _ ids: Set<String>, in placements: CanvasPlacements, shapes: [CanvasItemShape], by delta: CGSize,
+        settlingWithin distance: CGFloat
+    ) -> CanvasPlacements {
+        var delta = delta
+        let rects = Self.rects(placements, shapes: shapes)
+        if let moving = bounds(rects.filter { ids.contains($0.key) }.values) {
+            let settled = settle(
+                moving.offsetBy(dx: delta.width, dy: delta.height),
+                among: rects.filter { !ids.contains($0.key) }.map(\.value), within: distance
+            )
+            delta.width += settled.dx ?? 0
+            delta.height += settled.dy ?? 0
+        }
+        var changes: CanvasPlacements = [:]
+        var top = placements.values.map(\.z).max() ?? 0
+        for (id, placement) in placements.filter({ ids.contains($0.key) }).sorted(by: { $0.value.z < $1.value.z }) {
+            top += 1
+            changes[id] = placement
+            changes[id]?.x += delta.width
+            changes[id]?.y += delta.height
+            changes[id]?.z = top
+        }
+        return changes
+    }
+
     // MARK: - Resizing
 
     /// The new width when `corner` is dragged by `delta`. The corner follows the pointer along the
@@ -218,6 +262,18 @@ enum CanvasGeometry {
         return top(margin)
     }
 
+    // MARK: - Touch
+
+    /// Whether a finger at `point` is on the resize handle at the bottom right of `picture`. All in
+    /// points on screen. A small picture keeps its middle, and close neighbours stay reachable.
+    static func isOnResizeHandle(_ point: CGPoint, picture: CGRect, neighbours: some Sequence<CGRect>) -> Bool {
+        let dx = point.x - picture.maxX, dy = point.y - picture.maxY
+        let inward = min(22, min(picture.width, picture.height) * 0.3)
+        guard dx >= -inward, dy >= -inward, dx <= 34, dy <= 34 else { return false }
+        // The curve itself is this near, also where it's drawn over a neighbour.
+        return max(dx, dy) <= 14 || !neighbours.contains { $0.contains(point) }
+    }
+
     // MARK: - Tidy Up
 
     /// Finds the groups someone arranged, and lines up the pictures inside each one. Groups stay
@@ -250,6 +306,14 @@ enum CanvasGeometry {
             result[id]?.width = rect.width
         }
         return result
+    }
+
+    /// What Tidy Up moves or resizes. Empty when everything is tidy already.
+    static func tidyChanges(_ placements: CanvasPlacements, shapes: [CanvasItemShape]) -> CanvasPlacements {
+        tidied(placements, shapes: shapes).filter { id, tidied in
+            guard let current = placements[id] else { return false }
+            return max(abs(tidied.x - current.x), abs(tidied.y - current.y), abs(tidied.width - current.width)) > 0.5
+        }
     }
 
     private static func typicalSize(_ rects: [CGRect]) -> CGFloat {

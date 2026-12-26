@@ -10,7 +10,7 @@ All apps read/write the same structure. iOS syncs via iCloud.
 ├── metadata/   (sidecar JSON: {id}.json — same ID as media)
 ├── thumbnails/ (generated: {id}.jpg)
 ├── spaces.json (space definitions + guidance config)
-├── canvas/     (Mac canvas layouts: {spaceId}.json)
+├── canvas/     (canvas layouts: {spaceId}.json)
 ├── .trash/     (auto-emptied after 30 days)
 └── queue/      (drop folder, imported by the Mac app)
 ```
@@ -76,22 +76,30 @@ changed sidecars on a background thread. Before applying a file it checks that t
 it read. File events are ignored while a local change is written, and a sync always follows, so remote
 files that land in between are not missed. Sidecars without an original get four retries.
 
-**Mac canvas**: a Space can be shown as a board (`SpaceCanvasView`) where items are moved and resized.
-`SpaceCanvasStore` holds the layouts and saves them through `MetadataSidecarService` to
-`canvas/{spaceId}.json`. They stay out of `spaces.json` because Mac versions up to 1.1.4 rewrite that
-file without fields they don't know. Each item has its own `editedAt`, and the latest edit wins when
-devices or iCloud conflict versions differ. Positions Snapwell chose have `editedAt` 0, so any edit
-replaces them. Nothing is written until someone changes the layout, a file that isn't downloaded is never
-replaced, and a damaged file is left alone. Edits that can't be saved yet are kept in `UserDefaults` and
-retried, also after a relaunch. As with `spaces.json`, a first file waits a minute in case iCloud hasn't
-listed an existing one. An open canvas picks up another Mac's changes when Snapwell
-becomes active. Entries of items that left the Space, and files of deleted Spaces, stay so that Undo puts
-them back in place. Layouts saved while iCloud was unavailable are merged in at launch. Whether a Space
-opens as a canvas is remembered per Mac. During a drag, `CanvasInteraction` and `CanvasCamera` are read
-only by the views they move, so other cards aren't redrawn. Search results always use the grid.
+**Space canvas**: both apps can show a Space as a board (`SpaceCanvasView`) where items are moved and
+resized. `Shared/Canvas` holds the layout rules, storage and camera, and each app has its own views and
+input. `SpaceCanvasStore` holds the layouts and saves them with `CanvasFiles`, reached through
+`MetadataSidecarService` or `SidecarWriteService`, to `canvas/{spaceId}.json`. They stay out of
+`spaces.json` because Mac versions up to 1.1.4 rewrite that file without fields they don't know. Each item
+has its own `editedAt`, and the latest edit wins when devices or iCloud conflict versions differ. Positions
+Snapwell chose have `editedAt` 0, so any edit replaces them. Nothing is written until someone changes the
+layout, a file that isn't downloaded is never replaced, and a damaged file is left alone. Edits that can't
+be saved yet are kept in `UserDefaults` and retried, also after a relaunch. As with `spaces.json`, a first
+file waits a minute in case iCloud hasn't listed an existing one; on iOS, leaving the app before that can
+delay it until the app is next opened. An open canvas checks its file every two
+seconds, so another device's changes appear in it. Entries of items that left the Space, and files of
+deleted Spaces, stay so that Undo puts them back in place. Layouts saved while iCloud was unavailable are
+merged in at launch, and on iOS also when iCloud becomes available. Whether a Space opens as a canvas is
+remembered per device. During a drag, `CanvasInteraction` and `CanvasCamera` are read only by the views
+they move, so other cards aren't redrawn. Search results always use the grid.
 Tidy Up (`CanvasGeometry.tidied`) finds groups by the gaps between items and fits each into a block in
-place, trying every way to divide groups of up to 12. Its toolbar buttons are in `ContentView`, through
-`CanvasToolbarState`, so that they come before the grid and canvas switch.
+place, trying every way to divide groups of up to 12. On the Mac its toolbar buttons are in `ContentView`,
+through `CanvasToolbarState`, so that they come before the grid and canvas switch. On iOS all touches go
+through one UIKit view (`CanvasTouchView`), because SwiftUI gestures can't tell these apart: one finger
+pans, also from a picture, unless the picture is selected or was held first; two fingers pan and zoom. A
+held picture's menu opens when it is let go without moving, because an open menu takes over the finger. The
+view also turns off swiping back while the canvas is on screen. Tidy Up, Undo and Show All float at the
+bottom.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while

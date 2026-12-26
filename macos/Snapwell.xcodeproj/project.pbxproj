@@ -159,6 +159,9 @@
 		4D83136A81F0561236530E51 /* SpaceCanvasGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D62C3F9BE5D4D99B2AF42C /* SpaceCanvasGeometry.swift */; };
 		ACBD0272DEEEBBDD7011828C /* SpaceCanvasLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB8F446C72769D4FEEC9925B /* SpaceCanvasLayout.swift */; };
 		62DD991BB497279275110F21 /* SpaceCanvasStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77809EF13AF4AEA437283F25 /* SpaceCanvasStore.swift */; };
+		52562EC8798C1E619A899CE3 /* SpaceCanvasLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = F47A48B4FF6D5D72C1011071 /* SpaceCanvasLibrary.swift */; };
+		2F79E8C32BBD3CDC6A693B9C /* CanvasScrollReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2714BC305106A49DEF0ABE /* CanvasScrollReader.swift */; };
+		9AD7DA9D03DF24D611BDE9BC /* CanvasInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 744AF1561EA4A0682BE3730A /* CanvasInteraction.swift */; };
 		B09996897A0A3591725203AF /* CanvasCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED3917911568F36C53158797 /* CanvasCamera.swift */; };
 		D053FA26EE7F19E7B9989738 /* CanvasCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0E9FE4775E1F545AAD47824 /* CanvasCardView.swift */; };
 		5DC9660AFB055B6CC0CAA4BB /* SpaceCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D55BB60CB582BB89994991C /* SpaceCanvasView.swift */; };
@@ -359,6 +362,9 @@
 		88D62C3F9BE5D4D99B2AF42C /* SpaceCanvasGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasGeometry.swift; sourceTree = "<group>"; };
 		DB8F446C72769D4FEEC9925B /* SpaceCanvasLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasLayout.swift; sourceTree = "<group>"; };
 		77809EF13AF4AEA437283F25 /* SpaceCanvasStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasStore.swift; sourceTree = "<group>"; };
+		F47A48B4FF6D5D72C1011071 /* SpaceCanvasLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasLibrary.swift; sourceTree = "<group>"; };
+		AD2714BC305106A49DEF0ABE /* CanvasScrollReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasScrollReader.swift; sourceTree = "<group>"; };
+		744AF1561EA4A0682BE3730A /* CanvasInteraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasInteraction.swift; sourceTree = "<group>"; };
 		ED3917911568F36C53158797 /* CanvasCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasCamera.swift; sourceTree = "<group>"; };
 		A0E9FE4775E1F545AAD47824 /* CanvasCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasCardView.swift; sourceTree = "<group>"; };
 		6D55BB60CB582BB89994991C /* SpaceCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasView.swift; sourceTree = "<group>"; };
@@ -463,9 +469,7 @@
 				29BE00279D95DAE96324E950 /* MigrationService.swift */,
 				EFBBF7263CF1EFC629542400 /* ModelDiscoveryService.swift */,
 				3293AF2FF05A0660C95657DD /* OllamaClient.swift */,
-				88D62C3F9BE5D4D99B2AF42C /* SpaceCanvasGeometry.swift */,
-				DB8F446C72769D4FEEC9925B /* SpaceCanvasLayout.swift */,
-				77809EF13AF4AEA437283F25 /* SpaceCanvasStore.swift */,
+				F47A48B4FF6D5D72C1011071 /* SpaceCanvasLibrary.swift */,
 				0E0B14B50F0EC6D671E7175C /* SpaceIconSuggestionCoordinator.swift */,
 				B3C7D6BDE64499A922C65B66 /* SpaceIconSuggestionService.swift */,
 				2A866EB28232DDBA8FF6E305 /* SyncWatcher.swift */,
@@ -496,8 +500,8 @@
 		C775AD67449E0EAD995B08C1 /* Canvas */ = {
 			isa = PBXGroup;
 			children = (
-				ED3917911568F36C53158797 /* CanvasCamera.swift */,
 				A0E9FE4775E1F545AAD47824 /* CanvasCardView.swift */,
+				AD2714BC305106A49DEF0ABE /* CanvasScrollReader.swift */,
 				6D55BB60CB582BB89994991C /* SpaceCanvasView.swift */,
 			);
 			path = Canvas;
@@ -536,6 +540,7 @@
 		5445B314DB3FD798CA643E91 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				AAE3C71672121C2397F9F81F /* Canvas */,
 				CA25D7D32A9BA87F9F6A43FE /* Sync */,
 				978CE35B28AF730AA311FCB3 /* AnalysisRecovery.swift */,
 				1E41F0830F2E9F59CBE91686 /* AppearanceMode.swift */,
@@ -688,6 +693,18 @@
 				3D54F8BD9E439D16F2B4B13F /* ContentView.swift */,
 			);
 			path = ContentView;
+			sourceTree = "<group>";
+		};
+		AAE3C71672121C2397F9F81F /* Canvas */ = {
+			isa = PBXGroup;
+			children = (
+				ED3917911568F36C53158797 /* CanvasCamera.swift */,
+				744AF1561EA4A0682BE3730A /* CanvasInteraction.swift */,
+				88D62C3F9BE5D4D99B2AF42C /* SpaceCanvasGeometry.swift */,
+				DB8F446C72769D4FEEC9925B /* SpaceCanvasLayout.swift */,
+				77809EF13AF4AEA437283F25 /* SpaceCanvasStore.swift */,
+			);
+			path = Canvas;
 			sourceTree = "<group>";
 		};
 		CA25D7D32A9BA87F9F6A43FE /* Sync */ = {
@@ -963,6 +980,9 @@
 				4D83136A81F0561236530E51 /* SpaceCanvasGeometry.swift in Sources */,
 				ACBD0272DEEEBBDD7011828C /* SpaceCanvasLayout.swift in Sources */,
 				62DD991BB497279275110F21 /* SpaceCanvasStore.swift in Sources */,
+				52562EC8798C1E619A899CE3 /* SpaceCanvasLibrary.swift in Sources */,
+				2F79E8C32BBD3CDC6A693B9C /* CanvasScrollReader.swift in Sources */,
+				9AD7DA9D03DF24D611BDE9BC /* CanvasInteraction.swift in Sources */,
 				B09996897A0A3591725203AF /* CanvasCamera.swift in Sources */,
 				D053FA26EE7F19E7B9989738 /* CanvasCardView.swift in Sources */,
 				5DC9660AFB055B6CC0CAA4BB /* SpaceCanvasView.swift in Sources */,

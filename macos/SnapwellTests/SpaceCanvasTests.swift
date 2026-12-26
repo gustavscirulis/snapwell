@@ -157,6 +157,22 @@ struct SpaceCanvasGeometryTests {
         }
     }
 
+    @Test("The resize handle leaves small pictures and close neighbours usable")
+    func resizeHandle() {
+        func isOn(_ x: CGFloat, _ y: CGFloat, size: CGFloat, neighbours: [CGRect] = []) -> Bool {
+            CanvasGeometry.isOnResizeHandle(
+                CGPoint(x: x, y: y), picture: CGRect(x: 0, y: 0, width: size, height: size), neighbours: neighbours
+            )
+        }
+        #expect(isOn(200, 200, size: 200) && isOn(182, 185, size: 200) && isOn(225, 225, size: 200))
+        #expect(!isOn(100, 100, size: 200) && !isOn(200, 100, size: 200))
+        // The middle of a picture that is small on screen selects, opens and moves it.
+        #expect(!isOn(16, 16, size: 32) && isOn(34, 34, size: 32))
+        let neighbour = CGRect(x: 208, y: 0, width: 200, height: 300)
+        #expect(isOn(210, 205, size: 200, neighbours: [neighbour]))
+        #expect(!isOn(225, 210, size: 200, neighbours: [neighbour]))
+    }
+
     @Test("The picture on top is the one under the pointer, also just outside its corner")
     func hovering() {
         let rects = [
@@ -201,7 +217,7 @@ struct SpaceCanvasStorageTests {
 
         var file: URL { root.appendingPathComponent("canvas/space.json") }
 
-        @MainActor func store() -> SpaceCanvasStore { SpaceCanvasStore(sidecars: sidecars, defaults: defaults) }
+        @MainActor func store() -> SpaceCanvasStore { SpaceCanvasStore(library: { [sidecars] in sidecars.canvasFiles }, defaults: defaults) }
 
         func write(_ json: String) throws {
             try FileManager.default.createDirectory(
@@ -227,6 +243,33 @@ struct SpaceCanvasStorageTests {
         #expect(reopened.layouts["space"] == store.layouts["space"])
         #expect(reopened.layouts["space"]?["a"]?.x == 5)
         #expect(reopened.layouts["space"]?.count == 2)
+    }
+
+    @Test("An open canvas notices a change from another device after it was loaded")
+    func noticesOtherDevice() throws {
+        let library = try Library()
+        let store = library.store()
+        #expect(store.hasChanged("space"))
+        store.load("space")
+        #expect(!store.hasChanged("space"))
+        try library.write(#"{"items": {"a": {"x": 5, "y": 1, "width": 100, "z": 1, "editedAt": 20}}}"#)
+        #expect(store.hasChanged("space"))
+        store.load("space")
+        #expect(!store.hasChanged("space"))
+        #expect(store.layouts["space"]?["a"]?.x == 5)
+    }
+
+    @Test("Moving to another library starts from its layouts")
+    func otherLibrary() throws {
+        let first = try Library(), second = try Library()
+        try second.write(#"{"items": {"a": {"x": 7, "y": 1, "width": 100, "z": 1, "editedAt": 20}}}"#)
+        var current = first
+        let store = SpaceCanvasStore(library: { current.sidecars.canvasFiles }, defaults: first.defaults)
+        store.load("space")
+        store.apply(["a": CanvasPlacement(x: 5, y: 6, width: 300, z: 9)], to: "space")
+        current = second
+        store.load("space")
+        #expect(store.layouts["space"]?["a"]?.x == 7)
     }
 
     @Test("Applying the replaced positions puts items back")

@@ -1,69 +1,6 @@
 import AppKit
 import SwiftUI
 
-enum CanvasMotion {
-    static func rearrange(reduced: Bool) -> Animation {
-        reduced ? .easeInOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.86)
-    }
-
-    /// A thrown picture lands with a little life. One that was put down doesn't bounce.
-    static func drop(thrown: Bool, reduced: Bool) -> Animation {
-        reduced ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: thrown ? 0.78 : 0.88)
-    }
-
-    static let trail = Animation.spring(response: 0.22, dampingFraction: 0.8)
-    static let swing = Animation.spring(response: 0.5, dampingFraction: 0.6)
-}
-
-/// Connects the window's toolbar to the open canvas. The buttons live in the window's own toolbar,
-/// because one that comes from the canvas would always be placed after the grid and canvas switch.
-@Observable
-@MainActor
-final class CanvasToolbarState {
-    enum Action { case tidyUp, showAll }
-
-    var isAvailable = false
-    var showsShowAll = false
-    /// Set by a button, and cleared by the canvas once it's done.
-    var requested: Action?
-}
-
-/// The move or resize in progress. Each card reads only what concerns it, so dragging one
-/// picture doesn't redraw the others.
-@Observable
-@MainActor
-final class CanvasInteraction {
-    var heldIds: Set<String> = []
-    /// The held picture under the pointer. The rest of a dragged selection trails behind it.
-    var anchorId: String?
-    var translation: CGSize = .zero
-    var trailingTranslation: CGSize = .zero
-    var swing: Double = 0
-    var resizingId: String?
-    var resizedRect: CGRect = .zero
-    var selectionRect: CGRect?
-    var hoveredId: String?
-
-    @ObservationIgnored var grabPoint: CGPoint = .zero
-    @ObservationIgnored var restingRect: CGRect = .zero
-    @ObservationIgnored var selectionBefore: Set<String> = []
-    @ObservationIgnored var selectableRects: [String: CGRect] = [:]
-    @ObservationIgnored var swingReset: Task<Void, Never>?
-
-    /// Lets go of everything without keeping the change.
-    func cancel() {
-        swingReset?.cancel()
-        heldIds = []
-        anchorId = nil
-        translation = .zero
-        trailingTranslation = .zero
-        swing = 0
-        resizingId = nil
-        selectionRect = nil
-        hoveredId = nil
-    }
-}
-
 /// A Space shown as a board, where pictures can be moved and resized freely.
 struct SpaceCanvasView: View {
     let spaceId: String
@@ -98,7 +35,6 @@ struct SpaceCanvasView: View {
     @GestureState private var isGestureActive = false
 
     private static let coordinateSpace = "spaceCanvas"
-    private static let settleDistance: CGFloat = 11
 
     private var liveItems: [MediaItem] { items.filter { !$0.isRemoved } }
 
@@ -146,7 +82,8 @@ struct SpaceCanvasView: View {
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                if store.state(of: spaceId) != .ready { reload() }
+                // Also shows what another device changes while the canvas is open.
+                if store.hasChanged(spaceId) { reload() }
             }
         }
         .onChange(of: isGestureActive) { _, isActive in
@@ -495,33 +432,12 @@ struct SpaceCanvasView: View {
 
     private func drop(velocity: CGSize) {
         let ids = interaction.heldIds
-        let isThrown = hypot(velocity.width, velocity.height) > 250
-        var delta = interaction.translation
-        if isThrown, !reduceMotion {
-            // Where a scroll view with a fast deceleration rate would come to rest.
-            delta.width += velocity.width * 0.099 / camera.zoom
-            delta.height += velocity.height * 0.099 / camera.zoom
-        }
-        let rects = CanvasGeometry.rects(placements, shapes: shapes)
-        let moving = CanvasGeometry.bounds(rects.filter { ids.contains($0.key) }.values)
-        if let moved = moving?.offsetBy(dx: delta.width, dy: delta.height) {
-            let settled = CanvasGeometry.settle(
-                moved, among: rects.filter { !ids.contains($0.key) }.map(\.value),
-                within: Self.settleDistance / camera.zoom
-            )
-            delta.width += settled.dx ?? 0
-            delta.height += settled.dy ?? 0
-        }
-
-        var changes: CanvasPlacements = [:]
-        var top = placements.values.map(\.z).max() ?? 0
-        for (id, placement) in placements.filter({ ids.contains($0.key) }).sorted(by: { $0.value.z < $1.value.z }) {
-            top += 1
-            changes[id] = placement
-            changes[id]?.x += delta.width
-            changes[id]?.y += delta.height
-            changes[id]?.z = top
-        }
+        let isThrown = CanvasGeometry.isThrown(velocity)
+        let changes = CanvasGeometry.moved(
+            ids, in: placements, shapes: shapes,
+            by: CanvasGeometry.landing(interaction.translation, velocity: reduceMotion ? .zero : velocity, zoom: camera.zoom),
+            settlingWithin: CanvasGeometry.settleDistance / camera.zoom
+        )
         interaction.swingReset?.cancel()
         withAnimation(CanvasMotion.swing) { interaction.swing = 0 }
         withAnimation(CanvasMotion.drop(thrown: isThrown, reduced: reduceMotion)) {
@@ -615,7 +531,7 @@ struct SpaceCanvasView: View {
         }
         let others = CanvasGeometry.rects(placements, shapes: shapes).filter { $0.key != id }.map(\.value)
         let width = CanvasGeometry.settledWidth(
-            rect, corner: corner, among: others, within: Self.settleDistance / camera.zoom
+            rect, corner: corner, among: others, within: CanvasGeometry.settleDistance / camera.zoom
         )
         let final = CanvasGeometry.resized(interaction.restingRect, corner: corner, width: width)
         withAnimation(CanvasMotion.drop(thrown: false, reduced: reduceMotion)) {
@@ -644,10 +560,7 @@ struct SpaceCanvasView: View {
     }
 
     private func tidyUp() {
-        let changes = CanvasGeometry.tidied(placements, shapes: shapes).filter { id, tidied in
-            guard let current = placements[id] else { return false }
-            return max(abs(tidied.x - current.x), abs(tidied.y - current.y), abs(tidied.width - current.width)) > 0.5
-        }
+        let changes = CanvasGeometry.tidyChanges(placements, shapes: shapes)
         withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) {
             if !changes.isEmpty { commit(changes) }
             updateBounds()
@@ -735,7 +648,7 @@ private struct CanvasGrabberLayer: View {
                 ZStack {
                     ForEach(CanvasCorner.allCases, id: \.self) { corner in
                         CanvasCornerGrabber(
-                            corner: corner, cornerRadius: CanvasCardView.cornerRadius(width: rect.width),
+                            corner: corner, cornerRadius: CanvasGeometry.cornerRadius(width: rect.width),
                             camera: camera, isResizing: isResizing
                         )
                         .position(x: corner.isLeading ? 0 : rect.width, y: corner.isTop ? 0 : rect.height)
