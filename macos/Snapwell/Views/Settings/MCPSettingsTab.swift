@@ -58,10 +58,12 @@ struct MCPSettingsTab: View {
     ) -> some View {
         if connection.isConnected {
             HStack(spacing: 8) {
-                Label {
+                // A Label in a form reserves a wide icon column.
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .accessibilityHidden(true)
                     Text("Connected")
-                } icon: {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 }
                 Menu {
                     Button("Set Up Again", action: connect)
