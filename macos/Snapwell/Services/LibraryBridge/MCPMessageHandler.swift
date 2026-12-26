@@ -7,6 +7,8 @@ struct MCPMessageHandler: Sendable {
     static let supportedVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     let version: String
+    /// Called with the name the client gives when it connects.
+    var onConnect: @Sendable (String) -> Void = { _ in }
     let callTool: @Sendable (LibraryBridgeRequest) -> LibraryBridgeResponse
 
     /// Returns nil for notifications, which must not be answered.
@@ -22,6 +24,7 @@ struct MCPMessageHandler: Sendable {
 
         switch method {
         case "initialize":
+            if let name = (params["clientInfo"] as? [String: Any])?["name"] as? String { onConnect(name) }
             let requested = params["protocolVersion"] as? String ?? ""
             return Self.result(id: id, [
                 "protocolVersion": Self.supportedVersions.contains(requested)

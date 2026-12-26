@@ -13,6 +13,25 @@ private final class Output: @unchecked Sendable {
     }
 }
 
+/// Remembers which app started this helper, so Settings can show it as connected.
+private final class Caller: @unchecked Sendable {
+    private let lock = NSLock()
+    private let activity = LibraryBridge.activity
+    private var app: AIAppActivity.App?
+
+    func connected(_ clientName: String) {
+        let app = AIAppActivity.App(clientName: clientName)
+        // Clients keep stderr in their MCP logs. It shows the name if an app changes it.
+        FileHandle.standardError.write(Data("Connected by \(clientName)\n".utf8))
+        lock.withLock { self.app = app }
+        if let app { activity?.record(.connected, by: app) }
+    }
+
+    func usedLibrary() {
+        if let app = lock.withLock({ app }) { activity?.record(.used, by: app) }
+    }
+}
+
 /// `Bundle.main` can resolve to either the tool or the enclosing app, so use the process path.
 private func enclosingAppURL() -> URL? {
     var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
@@ -36,7 +55,12 @@ private func run() {
         configuration.addsToRecentItems = false
         NSWorkspace.shared.openApplication(at: app, configuration: configuration)
     }
-    let handler = MCPMessageHandler(version: version, callTool: { client.call($0) })
+    let caller = Caller()
+    let handler = MCPMessageHandler(version: version, onConnect: { caller.connected($0) }, callTool: {
+        let response = client.call($0)
+        if !response.isError { caller.usedLibrary() }
+        return response
+    })
     let output = Output()
     let pending = DispatchGroup()
 
