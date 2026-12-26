@@ -1175,18 +1175,15 @@ struct DetailMetadataSection: View {
                 .accessibilityIdentifier("detail-metadata-title")
                 .transition(.analysisDetail(0, reduceMotion: reduceMotion))
         case .idle, .updating, .updateFailed:
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
-                Text(title)
-                    .lineLimit(item.isVideo ? 2 : nil)
-                    .contentTransition(.opacity)
-                    .accessibilityIdentifier("detail-metadata-title")
-                if phase == .updating {
-                    Text("Updating…")
-                        .font(.system(size: 13, weight: .medium))
-                        .tracking(0)
-                        .shimmer()
-                        .transition(.opacity)
+            // A title that leaves no room keeps its line breaks, and the label goes in the gap below it.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    titleText.lineLimit(1).fixedSize()
+                    updatingLabel
                 }
+                titleText
+                    .lineLimit(item.isVideo ? 2 : nil)
+                    .overlay(alignment: .bottomLeading) { updatingLabel.offset(y: 17) }
             }
             .transition(.analysisDetail(0, reduceMotion: reduceMotion))
         }
@@ -1278,6 +1275,24 @@ struct DetailMetadataSection: View {
         if item.isVideo { return result.videoOverview }
         let context = result.imageContext.trimmingCharacters(in: .whitespacesAndNewlines)
         return context.isEmpty || context == result.imageSummary ? nil : context
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .contentTransition(.opacity)
+            .accessibilityIdentifier("detail-metadata-title")
+    }
+
+    @ViewBuilder
+    private var updatingLabel: some View {
+        if phase == .updating {
+            Text("Updating…")
+                .font(.system(size: 13, weight: .medium))
+                .tracking(0)
+                .fixedSize()
+                .shimmer()
+                .transition(.opacity)
+        }
     }
 
     private func recordRow(_ label: String, _ value: String, monospacedValue: Bool = false) -> some View {
