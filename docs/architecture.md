@@ -170,10 +170,10 @@ Destination media is published through a temporary file before metadata is publi
 Retries can finish a media-only import without its staged media and wait for evicted destination
 files to download before inspecting them. Staged metadata is removed last after publication.
 
-Local-to-cloud migration copies each item and then removes it locally, so a retry can't bring back an
-item deleted from iCloud since. Items that can't move (missing original, damaged file, sidecar still in
+Local-to-cloud migration removes the local files of every item it copied, even when another one failed,
+so a retry can't bring back an item deleted from iCloud since. Items that can't move (missing original, damaged file, sidecar still in
 iCloud) stay local and are retried without blocking the rest; the completion flag stays unset meanwhile.
-With no `spaces.json` listed in iCloud, the local one waits a minute, as with Space edits.
+Until iCloud's `spaces.json` can be read, local Spaces wait in the journal of pending Space edits.
 At launch iOS migrates before opening iCloud, then opens it even if some items must be retried;
 a running app switches its active root unless nothing could move. Mac migrates items from
 Application Support before its first sync. Both use `LocalToiCloudMigrationService`.
