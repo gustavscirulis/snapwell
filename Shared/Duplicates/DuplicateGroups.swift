@@ -107,9 +107,15 @@ struct DuplicateGroup: Equatable, Identifiable, Sendable {
             groups.append(group(
                 of: members.compactMap { items[$0] }, matches: matches, contents: contents))
         }
-        func newest(_ group: DuplicateGroup) -> Date { group.versions.compactMap { items[$0.id]?.createdAt }.max() ?? .distantPast }
-        return groups.map { ($0, newest($0)) }
-            .sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 > $1.1 }.map(\.0)
+        var newest: [String: Date] = [:]
+        for group in groups {
+            let dates: [Date] = group.versions.compactMap { items[$0.id]?.createdAt }
+            newest[group.id] = dates.max() ?? .distantPast
+        }
+        return groups.sorted { (a: DuplicateGroup, b: DuplicateGroup) -> Bool in
+            let (first, second): (Date, Date) = (newest[a.id] ?? .distantPast, newest[b.id] ?? .distantPast)
+            return first == second ? a.id < b.id : first > second
+        }
     }
 
     private static func group(

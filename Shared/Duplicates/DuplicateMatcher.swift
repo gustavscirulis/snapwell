@@ -117,7 +117,8 @@ enum DuplicateMatcher {
 
     static func match(_ first: GrayImage, _ second: GrayImage) -> DuplicateMatch? {
         let whole = Placement(x: 0, y: 0, width: 1, height: 1)
-        let ratio = (Double(first.width) / Double(first.height)) / (Double(second.width) / Double(second.height))
+        let firstShape = Double(first.width) / Double(first.height)
+        let ratio = firstShape / (Double(second.width) / Double(second.height))
         if ratio > 0.93, ratio < 1.08 {
             var comparison = Comparison(wide: first, part: second, at: whole)
             let result = comparison.refined(from: whole)
@@ -327,7 +328,8 @@ enum DuplicateMatcher {
         private func sample(_ placement: Placement) -> [Float] {
             let (width, height) = (part.width, part.height)
             let columns = (0..<width).map { column -> Float in
-                let x = (placement.x + (Double(column) + 0.5) / Double(width) * placement.width) * Double(wide.width) - 0.5
+                let position: Double = placement.x + (Double(column) + 0.5) / Double(width) * placement.width
+                let x: Double = position * Double(wide.width) - 0.5
                 // vDSP_vlint also reads the pixel after this one.
                 return Float(min(max(x, 0), Double(wide.width) - 1.001))
             }
@@ -337,8 +339,8 @@ enum DuplicateMatcher {
             wide.pixels.withUnsafeBufferPointer { pixels in
                 result.withUnsafeMutableBufferPointer { result in
                     for row in 0..<height {
-                        let y = (placement.y + (Double(row) + 0.5) / Double(height) * placement.height)
-                            * Double(wide.height) - 0.5
+                        let position: Double = placement.y + (Double(row) + 0.5) / Double(height) * placement.height
+                        let y: Double = position * Double(wide.height) - 0.5
                         let clamped = min(max(y, 0), Double(wide.height) - 1.001)
                         let top = Int(clamped)
                         var fraction = Float(clamped - Double(top))

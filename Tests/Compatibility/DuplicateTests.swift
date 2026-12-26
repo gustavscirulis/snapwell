@@ -20,9 +20,10 @@ struct DuplicateTests {
         var pixels = [Float](repeating: Float(80 + random() * 80), count: width * height)
         for index in 0..<90 {
             let size = index < 10 ? 0.4 : 0.08
-            let shape = CGRect(
-                x: random() * Double(width), y: random() * Double(height),
-                width: 6 + random() * size * Double(width), height: 6 + random() * size * Double(height))
+            let x: Double = random() * Double(width), y: Double = random() * Double(height)
+            let shapeWidth: Double = 6 + random() * size * Double(width)
+            let shapeHeight: Double = 6 + random() * size * Double(height)
+            let shape = CGRect(x: x, y: y, width: shapeWidth, height: shapeHeight)
             let value = Float(random() * 255)
             for y in Int(shape.minY)..<min(height, Int(shape.maxY)) {
                 for x in Int(shape.minX)..<min(width, Int(shape.maxX)) { pixels[y * width + x] = value }
@@ -34,9 +35,12 @@ struct DuplicateTests {
     private func crop(_ image: GrayImage, _ area: CGRect) -> GrayImage {
         let x = Int(area.minX * Double(image.width)), y = Int(area.minY * Double(image.height))
         let width = Int(area.width * Double(image.width)), height = Int(area.height * Double(image.height))
-        return GrayImage(width: width, height: height, pixels: (0..<height).flatMap { row in
-            image.pixels[((y + row) * image.width + x)..<((y + row) * image.width + x + width)]
-        })
+        var pixels: [Float] = []
+        for row in 0..<height {
+            let start = (y + row) * image.width + x
+            pixels += image.pixels[start..<(start + width)]
+        }
+        return GrayImage(width: width, height: height, pixels: pixels)
     }
 
     @Test("Resized and recolored versions match whole")
