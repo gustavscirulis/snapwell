@@ -186,7 +186,7 @@ struct SpaceCanvasView: View {
     /// At the bottom, so that the bar at the top is the same as over the grid.
     private var controls: some View {
         ZStack {
-            CanvasHistoryButton(
+            CanvasHistoryButtons(
                 history: appState.canvasHistory[spaceId] ?? CanvasHistory(), isAvailable: showsControls,
                 onChange: changeHistory
             )
@@ -199,6 +199,8 @@ struct SpaceCanvasView: View {
             CanvasShowAllButton(camera: camera, isAvailable: showsControls, action: showAll)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        // Larger text would push the buttons into each other.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .animation(.easeOut(duration: 0.2), value: showsControls)
         .padding(.leading, insets.leading + 16)
         .padding(.trailing, insets.trailing + 16)
@@ -655,31 +657,34 @@ private struct CanvasShowAllButton: View {
     }
 }
 
-/// Undoes with a tap, and offers Redo when held.
-private struct CanvasHistoryButton: View {
+/// Undo, with Redo next to it once there is something to redo. Plain buttons, because a menu that also
+/// undoes with a tap can miss one.
+private struct CanvasHistoryButtons: View {
     let history: CanvasHistory
     let isAvailable: Bool
     let onChange: ((inout CanvasHistory, (CanvasPlacements) -> CanvasPlacements) -> Void) -> Void
 
     var body: some View {
-        let isVisible = isAvailable && !(history.undoSteps.isEmpty && history.redoSteps.isEmpty)
-        ZStack {
-            if isVisible {
-                Menu {
-                    Button("Undo", systemImage: "arrow.uturn.backward") { onChange { $0.undo($1) } }
-                        .disabled(history.undoSteps.isEmpty)
-                    Button("Redo", systemImage: "arrow.uturn.forward") { onChange { $0.redo($1) } }
-                        .disabled(history.redoSteps.isEmpty)
-                } label: {
+        let hasRedo = isAvailable && !history.redoSteps.isEmpty
+        let hasUndo = isAvailable && !history.undoSteps.isEmpty
+        HStack(spacing: 8) {
+            // Undo keeps its place while Redo is there, so that Redo doesn't move under a finger.
+            if hasUndo || hasRedo {
+                Button { onChange { $0.undo($1) } } label: {
                     CanvasFloatingLabel(title: "Undo", systemImage: "arrow.uturn.backward")
-                } primaryAction: {
-                    onChange { $0.undo($1) }
                 }
-                .modifier(CanvasFloatingButtonStyle())
+                .disabled(!hasUndo)
+                .transition(.opacity)
+            }
+            if hasRedo {
+                Button { onChange { $0.redo($1) } } label: {
+                    CanvasFloatingLabel(title: "Redo", systemImage: "arrow.uturn.forward")
+                }
                 .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: isVisible)
+        .modifier(CanvasFloatingButtonStyle())
+        .animation(.easeOut(duration: 0.2), value: [hasUndo, hasRedo])
     }
 }
 
