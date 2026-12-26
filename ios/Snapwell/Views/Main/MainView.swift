@@ -918,6 +918,8 @@ struct MainView: View {
         }
         if fileSystem.isUsingiCloud {
             SpaceCanvasStore.shared.adoptLayouts(from: fileSystem.localStorageURL)
+            SidecarWriteService.duplicateDecisionFiles(rootURL: rootURL, isUsingiCloud: true)
+                .adopt(from: fileSystem.localStorageURL)
         }
         SpaceCanvasStore.shared.saveUnsavedEdits()
 

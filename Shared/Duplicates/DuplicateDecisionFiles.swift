@@ -93,3 +93,17 @@ struct DuplicateDecisionFiles {
         }
     }
 }
+
+#if os(macOS)
+extension MetadataSidecarService {
+    var duplicateDecisionFiles: DuplicateDecisionFiles {
+        DuplicateDecisionFiles(root: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
+    }
+}
+#else
+extension SidecarWriteService {
+    static func duplicateDecisionFiles(rootURL: URL, isUsingiCloud: Bool) -> DuplicateDecisionFiles {
+        DuplicateDecisionFiles(root: rootURL, isUsingiCloud: isUsingiCloud)
+    }
+}
+#endif
