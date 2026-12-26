@@ -13,13 +13,15 @@ struct BrowserSettingsTab: View {
     @State private var browsers = Self.installedBrowsers()
     @State private var error: String?
 
-    private func status(of browser: Browser) -> String? {
-        if access.isAdding(browser.id) {
-            return PageCapture.isPublished
-                ? "Click Add to Chrome on the store page."
-                : "Turn on Developer mode, click Load unpacked and choose the extension folder."
+    private var status: String {
+        let isAdding = access.addingUntil.map { $0 > .now } ?? false
+        if access.isConnected, !isAdding { return "Ready. Click Snapwell in your browser's toolbar to save the whole page." }
+        #if DEBUG
+        if !PageCapture.isPublished {
+            return "Load the extension folder in your browser to finish."
         }
-        return access.addedBrowsers.contains(browser.id) ? "Click Snapwell in the toolbar to save a page." : nil
+        #endif
+        return "Click Add to Chrome on the page that opened to finish."
     }
 
     var body: some View {
@@ -27,29 +29,15 @@ struct BrowserSettingsTab: View {
             Section {
                 ForEach(browsers) { browser in
                     LabeledContent {
-                        if access.isAdding(browser.id) {
-                            Button(PageCapture.isPublished ? "Open Store Page" : "Open Extensions") { openPage(in: browser) }
-                        } else if access.addedBrowsers.contains(browser.id) {
-                            Label("Added", systemImage: "checkmark")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Button("Add") { add(to: browser) }
-                                .accessibilityLabel("Add to \(browser.name)")
-                        }
+                        Button("Add") { add(to: browser) }
+                            .accessibilityLabel("Add to \(browser.name)")
                     } label: {
                         HStack(spacing: 10) {
                             Image(nsImage: browser.icon)
                                 .resizable()
                                 .frame(width: 28, height: 28)
                                 .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(browser.name)
-                                if let status = status(of: browser) {
-                                    Text(status)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
+                            Text(browser.name)
                         }
                     }
                 }
@@ -65,7 +53,7 @@ struct BrowserSettingsTab: View {
 
             if access.isOn {
                 Section {
-                    LabeledContent("Save pages from browsers") {
+                    LabeledContent(status) {
                         Button("Turn Off") { run { try access.turnOff() } }
                     }
                     if access.waitingBrowser != nil {
@@ -86,18 +74,12 @@ struct BrowserSettingsTab: View {
 
     private func add(to browser: Browser) {
         run {
-            try access.startAdding(browser.id)
-            openPage(in: browser)
+            try access.startAdding()
+            guard PageCapture.isPublished, let page = URL(
+                string: "https://chromewebstore.google.com/detail/\(PageCapture.storeExtensionID)") else { return }
+            NSWorkspace.shared.open(
+                [page], withApplicationAt: browser.app, configuration: NSWorkspace.OpenConfiguration())
         }
-    }
-
-    /// Until the extension is in the store, it's loaded from a folder on the extensions page.
-    private func openPage(in browser: Browser) {
-        let address = PageCapture.isPublished
-            ? "https://chromewebstore.google.com/detail/\(PageCapture.storeExtensionID)" : "chrome://extensions"
-        guard let page = URL(string: address) else { return }
-        NSWorkspace.shared.open(
-            [page], withApplicationAt: browser.app, configuration: NSWorkspace.OpenConfiguration())
     }
 
     private func run(_ action: () throws -> Void) {

@@ -63,17 +63,12 @@ final class PageCaptureAccess {
         var addingUntil: Date?
         /// Hashes of the secrets of the browsers that may save.
         var browsers: Set<Data> = []
-        /// The bundle ID of the browser that the user is adding.
-        var addingBrowser: String?
-        /// Which of `browsers` was added for each bundle ID.
-        var added: [String: Data]?
     }
 
     private(set) var isOn = false
-    /// The bundle IDs of the browsers that were added.
-    private(set) var addedBrowsers: Set<String> = []
-    private var addingBrowser: String?
-    private var addingUntil: Date?
+    private(set) var isConnected = false
+    /// Until when the next new browser is let in.
+    private(set) var addingUntil: Date?
     /// The latest browser that was turned away.
     private(set) var waitingBrowser: Data?
     @ObservationIgnored private let file: URL?
@@ -89,18 +84,11 @@ final class PageCaptureAccess {
         update(from: stored)
     }
 
-    /// Whether Snapwell is waiting for the extension in this browser.
-    func isAdding(_ browser: String, now: Date = .now) -> Bool {
-        addingBrowser == browser && addingUntil.map { now < $0 } == true
-    }
-
     /// Call when the user asks to add a browser.
-    func startAdding(_ browser: String, now: Date = .now) throws {
+    func startAdding(now: Date = .now) throws {
         try change {
             $0.isOn = true
             $0.addingUntil = now.addingTimeInterval(Self.addingPeriod)
-            $0.addingBrowser = browser
-            $0.added?[browser] = nil
         }
     }
 
@@ -110,9 +98,7 @@ final class PageCaptureAccess {
         try change {
             $0.isOn = false
             $0.addingUntil = nil
-            $0.addingBrowser = nil
             $0.browsers = []
-            $0.added = nil
         }
     }
 
@@ -127,21 +113,16 @@ final class PageCaptureAccess {
         let browser = Self.hash(token)
         let stored = try load()
         guard stored.isOn else { return false }
-        let isAdding = stored.addingUntil.map {
-            now < $0 && $0.timeIntervalSince(now) <= Self.addingPeriod
-        } ?? false
-        // A browser that was added before keeps its place, so it doesn't end the wait for another one.
-        let isAssigned = stored.added?.values.contains(browser) ?? false
-        if isAdding, !isAssigned {
+        if !stored.browsers.contains(browser) {
+            guard let until = stored.addingUntil, now < until,
+                  until.timeIntervalSince(now) <= Self.addingPeriod else {
+                waitingBrowser = browser
+                return false
+            }
             try change {
                 $0.browsers.insert(browser)
-                if let id = $0.addingBrowser { $0.added = ($0.added ?? [:]).merging([id: browser]) { $1 } }
                 $0.addingUntil = nil
-                $0.addingBrowser = nil
             }
-        } else if !stored.browsers.contains(browser) {
-            waitingBrowser = browser
-            return false
         }
         if waitingBrowser == browser { waitingBrowser = nil }
         return true
@@ -194,8 +175,7 @@ final class PageCaptureAccess {
     private func update(from stored: Stored) {
         isOn = stored.isOn
         addingUntil = stored.addingUntil
-        addedBrowsers = stored.isOn ? Set((stored.added ?? [:]).keys) : []
-        addingBrowser = stored.addingBrowser
+        isConnected = stored.isOn && !stored.browsers.isEmpty
     }
 
     private static func hash(_ token: String) -> Data {
