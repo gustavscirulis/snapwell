@@ -1,9 +1,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { HeroVideo } from "./hero-video";
+import { McpVisual } from "./mcp-visual";
 
 const APP_STORE = "https://apps.apple.com/us/app/snapwell/id6762541353";
 const GITHUB = "https://github.com/gustavscirulis/snapwell";
+const MCP_GUIDE =
+  "https://intercom.help/snapwell/en/articles/19263778-connect-claude-chatgpt-and-other-ai-apps-to-snapwell";
 
 const steps = [
   {
@@ -197,6 +200,30 @@ export default function Home() {
               sizes="(min-width: 1024px) 380px, 300px"
               className="w-[220px] justify-self-start drop-shadow-[0_28px_56px_rgba(0,0,0,0.85)] lg:w-[280px] lg:justify-self-end"
             />
+          </div>
+        </section>
+
+        {/* ── MCP ───────────────────────────────────────────── */}
+        <section className="px-6 pt-24 md:pt-32">
+          <div className="mx-auto max-w-6xl">
+            <h2 className="t-h2">Use your library in Claude, ChatGPT, and more</h2>
+            <p className="t-body mt-5 text-muted">
+              Snapwell for Mac has a built-in MCP server, so AI apps can search
+              your library, add to it, and organize it. It&rsquo;s off until you
+              turn it on, and they can&rsquo;t delete anything.
+            </p>
+
+            <McpVisual />
+
+            <p className="mt-10 text-sm text-muted">
+              Works with Mac desktop apps that support local MCP servers.{" "}
+              <a
+                href={MCP_GUIDE}
+                className="text-foreground underline decoration-border-hover transition-colors hover:decoration-foreground"
+              >
+                How to connect
+              </a>
+            </p>
           </div>
         </section>
 
