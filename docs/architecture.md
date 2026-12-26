@@ -264,7 +264,7 @@ sampled video-frame merge paths as remote providers.
 
 ## Similar items
 
-`SimilarItemsSection` is a masonry grid below the fullscreen metadata on both platforms, with the library's
+`SimilarItemsSection`, headed "Related", is a masonry grid below the fullscreen metadata on both platforms, with the library's
 column preference and up to 8 matches. `SearchIndexService.similarItemIDs`
 compares the words and whole names in each item's patterns and summary, and weighs rare ones most and leaves out finishing details such as cursors and shadows, so it runs on
 the device without new analysis. Items without analysis have no matches, and the section is hidden when nothing

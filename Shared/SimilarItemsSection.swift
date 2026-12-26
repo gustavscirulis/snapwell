@@ -78,7 +78,7 @@ struct SimilarItemsSection: View {
         // The container stays in place while empty, so that its task runs.
         VStack(alignment: .leading, spacing: 14) {
             if !matches.isEmpty {
-                Text("Similar")
+                Text("Related")
                     #if os(macOS)
                     .font(.system(size: 15, weight: .semibold))
                     #else
