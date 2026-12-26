@@ -416,9 +416,9 @@ struct SpaceFillerTests {
         let ids = (0..<8).map { "item-\($0)" }
         for id in ids { fixture.add(id) }
         fixture.fits = Set(ids)
-        fixture.refused = ["item-3"]
+        fixture.refused = ["item-3", "item-4"]
         await fixture.describe("Everything")
-        #expect(fixture.members == Set(ids).subtracting(["item-3"]))
+        #expect(fixture.members == Set(ids).subtracting(["item-3", "item-4"]))
         #expect(fixture.filler.problem == nil)
         let requests = fixture.asked.count
         fixture.now += 100_000
@@ -434,7 +434,7 @@ struct SpaceFillerTests {
         for id in ids { fixture.add(id) }
         fixture.refused = Set(ids)
         await fixture.describe("Everything")
-        #expect(fixture.asked.count == 6)
+        #expect(fixture.asked.count == 8)
         #expect(fixture.filler.problem != nil)
     }
 
@@ -448,6 +448,8 @@ struct SpaceFillerTests {
         fixture.fits = ["cat"]
         await fixture.describe("Cats")
         #expect(fixture.asked.isEmpty)
+        fixture.filler.membershipEdited("mine", from: ["other"], to: [])
+        #expect(fixture.filler.store.records["other"]?.entries["mine"]?.status == .removed)
         let theirs = SpaceFillRecord(entries: ["cat": entry(.removed)])
         let file = fixture.root.appendingPathComponent("space-rules/space.json")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

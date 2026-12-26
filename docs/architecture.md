@@ -122,8 +122,9 @@ Space's analysis guidance.
 - For a minute after opening an iCloud library, a Space without a rule file isn't filled, because the file
   may not be listed yet.
 - A request that fails because of its items is split until the item is found, which is then skipped. Other
-  failures stop the work and are tried again later. An item is asked about at most twice per launch for
-  the same description and analysis.
+  failures, and three such items in a row, stop the work. It's tried again at the next change, and up to
+  four times by itself, further apart each time. An item that gets no clear decision twice is left alone
+  until the next launch, analysis or description.
 - The device that analyzed an item or changed a description checks it. Other devices step in after 10
   minutes without progress, so the same work is rarely paid for twice.
 

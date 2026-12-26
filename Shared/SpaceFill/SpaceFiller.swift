@@ -30,7 +30,7 @@ final class SpaceFiller {
 
     private static let maxAttempts = 2
     /// Without a single answer in between, something else is wrong than one of the items.
-    private static let maxFailedRequests = 6
+    private static let maxFailedItems = 3
 
     typealias Matcher = @MainActor (String, [SpaceMatchCandidate], SpaceMatchProvider) async throws -> [String: Bool]
 
@@ -101,6 +101,7 @@ final class SpaceFiller {
         attempts = attempts.filter { $0.key.spaceId != spaceId }
         if rule.isActive { filling.insert(spaceId) } else { filling.remove(spaceId) }
         problem = nil
+        failedRuns = 0
         update()
     }
 
@@ -110,7 +111,8 @@ final class SpaceFiller {
         for spaceId in Set(previous).symmetricDifference(current) {
             store.load(spaceId, now: now())
             // Nothing to remember for a Space that never filled itself.
-            guard store.rule(for: spaceId).editedAt > 0 || !store.readable.contains(spaceId) else { continue }
+            guard store.rule(for: spaceId).editedAt > 0 || !store.readable.contains(spaceId)
+                || store.unlisted.contains(spaceId) else { continue }
             let time = max(now().timeIntervalSince1970, (entries(of: spaceId)[id]?.at ?? 0) + 0.001)
             let entry = SpaceFillEntry(status: current.contains(spaceId) ? .kept : .removed, at: time)
             store.record([id: entry], for: spaceId, now: now())
@@ -164,7 +166,6 @@ final class SpaceFiller {
                 let due = try await fill(spaceId, in: library)
                 next = [next, due].compactMap { $0 }.min()
                 progress[spaceId] = nil
-                failedRuns = 0
             } catch {
                 progress = [:]
                 guard !(error is CancellationError) else { return }
@@ -230,18 +231,18 @@ final class SpaceFiller {
         progress[spaceId] = Progress(checked: 0, total: candidates.count)
         let plannedByID = Dictionary(planned.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var batches = SpaceMatcher.batches(candidates, limits: .limits(for: provider.provider))
-        var failures = 0
+        /// Items that failed on their own since the last answer.
+        var failed: [Attempt] = []
         while !batches.isEmpty {
             let batch = batches.removeFirst()
             let asked = now()
             var decisions: [String: Bool] = [:]
             do {
                 decisions = try await matcher(rule.trimmedText, batch, provider)
-                failures = 0
+                failed = []
             } catch {
-                failures += 1
-                guard !(error is CancellationError), !Task.isCancelled, !SpaceMatcher.affectsEveryItem(error),
-                      failures < Self.maxFailedRequests else { throw error }
+                guard !(error is CancellationError), !Task.isCancelled,
+                      !SpaceMatcher.affectsEveryItem(error) else { throw error }
                 print("[SpaceFill] \(batch.count) item(s) failed: \(error)")
                 if batch.count > 1 {
                     // Find the item that the provider can't answer for, so the others aren't held up.
@@ -250,7 +251,16 @@ final class SpaceFiller {
                     continue
                 }
                 if let item = plannedByID[batch[0].id] {
-                    attempts[attempt(item, spaceId, revision)] = Self.maxAttempts
+                    let key = attempt(item, spaceId, revision)
+                    attempts[key] = Self.maxAttempts
+                    failed.append(key)
+                }
+                guard failed.count < Self.maxFailedItems else {
+                    // Some providers report account problems as a bad request. Those say nothing about the items.
+                    if case AIAnalysisService.AnalysisError.apiError = error {
+                        for key in failed { attempts[key] = nil }
+                    }
+                    throw error
                 }
             }
             try Task.checkCancellation()
@@ -266,6 +276,7 @@ final class SpaceFiller {
             if !decisions.isEmpty {
                 apply(decisions, to: space, revision: revision, askedAt: asked, in: library)
                 problem = nil
+                failedRuns = 0
             }
             progress[spaceId]?.checked += batch.count
         }
