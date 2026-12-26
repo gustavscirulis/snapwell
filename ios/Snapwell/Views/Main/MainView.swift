@@ -32,6 +32,7 @@ struct MainView: View {
     @State private var renameSpaceId: String?
     @State private var nudgeMetrics = NudgeSheetMetrics()
     @State private var savingCanvases: Task<Void, Never>?
+    @State private var commentStore = ImageCommentStore.shared
     private let nudges = NudgeStore()
 
     // MARK: - Filtering
@@ -218,7 +219,9 @@ struct MainView: View {
 
     private var observedContent: some View {
         libraryContent
+        .imageCommentSaveAlert(appState.comments)
         .task {
+            searchService.commentTexts = { ImageCommentStore.shared.comments(on: $0).map(\.text) }
             await loadContent()
         }
         .onChange(of: appState.searchText) { _, newValue in
@@ -227,7 +230,7 @@ struct MainView: View {
         .onChange(of: searchService.generation) { _, _ in
             refreshSearchScores(for: appState.searchText)
         }
-        .onChange(of: allItems.count) { _, _ in
+        .onChange(of: [allItems.count, commentStore.revision]) { _, _ in
             indexRebuildTask?.cancel()
             indexRebuildTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(500))
@@ -324,6 +327,7 @@ struct MainView: View {
                         topReservedGlobalY: detailTopGlobalY,
                         thumbnailImage: $appState.thumbnailImage,
                         detailGridTarget: $appState.detailGridTarget,
+                        comments: appState.comments,
                         onSearchPattern: handleSearchPattern,
                         onRetryAnalysis: handleRetryAnalysis,
                         onDelete: handleItemDeleted,
@@ -564,6 +568,9 @@ struct MainView: View {
     private func handleItemSelected(_ item: MediaItem, _ rect: CGRect, _ thumb: UIImage?, host: DetailHost) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         appState.detailHost = host
+        // A search that found a comment shows it.
+        let query = appState.searchQuery(for: host, usesSearchTab: supportsDedicatedSearchTab)
+        appState.comments.reset(openID: commentStore.match(on: item.id, query: query)?.id)
         let visibleItems = detailOverlayItems
         appState.selectedIndex = visibleItems.firstIndex(where: { $0.id == item.id }) ?? 0
         appState.selectedItemId = item.id
@@ -575,6 +582,7 @@ struct MainView: View {
     }
 
     private func handleOverlayClosed() {
+        appState.comments.reset()
         appState.detailHost = nil
         appState.detailGridTarget = nil
         appState.detailGridViewport = .zero
@@ -908,7 +916,10 @@ struct MainView: View {
         }
         if fileSystem.isUsingiCloud {
             SpaceCanvasStore.shared.adoptLayouts(from: fileSystem.localStorageURL)
+            commentStore.adoptComments(from: fileSystem.localStorageURL)
         }
+        await commentStore.refresh()
+        guard !Task.isCancelled, contentLoadID == loadID, rootURL == fileSystem.rootURL else { return }
         SpaceCanvasStore.shared.saveUnsavedEdits()
 
         let ownedIDs = analysisCoordinator.activeAndPendingIDs

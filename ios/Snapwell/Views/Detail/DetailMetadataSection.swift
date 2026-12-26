@@ -4,6 +4,9 @@ import UIKit
 struct DetailMetadataSection: View {
     let item: MediaItem
     let compact: Bool
+    var image: UIImage?
+    var comments: [ImageComment] = []
+    var onOpenComment: ((ImageComment) -> Void)?
     let onRetryAnalysis: () -> Void
     var onSearchPattern: ((String) -> Void)?
 
@@ -60,6 +63,13 @@ struct DetailMetadataSection: View {
                     }
                 }
                 .padding(.top, hasNarrativeLead ? 24 : 0)
+            }
+
+            if !comments.isEmpty {
+                ImageCommentList(
+                    comments: comments, image: image.map { Image(uiImage: $0) }, aspectRatio: item.aspectRatio
+                ) { onOpenComment?($0) }
+                    .padding(.top, hasNarrativeLead || hasPatterns ? 28 : 0)
             }
         }
     }
@@ -131,7 +141,11 @@ struct DetailMetadataSection: View {
     }
 
     private var hasNarrative: Bool {
-        hasNarrativeLead || !(item.analysisResult?.patterns.isEmpty ?? true)
+        hasNarrativeLead || hasPatterns || !comments.isEmpty
+    }
+
+    private var hasPatterns: Bool {
+        !(item.analysisResult?.patterns.isEmpty ?? true)
     }
 
     private func recordRow(_ label: String, _ value: String, monospacedValue: Bool = false) -> some View {

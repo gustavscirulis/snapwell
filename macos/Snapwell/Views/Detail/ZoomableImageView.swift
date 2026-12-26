@@ -10,6 +10,8 @@ struct ZoomableImageView: View {
     @Binding var trackpadPanDelta: CGSize
     let reduceMotion: Bool
     let onTap: () -> Void
+    let comments: ImageCommentSession
+    let itemId: String
 
     // MARK: - Internal gesture state
 
@@ -34,6 +36,13 @@ struct ZoomableImageView: View {
 
     var body: some View {
         roundedImage
+            .overlay { ImageCommentPins(session: comments, itemId: itemId) }
+            .onContinuousHover { hover in
+                guard case .active(let location) = hover, frameSize.width > 0, frameSize.height > 0 else { return }
+                comments.pointer = CGPoint(
+                    x: location.x / (frameSize.width * zoomScale), y: location.y / (frameSize.height * zoomScale)
+                )
+            }
             .offset(panOffset)
             .frame(width: frameSize.width, height: frameSize.height)
             .contentShape(Rectangle())

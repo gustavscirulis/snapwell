@@ -1,0 +1,493 @@
+import SwiftUI
+
+private enum CommentMetrics {
+    static let pin: CGFloat = 25
+    static let bubbleWidth: CGFloat = 272
+    static let margin: CGFloat = 12
+    #if os(macOS)
+    static let pinTarget: CGFloat = 32
+    static let button: CGFloat = 26
+    #else
+    static let pinTarget: CGFloat = 44
+    static let button: CGFloat = 44
+    #endif
+}
+
+private enum CommentMotion {
+    static func spring(reduced: Bool) -> Animation {
+        reduced ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.75)
+    }
+
+    static func appear(reduced: Bool) -> AnyTransition {
+        reduced ? .opacity : .scale(scale: 0.94).combined(with: .opacity)
+    }
+}
+
+// MARK: - Glass
+
+/// Liquid Glass where there is some, with enough tint to read text over any image.
+private struct CommentGlass: ViewModifier {
+    let cornerRadius: CGFloat
+    var tint = 0.5
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if compiler(>=6.3)
+        if #available(macOS 26, iOS 26, *) {
+            content
+                .background((colorScheme == .dark ? Color.black : .white).opacity(tint), in: shape)
+                .glassEffect(.regular, in: shape)
+        } else {
+            material(content, in: shape)
+        }
+        #else
+        material(content, in: shape)
+        #endif
+    }
+
+    private func material(_ content: Content, in shape: RoundedRectangle) -> some View {
+        content
+            .background(.regularMaterial, in: shape)
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.1)) }
+            .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+    }
+}
+
+// MARK: - Pins
+
+/// The bounds of the active pin, for the bubble beside it.
+struct ActiveCommentPinKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
+/// The comments on an image. Goes over the image at its displayed size, so that pins follow
+/// zoom and pan but don't grow.
+struct ImageCommentPins: View {
+    let session: ImageCommentSession
+    let itemId: String
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hasAppeared = false
+
+    var body: some View {
+        let comments = session.showsPins ? session.comments(on: itemId) : []
+        GeometryReader { geometry in
+            ZStack(alignment: .topLeading) {
+                #if os(macOS)
+                if session.isPlacing { placingLayer(size: geometry.size) }
+                #endif
+                ForEach(comments) { comment in
+                    pin(comment)
+                        // The sharp corner at the bottom left touches the spot.
+                        .position(
+                            x: comment.x * geometry.size.width + CommentMetrics.pin / 2,
+                            y: comment.y * geometry.size.height - CommentMetrics.pin / 2
+                        )
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        .animation(CommentMotion.spring(reduced: reduceMotion), value: comments.map(\.id))
+        .animation(CommentMotion.spring(reduced: reduceMotion), value: session.activeID)
+        .opacity(hasAppeared ? 1 : 0)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.18)) { hasAppeared = true }
+        }
+        .task {
+            // iCloud doesn't say when another device adds a comment.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                await session.store.refresh()
+            }
+        }
+    }
+
+    #if os(macOS)
+    private func placingLayer(size: CGSize) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture { location in
+                guard size.width > 0, size.height > 0 else { return }
+                session.add(at: CGPoint(x: location.x / size.width, y: location.y / size.height), itemId: itemId)
+            }
+            .pointerStyle(.rectSelection)
+    }
+    #endif
+
+    private func pin(_ comment: ImageComment) -> some View {
+        let isActive = session.activeID == comment.id
+        let radius = CommentMetrics.pin / 2
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: radius, bottomLeadingRadius: 2, bottomTrailingRadius: radius, topTrailingRadius: radius
+        )
+        return Button {
+            session.open(isActive ? nil : comment)
+        } label: {
+            shape
+                .fill(isActive ? Color.accentColor : .white)
+                .overlay { shape.strokeBorder(isActive ? Color.white : .black.opacity(0.08), lineWidth: isActive ? 1.5 : 0.5) }
+                .frame(width: CommentMetrics.pin, height: CommentMetrics.pin)
+                .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+                .scaleEffect(isActive ? 1.15 : 1, anchor: .bottomLeading)
+                .anchorPreference(key: ActiveCommentPinKey.self, value: .bounds) { isActive ? $0 : nil }
+                .frame(width: CommentMetrics.pinTarget, height: CommentMetrics.pinTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // While a spot is picked, a pin nearby isn't in the way.
+        .allowsHitTesting(!session.isPlacing)
+        .transition(
+            reduceMotion ? .opacity
+                : .scale(scale: 0.4, anchor: .bottomLeading).combined(with: .offset(y: -18)).combined(with: .opacity)
+        )
+        .accessibilityLabel(comment.text.isEmpty ? "New comment" : "Comment: \(comment.text)")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .accessibilityIdentifier("comment-pin")
+    }
+}
+
+/// Marks how far to scroll so that a comment on a tall image is in view. Goes behind the
+/// scrolled content, `imageTop` being where the image starts in it.
+struct CommentScrollTarget: View {
+    static let id = "comment-scroll-target"
+
+    let comment: ImageComment?
+    let imageTop: CGFloat
+    let imageHeight: CGFloat
+    let viewportHeight: CGFloat
+
+    private var offset: CGFloat {
+        guard let comment else { return 0 }
+        let y = imageTop + comment.y * imageHeight
+        return y > viewportHeight * 0.85 ? y - viewportHeight / 2 : 0
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: offset)
+            Color.clear.frame(height: 1).id(Self.id)
+            Spacer(minLength: 0)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Bubble
+
+/// Places the bubble beside its pin, inside the viewport.
+private struct CommentBubbleLayout: Layout {
+    let pin: CGRect
+    let topInset: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let margin = CommentMetrics.margin, gap: CGFloat = 10
+        let width = min(CommentMetrics.bubbleWidth, bounds.width - margin * 2)
+        let top = topInset + margin
+        for subview in subviews {
+            let height = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            var x = pin.maxX + gap, y = pin.minY - 6
+            if x + width > bounds.width - margin {
+                x = pin.minX - gap - width
+                if x < margin {
+                    // Too narrow for either side.
+                    x = min(max(pin.midX - width / 2, margin), max(bounds.width - margin - width, margin))
+                    y = pin.maxY + gap
+                    if y + height > bounds.height - margin { y = pin.minY - gap - height }
+                }
+            }
+            y = max(min(y, bounds.height - margin - height), top)
+            subview.place(
+                at: CGPoint(x: bounds.minX + x, y: bounds.minY + y),
+                proposal: ProposedViewSize(width: width, height: height)
+            )
+        }
+    }
+}
+
+extension View {
+    /// Shows the open comment beside its pin. Goes on the viewport, outside the image's gestures.
+    /// On iOS a comment is written at the bottom of the screen instead, see `ImageCommentComposer`.
+    func imageCommentBubble(
+        session: ImageCommentSession, itemId: String, topInset: CGFloat, onDelete: @escaping (ImageComment) -> Void
+    ) -> some View {
+        overlayPreferenceValue(ActiveCommentPinKey.self) { anchor in
+            GeometryReader { geometry in
+                ImageCommentBubble(
+                    session: session, itemId: itemId, topInset: topInset,
+                    pin: anchor.map { geometry[$0] }, viewport: geometry.size, onDelete: onDelete
+                )
+            }
+        }
+    }
+}
+
+private struct ImageCommentBubble: View {
+    let session: ImageCommentSession
+    let itemId: String
+    let topInset: CGFloat
+    let pin: CGRect?
+    let viewport: CGSize
+    let onDelete: (ImageComment) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let pin = pin ?? .zero
+        // Zooming, panning and scrolling can move the pin out of the window.
+        let isPinVisible = self.pin != nil && pin.intersects(CGRect(origin: .zero, size: viewport))
+        CommentBubbleLayout(pin: pin, topInset: topInset) {
+            if self.pin != nil {
+                #if os(macOS)
+                if let draft = session.draft, draft.itemId == itemId {
+                    ImageCommentEditor(session: session)
+                        .modifier(CommentGlass(cornerRadius: 20))
+                        .id(draft.id + "-edit")
+                        .transition(CommentMotion.appear(reduced: reduceMotion))
+                }
+                #endif
+                if let comment = session.openComment(on: itemId) {
+                    reading(comment)
+                        .opacity(isPinVisible ? 1 : 0)
+                        .allowsHitTesting(isPinVisible)
+                        .id(comment.id)
+                        .transition(CommentMotion.appear(reduced: reduceMotion))
+                }
+            }
+        }
+        .animation(CommentMotion.spring(reduced: reduceMotion), value: session.activeID)
+        .animation(CommentMotion.spring(reduced: reduceMotion), value: session.draft == nil)
+    }
+
+    private func reading(_ comment: ImageComment) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(comment.text)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("comment-body")
+            HStack(spacing: 2) {
+                Text(comment.createdAt.formatted(date: .abbreviated, time: .omitted))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                iconButton("Edit Comment", systemImage: "pencil") { session.edit(comment) }
+                iconButton("Delete Comment", systemImage: "trash") { onDelete(comment) }
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
+        .contentShape(Rectangle())
+        // A click beside the text isn't a click on the image.
+        .onTapGesture {}
+        .modifier(CommentGlass(cornerRadius: 20))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func iconButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: CommentMetrics.button, height: CommentMetrics.button)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        #if os(macOS)
+        .help(title)
+        #endif
+    }
+}
+
+// MARK: - Writing
+
+/// The text of the comment being written, with a button to save it.
+private struct ImageCommentEditor: View {
+    let session: ImageCommentSession
+    @FocusState private var isFocused: Bool
+
+    private var isEmpty: Bool {
+        session.draft?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false
+    }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("Why did you save this?", text: Binding(
+                get: { session.draft?.text ?? "" },
+                set: { session.draft?.text = $0 }
+            ), axis: .vertical)
+                .textFieldStyle(.plain)
+                .lineLimit(1...8)
+                .focused($isFocused)
+                .padding(.vertical, 5)
+                .accessibilityIdentifier("comment-text")
+                #if os(macOS)
+                .font(.callout)
+                .onSubmit { session.save() }
+                .onKeyPress(.escape) {
+                    session.cancelDraft()
+                    return .handled
+                }
+                .onExitCommand { session.cancelDraft() }
+                #endif
+            Button { session.save() } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 26))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, isEmpty ? Color.secondary.opacity(0.5) : .accentColor)
+                    #if os(iOS)
+                    .frame(width: 44, height: 44)
+                    .padding(-9)
+                    .contentShape(Rectangle())
+                    #endif
+            }
+            .buttonStyle(.plain)
+            .disabled(isEmpty)
+            .accessibilityLabel("Save Comment")
+            .accessibilityIdentifier("comment-save")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused = true }
+        .task { isFocused = true }
+    }
+}
+
+#if os(iOS)
+/// Where a comment is written on iOS: above the keyboard, out of the way of the image.
+struct ImageCommentComposer: View {
+    let session: ImageCommentSession
+
+    var body: some View {
+        ImageCommentEditor(session: session)
+            .modifier(CommentGlass(cornerRadius: 24))
+            .padding(.horizontal, CommentMetrics.margin)
+            .padding(.bottom, 8)
+            .frame(maxWidth: 520)
+    }
+}
+#endif
+
+/// Says what to do after choosing to add a comment.
+struct ImageCommentHint: View {
+    var body: some View {
+        #if os(macOS)
+        let text = "Click the part you like"
+        #else
+        let text = "Tap the part you like"
+        #endif
+        Text(text)
+            .font(.callout.weight(.medium))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .modifier(CommentGlass(cornerRadius: 20))
+            .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Lists
+
+/// The comments of an item among its details, each with the part of the image it's about.
+struct ImageCommentList: View {
+    let comments: [ImageComment]
+    let image: Image?
+    /// Width divided by height.
+    let aspectRatio: CGFloat
+    let onOpen: (ImageComment) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Comments")
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            ForEach(comments) { comment in
+                Button { onOpen(comment) } label: {
+                    HStack(spacing: 12) {
+                        ImageCommentCrop(comment: comment, image: image, aspectRatio: aspectRatio)
+                        Text(comment.text)
+                            .font(.subheadline)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows this comment on the image")
+            }
+        }
+    }
+}
+
+private struct ImageCommentCrop: View {
+    let comment: ImageComment
+    let image: Image?
+    let aspectRatio: CGFloat
+
+    private let side: CGFloat = 46
+
+    var body: some View {
+        // Close enough to recognise the part, with some of what is around it.
+        let shorterSide = side * 2.2
+        let ratio = max(aspectRatio, 0.01)
+        let size = CGSize(width: shorterSide * max(ratio, 1), height: shorterSide / min(ratio, 1))
+        Color.primary.opacity(0.08)
+            .frame(width: side, height: side)
+            .overlay(alignment: .topLeading) {
+                image?
+                    .resizable()
+                    .frame(width: size.width, height: size.height)
+                    .offset(
+                        x: min(max(side / 2 - comment.x * size.width, side - size.width), 0),
+                        y: min(max(side / 2 - comment.y * size.height, side - size.height), 0)
+                    )
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Why a search found this item, over its thumbnail.
+struct ImageCommentCaption: View {
+    let text: String
+    let query: String
+
+    var body: some View {
+        Text(SearchIndexService.highlighting(query, in: text))
+            .font(.caption)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .modifier(CommentGlass(cornerRadius: 10))
+            .padding(6)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    func imageCommentSaveAlert(_ session: ImageCommentSession) -> some View {
+        alert("Couldn’t save comment", isPresented: Binding(
+            get: { session.saveFailed }, set: { session.saveFailed = $0 }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check that your Snapwell folder is available, then try again.")
+        }
+    }
+}

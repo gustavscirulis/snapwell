@@ -67,7 +67,19 @@ struct GridItemView: View {
         if item.isAnalyzing { parts.append("Analyzing") }
         if item.analysisError != nil { parts.append("Analysis failed") }
         if loadFailed { parts.append("Preview unavailable, tap to retry") }
+        if let matchingComment { parts.append("Comment: \(matchingComment.text)") }
         return parts.joined(separator: ", ")
+    }
+
+    private var searchQuery: String {
+        if #available(iOS 26, *) { return appState.searchQuery(for: detailHost, usesSearchTab: true) }
+        return appState.searchQuery(for: detailHost, usesSearchTab: false)
+    }
+
+    /// The comment a search found here. Items without comments don't follow what is typed.
+    private var matchingComment: ImageComment? {
+        guard !item.isVideo, ImageCommentStore.shared.comments[item.id] != nil, !searchQuery.isEmpty else { return nil }
+        return ImageCommentStore.shared.match(on: item.id, query: searchQuery)
     }
 
     private var targetPixelWidth: CGFloat {
@@ -146,6 +158,8 @@ struct GridItemView: View {
                         removal: .opacity
                     )
                 )
+            } else if let matchingComment, item.analysisError == nil {
+                ImageCommentCaption(text: matchingComment.text, query: searchQuery)
             }
         }
         .frame(width: width, height: height)

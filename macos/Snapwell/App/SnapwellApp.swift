@@ -58,6 +58,7 @@ struct SnapwellApp: App {
         _libraryShuffle = State(initialValue: LibraryShufflePreferences())
 
         let searchService = SearchIndexService()
+        searchService.commentTexts = { ImageCommentStore.shared.comments(on: $0).map(\.text) }
         let context = container.mainContext
         // `MediaStorageService.shared` creates folders, so nothing may use it before this check.
         let availability = LibraryAvailability {
@@ -310,6 +311,13 @@ private final class LibraryBridgeHost {
     func respond(to request: LibraryBridgeRequest) async -> LibraryBridgeResponse {
         guard availability.state == .available else {
             return .failure("Snapwell can't reach its library. Open Snapwell and try again.")
+        }
+        // Without a library window, nothing else keeps comments up to date.
+        let comments = ImageCommentStore.shared
+        let revision = comments.revision
+        await comments.refresh()
+        if comments.revision != revision, !search.isEmpty, let items = try? context.fetch(FetchDescriptor<MediaItem>()) {
+            search.buildIndex(items: items)
         }
         return await service.respond(to: request)
     }

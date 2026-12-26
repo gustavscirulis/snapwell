@@ -34,6 +34,7 @@ struct ContentView: View {
     @State private var shareAnchorView: NSView?
     @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
     @State private var canvasStore = SpaceCanvasStore.shared
+    @State private var commentStore = ImageCommentStore.shared
     @State private var canvasToolbar = CanvasToolbarState()
     /// The Space whose canvas or grid was just switched on, so that its pictures glide there.
     @State private var canvasSwitchSpaceId: String?
@@ -228,6 +229,20 @@ struct ContentView: View {
                 }
             }
             if let detailId = appState.detailItem {
+                if allItems.first(where: { $0.id == detailId })?.isVideo == false {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            if appState.comments.isPlacing {
+                                appState.comments.dismiss()
+                            } else {
+                                appState.comments.startPlacing()
+                            }
+                        } label: {
+                            Label("Add Comment", systemImage: "plus.bubble")
+                        }
+                        .help("Comment on a part of this image (C)")
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         if let anchor = shareAnchorView {
@@ -245,6 +260,10 @@ struct ContentView: View {
             leavingCanvasSpaceId = nil
         }
         .onChange(of: isSearchActive) { canvasSwitchSpaceId = nil }
+        .onChange(of: appState.detailItem == nil) { _, isClosed in
+            if isClosed { appState.comments.reset() }
+        }
+        .imageCommentSaveAlert(appState.comments)
         .onChange(of: isDragTargeted) { _, targeted in
             if !targeted {
                 appState.isDraggingFromApp = false
@@ -352,6 +371,7 @@ struct ContentView: View {
             MigrationService.migrateIfNeeded(context: modelContext)
             await MigrationService.moveLocalLibraryToiCloud()
             canvasStore.saveUnsavedEdits()
+            await commentStore.refresh()
             await DataCleanupService.migrateVideoDimensions(context: modelContext)
 
             // Sync items that arrived via iCloud while app was closed
@@ -392,6 +412,7 @@ struct ContentView: View {
                 KeySyncService.syncFromiCloud()
                 await syncWatcher.resyncFromDisk()
                 canvasStore.saveUnsavedEdits()
+                await commentStore.refresh()
                 ImportQueue.shared.scan(context: modelContext)
                 PageCaptureInbox.shared.start(context: modelContext)
                 PageCaptureServer.shared.update()
@@ -403,7 +424,7 @@ struct ContentView: View {
         .onChange(of: appState.selectedIds) { _, selected in
             if !selected.isEmpty { endTextEditing() }
         }
-        .onChange(of: allItems.count) { _, _ in
+        .onChange(of: [allItems.count, commentStore.revision]) { _, _ in
             indexRebuildTask?.cancel()
             indexRebuildTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(500))
@@ -441,6 +462,7 @@ struct ContentView: View {
         }
         .onExitCommand {
             if appState.detailItem != nil {
+                guard !appState.comments.dismiss() else { return }
                 appState.detailItem = nil
                 appState.detailSourceFrame = nil
                 appState.detailOpeningImage = nil
@@ -536,6 +558,10 @@ struct ContentView: View {
 
     private func openDetail(_ id: String, from frame: CGRect, image: NSImage?) {
         videoPreview.stopPreview()
+        // A search that found a comment shows it.
+        appState.comments.reset(
+            openID: isSearchActive ? commentStore.match(on: id, query: appState.searchText)?.id : nil
+        )
         appState.detailSourceFrame = frame
         appState.detailOpeningImage = image
         appState.detailGridTarget = DetailGridTarget(itemID: id, frame: frame)
@@ -938,7 +964,24 @@ struct ContentView: View {
             let replaced = restoreCanvas(placements, spaceId: spaceId)
             appState.pushRedoBatch(.canvas(spaceId: spaceId, placements: replaced))
             if !isShowingCanvas(spaceId) { appState.showToast("Undid canvas change") }
+        case .comment(let change):
+            if let inverse = applyCommentChange(change) {
+                appState.pushRedoBatch(.comment(inverse))
+                if appState.detailItem != change.itemId { appState.showToast("Undid comment change") }
+            } else {
+                appState.pushUndoBatch(batch)
+            }
         }
+    }
+
+    /// Returns the change that takes it back, or nil when it couldn't be saved.
+    private func applyCommentChange(_ change: ImageCommentChange) -> ImageCommentChange? {
+        appState.comments.dismiss()
+        guard let inverse = try? commentStore.apply(change) else {
+            appState.comments.saveFailed = true
+            return nil
+        }
+        return inverse
     }
 
     private func isShowingCanvas(_ spaceId: String) -> Bool {
@@ -970,6 +1013,13 @@ struct ContentView: View {
             let replaced = restoreCanvas(placements, spaceId: spaceId)
             appState.pushUndoBatch(.canvas(spaceId: spaceId, placements: replaced))
             if !isShowingCanvas(spaceId) { appState.showToast("Redid canvas change") }
+        case .comment(let change):
+            if let inverse = applyCommentChange(change) {
+                appState.pushUndoBatch(.comment(inverse))
+                if appState.detailItem != change.itemId { appState.showToast("Redid comment change") }
+            } else {
+                appState.pushRedoBatch(batch)
+            }
         }
     }
 
