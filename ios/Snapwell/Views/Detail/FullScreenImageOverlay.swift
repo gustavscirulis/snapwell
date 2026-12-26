@@ -754,11 +754,12 @@ struct FullScreenImageOverlay: View {
             // A search result can open at a comment far down a tall image.
             if comments.openComment(on: item.id) != nil { revealComment(with: scroll) }
         }
-        .confirmationDialog("Delete this comment?", isPresented: Binding(
+        .alert("Delete this comment?", isPresented: Binding(
             get: { commentToDelete != nil },
             set: { if !$0 { commentToDelete = nil } }
-        ), titleVisibility: .visible, presenting: commentToDelete) { comment in
-            Button("Delete Comment", role: .destructive) { comments.delete(comment) }
+        ), presenting: commentToDelete) { comment in
+            Button("Delete", role: .destructive) { comments.delete(comment) }
+            Button("Cancel", role: .cancel) {}
         }
         .sheet(isPresented: Binding(
             get: { shareItem != nil },

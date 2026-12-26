@@ -15,12 +15,10 @@ private enum CommentMetrics {
 
 private enum CommentColor {
     #if os(macOS)
-    static let activePin = Color.accentColor
-    static let saveArrow = Color.white
+    static let active = Color.accentColor
     #else
     // The app's tint is almost white in dark mode, like the other pins and a white arrow.
-    static let activePin = Color.black
-    static let saveArrow = Color(uiColor: .systemBackground)
+    static let active = Color.blue
     #endif
 }
 
@@ -140,7 +138,7 @@ struct ImageCommentPins: View {
             session.open(isActive ? nil : comment)
         } label: {
             shape
-                .fill(isActive ? CommentColor.activePin : .white)
+                .fill(isActive ? CommentColor.active : .white)
                 .overlay { shape.strokeBorder(isActive ? Color.white : .black.opacity(0.08), lineWidth: isActive ? 1.5 : 0.5) }
                 .frame(width: CommentMetrics.pin, height: CommentMetrics.pin)
                 .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
@@ -290,7 +288,7 @@ private struct ImageCommentBubble: View {
             HStack(spacing: 2) {
                 Text(comment.createdAt.formatted(date: .abbreviated, time: .omitted))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.7))
                 Spacer(minLength: 8)
                 iconButton("Edit Comment", systemImage: "pencil") { session.edit(comment) }
                 iconButton("Delete Comment", systemImage: "trash") { onDelete(comment) }
@@ -319,7 +317,7 @@ private struct ImageCommentBubble: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.primary.opacity(0.7))
                 .frame(width: CommentMetrics.button, height: CommentMetrics.button)
                 .contentShape(Rectangle())
         }
@@ -366,7 +364,7 @@ private struct ImageCommentEditor: View {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 26))
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(CommentColor.saveArrow, isEmpty ? Color.secondary.opacity(0.5) : .accentColor)
+                    .foregroundStyle(.white, isEmpty ? Color.secondary.opacity(0.5) : CommentColor.active)
                     #if os(iOS)
                     .frame(width: 44, height: 44)
                     .padding(-9)
