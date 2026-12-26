@@ -60,12 +60,15 @@ Provider initialization is versioned with `aiProviderDefaultInitialization_v1`. 
 **Sidecar writes**: ALL sidecar JSON mutations go through `SidecarWriteService` (iOS) or `MetadataSidecarService` (Mac). NEVER write sidecar JSON directly in views.
 
 `Shared/Sync/SidecarWriteService.swift` merges edits on both platforms; Mac code reaches it through
-`MetadataSidecarService`. An edit changes only its own fields, and a Space change adds or removes
-only the Spaces that changed, so data from other devices and unknown fields stay. `writeSidecar(for:)`
+`MetadataSidecarService`. An edit changes only its own fields (for a Space, pass the edited
+`SpaceField`s), and a membership change adds or removes only the Spaces that changed, so data from
+other devices and unknown fields stay. A waiting analysis gives way to a later one in the file, and
+edits to an item whose sidecar and original are gone are dropped. `writeSidecar(for:)`
 writes a whole file and is for new items only. Edits to a file that iCloud hasn't downloaded are
 journaled in `pending-sidecar-edits.json` and merged when it arrives; until then sync leaves that item
 or the Spaces list alone. With no `spaces.json` listed in iCloud, edits wait a minute before a new one
-is written, because a new device may not have listed the existing one yet.
+is written, because a new device may not have listed the existing one yet. A new file lists every Space
+in the store.
 
 **Mac sync**: `SyncWatcher` compares modification dates (any difference, not only newer ones) and reads
 changed sidecars on a background thread. Before applying a file it checks that the file is still the one
@@ -167,12 +170,14 @@ Destination media is published through a temporary file before metadata is publi
 Retries can finish a media-only import without its staged media and wait for evicted destination
 files to download before inspecting them. Staged metadata is removed last after publication.
 
-Local-to-cloud migration keeps local sources and its completion flag unset after read/copy/merge
-failures or remote placeholders. An item whose original is missing stays local without blocking the rest.
+Local-to-cloud migration copies each item and then removes it locally, so a retry can't bring back an
+item deleted from iCloud since. Items that can't move (missing original, damaged file, sidecar still in
+iCloud) stay local and are retried without blocking the rest; the completion flag stays unset meanwhile.
+With no `spaces.json` listed in iCloud, the local one waits a minute, as with Space edits.
 At launch iOS migrates before opening iCloud, then opens it even if some items must be retried;
-a running app switches its active root only after migration succeeds. Mac migrates items from
+a running app switches its active root unless nothing could move. Mac migrates items from
 Application Support before its first sync. Both use `LocalToiCloudMigrationService`.
-Retries repair partial copies. Newer local analysis updates only
+Originals are copied under a temporary name, so an interrupted copy is never taken for a complete one. Newer local analysis updates only
 analysis fields, preserving remote memberships/source metadata. Cleanup removes copied item files
 and merged spaces only; unrelated files, pending imports and trash remain local.
 

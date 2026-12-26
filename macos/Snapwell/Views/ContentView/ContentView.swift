@@ -1069,7 +1069,7 @@ struct ContentView: View {
         syncWatcher.beginLocalChange()
         space.hideFromAllMedia.toggle()
         modelContext.saveOrLog()
-        MetadataSidecarService.shared.upsertSpace(space)
+        MetadataSidecarService.shared.upsertSpace(space, fields: [.visibility])
         syncWatcher.endLocalChange()
     }
 
@@ -1081,7 +1081,7 @@ struct ContentView: View {
         syncWatcher.beginLocalChange()
         space.name = trimmed
         modelContext.saveOrLog()
-        MetadataSidecarService.shared.upsertSpace(space)
+        MetadataSidecarService.shared.upsertSpace(space, fields: [.name])
         syncWatcher.endLocalChange()
         if titleChanged, !space.isSymbolManuallySelected {
             requestSpaceIcon(for: space)
@@ -1123,7 +1123,7 @@ struct ContentView: View {
         space.symbolName = symbolName
         space.isSymbolManuallySelected = isManual
         modelContext.saveOrLog()
-        MetadataSidecarService.shared.upsertSpace(space)
+        MetadataSidecarService.shared.upsertSpace(space, fields: [.symbol])
         syncWatcher.endLocalChange()
     }
 
@@ -1141,7 +1141,7 @@ struct ContentView: View {
             space.order = i
         }
         modelContext.saveOrLog()
-        MetadataSidecarService.shared.writeSpaces(Array(spaces))
+        MetadataSidecarService.shared.writeSpaces(ordered, fields: [.order])
         syncWatcher.endLocalChange()
     }
 

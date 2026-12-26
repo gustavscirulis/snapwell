@@ -93,7 +93,7 @@ struct GuidanceSettingsTab: View {
                                     space.useCustomPrompt = true
                                     if space.customPrompt == nil { space.customPrompt = "" }
                                     modelContext.saveOrLog()
-                                    MetadataSidecarService.shared.upsertSpace(space)
+                                    MetadataSidecarService.shared.upsertSpace(space, fields: [.guidance])
                                     selectedOverrideId = space.id
                                     editingTarget = .spaceGuidance(space.id, space.name, "")
                                 }
@@ -107,7 +107,7 @@ struct GuidanceSettingsTab: View {
                             space.customPrompt = ""
                             space.useCustomPrompt = false
                             modelContext.saveOrLog()
-                            MetadataSidecarService.shared.upsertSpace(space)
+                            MetadataSidecarService.shared.upsertSpace(space, fields: [.guidance])
                             selectedOverrideId = nil
                         }
                         .disabled(selectedSpace == nil)
@@ -146,7 +146,7 @@ struct GuidanceSettingsTab: View {
             space.customPrompt = text
             space.useCustomPrompt = !text.isEmpty
             modelContext.saveOrLog()
-            MetadataSidecarService.shared.upsertSpace(space)
+            MetadataSidecarService.shared.upsertSpace(space, fields: [.guidance])
         }
     }
 
