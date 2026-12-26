@@ -17,6 +17,27 @@ spec.loader.exec_module(automation)
 
 
 class AutomationTests(unittest.TestCase):
+    def test_simulator_is_created_when_xcode_supports_the_model_without_a_device(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro'
+            runtimes = {'runtimes': [
+                {'identifier': 'com.apple.CoreSimulator.SimRuntime.iOS-27-0', 'supportedDeviceTypes': [{'identifier': model}]},
+                {'identifier': 'com.apple.CoreSimulator.SimRuntime.iOS-27-2', 'supportedDeviceTypes': [{'identifier': model}]},
+                {'identifier': 'com.apple.CoreSimulator.SimRuntime.iOS-28-0', 'supportedDeviceTypes': []}]}
+            with patch.object(automation, 'CONTEXT', Path(directory)), \
+                 patch.object(automation, 'run', side_effect=[json.dumps({'devices': {}}), json.dumps(runtimes), 'made\n']) as command:
+                self.assertEqual(automation.simulator(), 'made')
+            self.assertEqual(command.call_args.args[0][-1], 'com.apple.CoreSimulator.SimRuntime.iOS-27-2')
+
+    def test_missing_xcodegen_presets_stop_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'macos/Snapwell.xcodeproj').mkdir(parents=True)
+            (root / 'macos/Snapwell.xcodeproj/project.pbxproj').write_text('stripped')
+            with patch.object(automation, 'xcodegen', return_value='xcodegen'), patch.object(automation, 'run'):
+                with self.assertRaisesRegex(RuntimeError, 'preset'):
+                    automation.generate_mac_project(root)
+
     def test_default_simulator_keeps_a_fixed_model_when_new_models_are_added(self):
         with tempfile.TemporaryDirectory() as directory:
             context = Path(directory)
@@ -102,6 +123,7 @@ class AutomationTests(unittest.TestCase):
             context = Path(directory)
             with patch.object(automation, 'CONTEXT', context), patch.object(automation, 'changed_files', return_value=[]), \
                  patch.object(automation, 'logged', return_value={'name': 'core', 'status': 'failed', 'exit_code': 1}), \
+                 patch.object(automation, 'headless_fingerprint', return_value='c' * 64), \
                  patch.object(automation, 'native_lock') as lock, patch.object(automation, 'simulator') as simulator:
                 with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(RuntimeError, 'Validation did not pass'):
                     automation.test(args)
@@ -147,7 +169,7 @@ class AutomationTests(unittest.TestCase):
     def test_native_failure_makes_entire_validation_fail(self):
         args = argparse.Namespace(platform='macos', suite='ui', only=None, staged=False, dry_run=False, simulator=None)
         with tempfile.TemporaryDirectory(dir=automation.CONTEXT) as directory:
-            with patch.object(automation, 'CONTEXT', Path(directory)), patch.object(automation, 'run'), \
+            with patch.object(automation, 'CONTEXT', Path(directory)), patch.object(automation, 'generate_mac_project'), \
                  patch.object(automation, 'native_lock', return_value=contextlib.nullcontext()), \
                  patch.object(automation.native_validation, 'fingerprint', return_value='a' * 64), \
                  patch.object(automation.native_validation, 'pending') as pending, \
@@ -235,16 +257,17 @@ class HeadlessReuseTests(unittest.TestCase):
             self.record(self.passed(name), label=name)
         original_run = automation.run
         def native_setup(command, **kwargs):
-            if command[0] == 'xcodegen':
+            if command[0] == '/tools/xcodegen':
                 (self.root / 'macos/Snapwell.xcodeproj').mkdir()
                 return ''
             if command[0] == 'bash':
-                (self.root / 'macos/Snapwell.xcodeproj/project.pbxproj').write_text('generated')
+                (self.root / 'macos/Snapwell.xcodeproj/project.pbxproj').write_text('SDKROOT = macosx;')
                 return ''
             return original_run(command, **kwargs)
         args = argparse.Namespace(platform='macos', suite='all', only=None,
                                   staged=False, dry_run=False, simulator=None)
         with patch.object(automation, 'run', side_effect=native_setup), \
+             patch.object(automation, 'xcodegen', return_value='/tools/xcodegen'), \
              patch.object(automation, 'native_lock', return_value=contextlib.nullcontext()), \
              patch.object(automation.native_validation, 'record_pass', return_value={'counts': {}}) as record_pass, \
              patch.object(automation.native_validation, 'pending'), \
@@ -377,6 +400,7 @@ class HeadlessReuseTests(unittest.TestCase):
 class ReleasePipelineTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(automation.native_validation, 'passing_evidence', return_value=None))
+        self.enterContext(patch.object(automation.native_validation, 'import_matching', return_value=False))
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
@@ -583,6 +607,7 @@ class WithdrawTests(unittest.TestCase):
 class CoordinatedUploadTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(automation.native_validation, 'passing_evidence', return_value=None))
+        self.enterContext(patch.object(automation.native_validation, 'import_matching', return_value=False))
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
