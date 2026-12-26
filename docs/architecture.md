@@ -147,6 +147,55 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
   Other apps get an `mcpServers` JSON snippet to paste, or the helper path alone.
 - Automation builds never open the real socket. Tests use temporary sockets.
 
+## Browser extension
+
+`extension/` saves the whole height of the page in the current tab to the Mac app with one click. It isn't in
+the Chrome Web Store yet, so Settings > Browser shows only in Debug builds. To load it, turn on Developer mode in
+`chrome://extensions`, choose Load unpacked and pick the folder. The `key` in its manifest fixes its ID.
+Before the first release with it, turn on `PageCapture.isPublished`. The store zip leaves out the manifest's `key`, and the store gives it
+`PageCapture.storeExtensionID`.
+
+Capturing:
+
+- It uses `activeTab` and `scripting`, so it can read a page only after the user clicks it.
+- `page.js` visits the whole page so late images load, then scrolls one screen at a time. Sticky elements
+  return to their place in the layout, fixed ones at the top appear once, and those in the lower half
+  (cookie notices, chat buttons) are left out. It restores the page afterwards.
+- `background.js` joins the screens and stops if another tab comes to the front, so that tab is never
+  captured. Pages stop at 30,000 CSS pixels and images at 80 megapixels, so they still open on an iPhone.
+- An app that scrolls a panel instead of the page has that panel extended.
+
+Saving:
+
+- Settings > Browser lists Chrome and Dia. Add opens the store page in that browser and turns on
+  `PageCaptureServer`, so adding the extension is the whole setup. It's off until then.
+- The extension sends the PNG and its link to the app over HTTP on 127.0.0.1, at the first free port of three.
+  Nothing listens on the network, and this is separate from the MCP server. Chromium lets an extension with
+  this host permission connect without asking, and doesn't need a helper or a file in the browser's folder.
+- `PageCaptureServer` stores the files in `PageCaptures/` in Application Support. `PageCaptureInbox` imports
+  them with their `sourceURL` and removes them once the sidecar exists, which is when the extension hears that
+  it's saved. The item keeps the capture's ID, so an import that stopped halfway is finished instead of
+  repeated. Failed imports are tried again when Snapwell comes to the front, when another capture arrives and
+  at launch.
+- The extension stores each capture before sending it. If Snapwell is closed, it keeps the capture for up to 30
+  days and tries again every minute. If the user has to do something first, or a capture has waited a day, it
+  opens a tab that says what.
+
+Who can use it:
+
+- Websites can send requests to 127.0.0.1, so the server refuses any request whose `Origin` isn't the
+  extension or whose `Host` isn't its own address. It never sends CORS headers.
+- Another extension with access to 127.0.0.1 can fake that `Origin`, and so can any program on the Mac. So each
+  browser also sends a secret that it made itself. Clicking Add lets in the first new secret within 15 minutes;
+  any other waits for Allow in Settings. Something that is already trying at that moment could take the place
+  of the user's browser, which then shows up as waiting. All it could do is add
+  images, which takes space and may be analysed. Turning it off
+  forgets every browser.
+- A page can be private, so the extension sends nothing until the app has signed a random challenge with a key
+  it remembers from the first time it connected. That first time it trusts the first program or other user's
+  Snapwell that lets it in. The signature covers the port, so a program on another port can't pass it on. The key is
+  in the app group, so every copy of Snapwell on the Mac is recognised.
+
 ## Common gotchas
 
 - Check `@Environment(\.accessibilityReduceMotion)` / `UIAccessibility.isReduceMotionEnabled` before spring animations or shimmer effects

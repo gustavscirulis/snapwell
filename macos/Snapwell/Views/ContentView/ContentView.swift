@@ -340,6 +340,8 @@ struct ContentView: View {
 
             syncWatcher.startWatching(context: modelContext)
             ImportQueue.shared.start(context: modelContext)
+            // Already running unless the library was unavailable at launch.
+            PageCaptureInbox.shared.start(context: modelContext)
 
             // Auto-download evicted iCloud files if user has opted in
             if UserDefaults.standard.bool(forKey: "keepFilesLocal") {
@@ -354,6 +356,8 @@ struct ContentView: View {
                 KeySyncService.syncFromiCloud()
                 await syncWatcher.resyncFromDisk()
                 ImportQueue.shared.scan(context: modelContext)
+                PageCaptureInbox.shared.start(context: modelContext)
+                PageCaptureServer.shared.update()
                 backfillSpaceIcons()
                 // A long backlog must not hold up the next time the app is activated.
                 Task { await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext) }
