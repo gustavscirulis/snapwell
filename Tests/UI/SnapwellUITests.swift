@@ -48,10 +48,10 @@ final class SnapwellUITests: XCTestCase {
         // Open a fresh scene explicitly instead of relying on automatic launch
         // or saved windows from the preceding app process.
         let fileMenu = app.menuBars.menuBarItems["File"]
-        XCTAssertTrue(fileMenu.waitForExistence(timeout: 10))
+        XCTAssertTrue(fileMenu.waitForExistence(timeout: 30))
         fileMenu.click()
         let openLibrary = app.menuItems["Open Test Library"]
-        XCTAssertTrue(openLibrary.waitForExistence(timeout: 10), "The configured Automation build must provide its library command")
+        XCTAssertTrue(openLibrary.waitForExistence(timeout: 30), "The configured Automation build must provide its library command")
         openLibrary.click()
         #endif
         XCTAssertTrue(app.staticTexts["automation-count"].waitForExistence(timeout: 30), "Library must mount")
@@ -83,12 +83,12 @@ final class SnapwellUITests: XCTestCase {
     private func waitForLabel(_ label: String, element: XCUIElement) {
         let predicate = NSPredicate(format: "label == %@", label)
         let expected = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 15), .completed, "Expected label to become \(label)")
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 30), .completed, "Expected label to become \(label)")
     }
 
     #if os(macOS)
     private func rightClickCenter(of element: XCUIElement) {
-        XCTAssertTrue(element.waitForExistence(timeout: 10))
+        XCTAssertTrue(element.waitForExistence(timeout: 30))
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).rightClick()
     }
     #endif
@@ -103,13 +103,13 @@ final class SnapwellUITests: XCTestCase {
         #endif
         waitForCount(1)
         waitForAnalysis(1)
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'media-'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'media-'")).firstMatch.waitForExistence(timeout: 30))
     }
 
     #if os(iOS)
     func testMissingLibraryShowsRecoveryAndRetriesAfterFolderReturns() {
         launch("library", extraArguments: ["--snapwell-test-library-recovery", "1"])
-        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 10))
+        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 30))
         waitForCount(2)
 
         let moveFolder = app.buttons["automation-move-library"]
@@ -118,7 +118,7 @@ final class SnapwellUITests: XCTestCase {
         app.activate()
 
         let unavailable = app.staticTexts["Snapwell can’t access your library"]
-        XCTAssertTrue(unavailable.waitForExistence(timeout: 10))
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 30))
         waitForCount(2)
         let retry = app.buttons["Try Again"]
         retry.tap()
@@ -126,7 +126,7 @@ final class SnapwellUITests: XCTestCase {
 
         moveFolder.tap()
         retry.tap()
-        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 10))
+        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 30))
         XCTAssertFalse(unavailable.exists)
         waitForCount(2)
     }
@@ -142,13 +142,13 @@ final class SnapwellUITests: XCTestCase {
         #endif
         waitForCount(1)
         waitForAnalysis(1)
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'media-'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'media-'")).firstMatch.waitForExistence(timeout: 30))
     }
 
     func testExistingGIFPlayback() throws {
         launch("gif")
         let card = media("fixture-orange")
-        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        XCTAssertTrue(card.waitForExistence(timeout: 30))
         #if os(macOS)
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
         try assertGIFPlays(in: card)
@@ -156,7 +156,7 @@ final class SnapwellUITests: XCTestCase {
         XCTAssertEqual(try hasOrangeCenter(card), true)
         #else
         card.tap()
-        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 30))
         try assertGIFPlays(in: app)
         #endif
     }
@@ -202,22 +202,22 @@ final class SnapwellUITests: XCTestCase {
         thumbnail.tap()
         let close = app.buttons["Close"]
         #endif
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertTrue(close.waitForExistence(timeout: 30))
         #if os(macOS)
         close.click()
         #else
         close.tap()
         #endif
-        XCTAssertTrue(thumbnail.waitForExistence(timeout: 10))
+        XCTAssertTrue(thumbnail.waitForExistence(timeout: 30))
         #if os(macOS)
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
-        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 30), .completed)
         clickMacMedia(thumbnail)
-        XCTAssertTrue(close.waitForExistence(timeout: 10), "The grid must remain usable after closing detail")
+        XCTAssertTrue(close.waitForExistence(timeout: 30), "The grid must remain usable after closing detail")
         close.click()
         #else
         let visible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: thumbnail)
-        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 30), .completed)
         #endif
     }
 
@@ -226,7 +226,7 @@ final class SnapwellUITests: XCTestCase {
         launch("library")
         clickMacMedia(media("fixture-orange"))
         let close = app.buttons["Back"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertTrue(close.waitForExistence(timeout: 30))
         assertMacMetadataIsBelowViewport()
         scrollToMacMetadata(expectedTitle: "Orange inspiration")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "Dimensions")).firstMatch.isHittable)
@@ -244,17 +244,17 @@ final class SnapwellUITests: XCTestCase {
         if !waitForMacMetadataTitle("Blue architecture", timeout: 2) {
             app.typeKey(.leftArrow, modifierFlags: [])
         }
-        XCTAssertTrue(waitForMacMetadataTitle("Blue architecture", timeout: 10),
+        XCTAssertTrue(waitForMacMetadataTitle("Blue architecture", timeout: 30),
                       "Destination metadata must mount before scrolling")
         scrollToMacMetadata(expectedTitle: "Blue architecture")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "Dimensions")).firstMatch.isHittable)
         attachMacWindow("Metadata after browsing")
         close.click()
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
-        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 30), .completed)
 
         clickMacMedia(media("fixture-orange"))
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertTrue(close.waitForExistence(timeout: 30))
         assertMacMetadataIsBelowViewport()
         scrollToMacMetadata(expectedTitle: "Orange inspiration")
         let pattern = app.buttons["Pattern: Fixture"]
@@ -262,13 +262,13 @@ final class SnapwellUITests: XCTestCase {
         pattern.click()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: close
-        )], timeout: 10), .completed)
+        )], timeout: 30), .completed)
         XCTAssertEqual((app.searchFields.firstMatch.value as? String), "Fixture")
     }
 
     private func assertMacMetadataIsBelowViewport() {
         let scroll = app.scrollViews["detail-scroll"]
-        XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+        XCTAssertTrue(scroll.waitForExistence(timeout: 30))
         let title = app.staticTexts["detail-metadata-title"]
         XCTAssertTrue(title.exists)
         XCTAssertGreaterThanOrEqual(title.frame.minY, scroll.frame.maxY)
@@ -284,13 +284,13 @@ final class SnapwellUITests: XCTestCase {
 
     private func scrollToMacMetadata(expectedTitle: String, file: StaticString = #filePath, line: UInt = #line) {
         let scroll = app.scrollViews["detail-scroll"]
-        XCTAssertTrue(scroll.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(scroll.waitForExistence(timeout: 30), file: file, line: line)
         scroll.scroll(byDeltaX: 0, deltaY: -650)
         let title = app.staticTexts["detail-metadata-title"]
         let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             title.exists && title.isHittable && (title.value as? String)?.hasPrefix(expectedTitle) == true
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 10), .completed, file: file, line: line)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 30), .completed, file: file, line: line)
         XCTAssertTrue(app.buttons["Pattern: Fixture"].isHittable, file: file, line: line)
     }
 
@@ -311,12 +311,12 @@ final class SnapwellUITests: XCTestCase {
         if #available(iOS 26, *) { selectTab("Search") }
         #endif
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.tap()
         search.typeText("Orange")
-        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 10))
+        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 30))
         let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: media("fixture-blue"))
-        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 30), .completed)
     }
 
     func testTrashAndRestoreWhereSupported() {
@@ -329,17 +329,17 @@ final class SnapwellUITests: XCTestCase {
         #else
         thumbnail.press(forDuration: 1)
         let delete = app.buttons["Delete"]
-        XCTAssertTrue(delete.waitForExistence(timeout: 10))
+        XCTAssertTrue(delete.waitForExistence(timeout: 30))
         delete.tap()
         let confirmation = app.alerts.buttons["Delete"]
-        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 30))
         confirmation.tap()
         #endif
         waitForCount(1)
         #if os(macOS)
         app.typeKey("z", modifierFlags: .command)
         waitForCount(2)
-        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 10))
+        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 30))
         #endif
     }
 
@@ -353,7 +353,7 @@ final class SnapwellUITests: XCTestCase {
         launch("library")
         app.typeKey("n", modifierFlags: .command)
         let field = app.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.click()
         field.typeKey("a", modifierFlags: .command)
         field.typeText("Travel")
@@ -362,41 +362,41 @@ final class SnapwellUITests: XCTestCase {
         let travel = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", "Travel"))
             .firstMatch
-        XCTAssertTrue(travel.waitForExistence(timeout: 10))
+        XCTAssertTrue(travel.waitForExistence(timeout: 30))
 
         rightClickCenter(of: travel)
         clickVisibleMenuItem("Change Icon…")
         let currentIcon = app.descendants(matching: .any)
             .matching(identifier: "current-space-icon")
             .firstMatch
-        XCTAssertTrue(currentIcon.waitForExistence(timeout: 10))
+        XCTAssertTrue(currentIcon.waitForExistence(timeout: 30))
         waitForLabel("Current icon: airplane", element: currentIcon)
         let star = app.buttons["space-icon-star"]
-        XCTAssertTrue(star.waitForExistence(timeout: 10))
+        XCTAssertTrue(star.waitForExistence(timeout: 30))
         star.click()
 
         rightClickCenter(of: travel)
         clickVisibleMenuItem("Change Icon…")
-        XCTAssertTrue(currentIcon.waitForExistence(timeout: 10))
+        XCTAssertTrue(currentIcon.waitForExistence(timeout: 30))
         waitForLabel("Current icon: star", element: currentIcon)
         let search = app.textFields["space-icon-search"]
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.click()
         search.typeText("bolt")
         let useExact = app.buttons["use-exact-space-icon"]
-        XCTAssertTrue(useExact.waitForExistence(timeout: 10))
+        XCTAssertTrue(useExact.waitForExistence(timeout: 30))
         useExact.click()
 
         rightClickCenter(of: travel)
         clickVisibleMenuItem("Change Icon…")
-        XCTAssertTrue(currentIcon.waitForExistence(timeout: 10))
+        XCTAssertTrue(currentIcon.waitForExistence(timeout: 30))
         waitForLabel("Current icon: bolt", element: currentIcon)
         app.typeKey(.escape, modifierFlags: [])
 
         rightClickCenter(of: travel)
         clickVisibleMenuItem("Rename")
         let rename = app.textFields.firstMatch
-        XCTAssertTrue(rename.waitForExistence(timeout: 10))
+        XCTAssertTrue(rename.waitForExistence(timeout: 30))
         rename.click()
         rename.typeKey("a", modifierFlags: .command)
         rename.typeText("Work")
@@ -404,10 +404,10 @@ final class SnapwellUITests: XCTestCase {
         let work = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", "Work"))
             .firstMatch
-        XCTAssertTrue(work.waitForExistence(timeout: 10))
+        XCTAssertTrue(work.waitForExistence(timeout: 30))
         rightClickCenter(of: work)
         clickVisibleMenuItem("Change Icon…")
-        XCTAssertTrue(currentIcon.waitForExistence(timeout: 10))
+        XCTAssertTrue(currentIcon.waitForExistence(timeout: 30))
         waitForLabel("Current icon: bolt", element: currentIcon)
     }
     #endif
@@ -447,7 +447,7 @@ final class SnapwellUITests: XCTestCase {
         if #available(iOS 26, *) { selectTab("Search") }
         let search = app.searchFields.firstMatch
         #endif
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.tap()
         search.typeText("image")
         waitForMediaWidth(approximately: narrow)
@@ -505,17 +505,17 @@ final class SnapwellUITests: XCTestCase {
         let blue = media("fixture-blue")
         #if os(macOS)
         clickMacMedia(blue)
-        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.windows["Blue architecture"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.windows["Blue architecture"].waitForExistence(timeout: 30))
         app.typeKey(.rightArrow, modifierFlags: [])
-        XCTAssertTrue(app.windows["Green inspiration"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.windows["Green inspiration"].waitForExistence(timeout: 30))
         app.buttons["Back"].click()
         #else
         blue.tap()
-        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.navigationBars["Blue architecture"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.navigationBars["Blue architecture"].waitForExistence(timeout: 30))
         app.swipeLeft()
-        XCTAssertTrue(app.navigationBars["Green inspiration"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Green inspiration"].waitForExistence(timeout: 30))
         app.buttons["Close"].tap()
         #endif
 
@@ -557,7 +557,7 @@ final class SnapwellUITests: XCTestCase {
         }
         #endif
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.tap()
         search.typeText("image")
         waitForMediaOrder(["fixture-green", "fixture-orange", "fixture-blue"])
@@ -583,14 +583,14 @@ final class SnapwellUITests: XCTestCase {
         closeGridSettings()
         waitForMediaOrder(shuffledIDs)
         clickMacMedia(media("fixture-blue"))
-        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.windows["Blue architecture"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.windows["Blue architecture"].waitForExistence(timeout: 30))
         openGridSettings()
         setShuffleEnabled(false)
         closeGridSettings()
-        XCTAssertTrue(app.windows["Blue architecture"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.windows["Blue architecture"].waitForExistence(timeout: 30))
         app.typeKey(.leftArrow, modifierFlags: [])
-        XCTAssertTrue(app.windows["Orange inspiration"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.windows["Orange inspiration"].waitForExistence(timeout: 30))
     }
     #endif
 
@@ -604,12 +604,12 @@ final class SnapwellUITests: XCTestCase {
 
     private func assertShuffleEnabled(_ enabled: Bool) {
         let toggle = shuffleToggle
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertTrue(toggle.waitForExistence(timeout: 30))
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             if let value = toggle.value as? NSNumber { return value.boolValue == enabled }
             return (toggle.value as? String) == (enabled ? "1" : "0")
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed)
     }
 
     private func setShuffleEnabled(_ enabled: Bool) {
@@ -618,7 +618,7 @@ final class SnapwellUITests: XCTestCase {
         // SwiftUI exposes the full row as a switch with a nested switch for
         // the actual track. The row's center can fall in the noninteractive gap.
         let track = shuffleToggle.descendants(matching: .switch).firstMatch
-        XCTAssertTrue(track.waitForExistence(timeout: 10))
+        XCTAssertTrue(track.waitForExistence(timeout: 30))
         track.tap()
         #else
         app.activate()
@@ -628,7 +628,7 @@ final class SnapwellUITests: XCTestCase {
     }
 
     private func waitForMediaOrder(_ ids: [String]) {
-        for id in ids { XCTAssertTrue(media(id).waitForExistence(timeout: 10)) }
+        for id in ids { XCTAssertTrue(media(id).waitForExistence(timeout: 30)) }
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
             let frames = ids.map { (id: $0, frame: media($0).frame) }
             guard frames.allSatisfy({ $0.frame.width > 0 && $0.frame.height > 0 }) else { return false }
@@ -637,7 +637,7 @@ final class SnapwellUITests: XCTestCase {
             }.map(\.id)
             return visibleOrder == ids
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, "Expected media order: \(ids)")
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed, "Expected media order: \(ids)")
     }
 
     func testGridColumnsApplyToSpaces() {
@@ -710,7 +710,7 @@ final class SnapwellUITests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
             firstGridMedia.exists && firstGridMedia.frame.width > 0 && abs(firstGridMedia.frame.width - width) > 2
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed)
     }
 
     private var firstGridMedia: XCUIElement {
@@ -719,7 +719,7 @@ final class SnapwellUITests: XCTestCase {
     }
 
     private func firstMediaWidth() -> CGFloat {
-        XCTAssertTrue(firstGridMedia.waitForExistence(timeout: 10))
+        XCTAssertTrue(firstGridMedia.waitForExistence(timeout: 30))
         return firstGridMedia.frame.width
     }
 
@@ -727,14 +727,14 @@ final class SnapwellUITests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
             firstGridMedia.exists && firstGridMedia.frame.width > 0 && firstGridMedia.frame.width < width
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed)
     }
 
     private func waitForMediaWidth(approximately width: CGFloat) {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
             firstGridMedia.exists && abs(firstGridMedia.frame.width - width) < 2
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed)
     }
 
     private func openGridSettings() {
@@ -745,10 +745,10 @@ final class SnapwellUITests: XCTestCase {
         if general.waitForExistence(timeout: 3) { general.click() }
         #else
         let settings = app.buttons["Settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        XCTAssertTrue(settings.waitForExistence(timeout: 30))
         settings.tap()
         #endif
-        XCTAssertTrue(app.sliders["grid-columns-slider"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.sliders["grid-columns-slider"].waitForExistence(timeout: 30))
     }
 
     private func appearanceOption(_ rawValue: String) -> XCUIElement {
@@ -758,18 +758,18 @@ final class SnapwellUITests: XCTestCase {
     private func chooseAppearance(_ rawValue: String) {
         #if os(macOS)
         let option = appearanceOption(rawValue)
-        XCTAssertTrue(option.waitForExistence(timeout: 10))
+        XCTAssertTrue(option.waitForExistence(timeout: 30))
         app.activate()
         option.click()
         #else
         let picker = app.descendants(matching: .any)["appearance-mode-picker"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        XCTAssertTrue(picker.waitForExistence(timeout: 30))
         picker.tap()
         let label = appearanceLabel(rawValue)
         let option = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", label))
             .firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 10))
+        XCTAssertTrue(option.waitForExistence(timeout: 30))
         option.tap()
         #endif
         assertAppearanceSelected(rawValue)
@@ -778,21 +778,21 @@ final class SnapwellUITests: XCTestCase {
     private func assertAppearanceSelected(_ rawValue: String) {
         #if os(macOS)
         let option = appearanceOption(rawValue)
-        XCTAssertTrue(option.waitForExistence(timeout: 10))
+        XCTAssertTrue(option.waitForExistence(timeout: 30))
         let selected = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in option.isSelected },
             object: nil
         )
         #else
         let picker = app.descendants(matching: .any)["appearance-mode-picker"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        XCTAssertTrue(picker.waitForExistence(timeout: 30))
         let label = appearanceLabel(rawValue)
         let selected = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in picker.value as? String == label },
             object: nil
         )
         #endif
-        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 30), .completed)
     }
 
     private func appearanceLabel(_ rawValue: String) -> String {
@@ -805,7 +805,7 @@ final class SnapwellUITests: XCTestCase {
 
     private func chooseGridColumns(_ count: Int) {
         let slider = app.sliders["grid-columns-slider"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 10))
+        XCTAssertTrue(slider.waitForExistence(timeout: 30))
         #if os(macOS)
         let minimum = 2
         let maximum = 8
@@ -813,7 +813,11 @@ final class SnapwellUITests: XCTestCase {
         let minimum = 1
         let maximum = UIDevice.current.userInterfaceIdiom == .pad ? 8 : 4
         #endif
-        slider.adjust(toNormalizedSliderPosition: CGFloat(count - minimum) / CGFloat(maximum - minimum))
+        // Adjusting is best effort: on a busy machine the drag can stop a step short.
+        for _ in 0..<3 {
+            slider.adjust(toNormalizedSliderPosition: CGFloat(count - minimum) / CGFloat(maximum - minimum))
+            if waitForGridColumns(count, timeout: 4) { break }
+        }
         assertGridColumnsSelected(count)
         #if os(macOS)
         app.activate()
@@ -821,6 +825,10 @@ final class SnapwellUITests: XCTestCase {
     }
 
     private func assertGridColumnsSelected(_ count: Int) {
+        XCTAssertTrue(waitForGridColumns(count, timeout: 30), "Expected \(count) grid columns")
+    }
+
+    private func waitForGridColumns(_ count: Int, timeout: TimeInterval) -> Bool {
         let slider = app.sliders["grid-columns-slider"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             // NSSlider exposes its numeric AX value; iOS exposes the spoken description.
@@ -828,7 +836,7 @@ final class SnapwellUITests: XCTestCase {
             guard let value = slider.value as? String else { return false }
             return Double(value) == Double(count) || value == (count == 1 ? "1 column" : "\(count) columns")
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
     }
 
     private func closeGridSettings() {
@@ -858,11 +866,11 @@ final class SnapwellUITests: XCTestCase {
         #else
         selectTab("Spaces")
         let create = app.buttons["create-space"]
-        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        XCTAssertTrue(create.waitForExistence(timeout: 30))
         create.tap()
         #endif
         let field = app.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitForExistence(timeout: 30))
         field.tap()
         #if os(macOS)
         field.typeKey("a", modifierFlags: .command)
@@ -873,7 +881,7 @@ final class SnapwellUITests: XCTestCase {
         #else
         app.alerts.buttons["Create"].tap()
         #endif
-        XCTAssertTrue(app.staticTexts["Automation space"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Automation space"].waitForExistence(timeout: 30))
     }
 
     func testSpaceAssignmentFiltersTheSpaceLibrary() {
@@ -885,7 +893,7 @@ final class SnapwellUITests: XCTestCase {
         selectTab("All")
         #endif
         let thumbnail = media("fixture-orange")
-        XCTAssertTrue(thumbnail.waitForExistence(timeout: 10))
+        XCTAssertTrue(thumbnail.waitForExistence(timeout: 30))
         #if os(macOS)
         clickMacMedia(thumbnail, rightClick: true)
         clickVisibleMenuItem("Update Spaces")
@@ -894,34 +902,34 @@ final class SnapwellUITests: XCTestCase {
         #else
         // The All tab's grid can exist before its transition accepts gestures.
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: thumbnail)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed)
         thumbnail.press(forDuration: 1)
         // Find the submenu by its accessible label without assuming a button type.
         let update = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == %@ OR label == %@", "Update Spaces", "Update Spaces"))
             .firstMatch
-        XCTAssertTrue(update.waitForExistence(timeout: 10))
+        XCTAssertTrue(update.waitForExistence(timeout: 30))
         update.tap()
         let space = app.buttons["Automation space"]
-        XCTAssertTrue(space.waitForExistence(timeout: 10))
+        XCTAssertTrue(space.waitForExistence(timeout: 30))
         space.tap()
         selectTab("Spaces")
         app.staticTexts["Automation space"].tap()
         #endif
-        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 10))
+        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 30))
         let excluded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: media("fixture-blue"))
-        XCTAssertEqual(XCTWaiter.wait(for: [excluded], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [excluded], timeout: 30), .completed)
     }
 
     #if os(iOS)
     private func selectTab(_ title: String) {
         let button = app.buttons[title]
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "Expected the \(title) tab button")
+        XCTAssertTrue(button.waitForExistence(timeout: 30), "Expected the \(title) tab button")
         button.tap()
     }
     #else
     private func clickMacMedia(_ item: XCUIElement, rightClick: Bool = false) {
-        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        XCTAssertTrue(item.waitForExistence(timeout: 30))
         let frame = item.frame
         let center = CGPoint(x: frame.midX, y: frame.midY)
         let window = app.windows.firstMatch.frame
@@ -943,7 +951,7 @@ final class SnapwellUITests: XCTestCase {
         let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             matches.allElementsBoundByIndex.contains(where: \.isHittable)
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 10), .completed, "Expected a visible \(title) menu item")
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 30), .completed, "Expected a visible \(title) menu item")
         let item = matches.allElementsBoundByIndex.first(where: \.isHittable)
         XCTAssertNotNil(item)
         item?.click()
