@@ -506,7 +506,7 @@ struct LibraryBridgeTests {
         #expect(Set(tools.compactMap { $0["name"] as? String }) == Set(LibraryBridgeRequest.Tool.allCases.map(\.rawValue)))
         for tool in tools {
             let annotations = try #require(tool["annotations"] as? [String: Any])
-            #expect(annotations["readOnlyHint"] as? Bool == !["add_media", "create_space", "update_spaces"].contains(tool["name"] as? String))
+            #expect(annotations["readOnlyHint"] as? Bool == !["add_media", "create_space", "update_spaces", "delete_space"].contains(tool["name"] as? String))
             #expect(annotations["destructiveHint"] as? Bool == ["update_spaces", "delete_space"].contains(tool["name"] as? String))
         }
     }

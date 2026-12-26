@@ -300,7 +300,7 @@ final class LibraryBridgeService {
         NotificationCenter.default.post(name: .libraryBridgeDeletedSpace, object: deleted)
         return try json(SpaceDeleted(
             status: "deleted", name: deleted.name, itemsKept: deleted.itemIds.count,
-            note: "The items are still in the library. The user can undo this in Snapwell with Command-Z until they quit it."))
+            note: "The items are still in the library. The user can undo this in Snapwell with Command-Z while its library window stays open."))
     }
 
     /// Saving rewrites whole files from the store, which must first hold every change another device

@@ -980,8 +980,6 @@ struct ContentView: View {
     }
 
     private func restoreDeletedSpace(_ info: DeletedSpaceInfo) {
-        // With two windows open, a deletion by an AI app is in the undo history twice.
-        guard !spaces.contains(where: { $0.id == info.id }) else { return }
         syncWatcher.beginLocalChange()
         let space = Space(id: info.id, name: info.name, order: info.order, createdAt: info.createdAt)
         space.customPrompt = info.customPrompt
@@ -1186,8 +1184,11 @@ struct ContentView: View {
         syncWatcher.beginLocalChange()
         syncWatcher.endLocalChange()
         spaceIconCoordinator.cancel(spaceID: info.id)
-        appState.pushUndoBatch(.spaceDeletion(info))
-        appState.clearRedoStack()
+        // Every window receives Undo, so only one may hold this deletion or it is restored twice.
+        if LibraryBridgeService.windowSyncs.keys.first == bridgeSyncID {
+            appState.pushUndoBatch(.spaceDeletion(info))
+            appState.clearRedoStack()
+        }
         if appState.activeSpaceId == info.id {
             appState.sidebarSelection = .all
         }

@@ -133,7 +133,7 @@ struct MCPMessageHandler: Sendable {
                  "Delete one space. Its items stay in the library and in their other spaces. Use it only when the "
                  + "user asks to delete that space, never as part of other organising. Deleting a space with "
                  + "hidden_from_all_media makes its items show in All Media, so tell the user before you do that. "
-                 + "The user can undo it in Snapwell until they quit it. Items themselves can't be deleted here.",
+                 + "The user can undo it in Snapwell while its library window stays open. Items themselves can't be deleted here.",
                  ["space": property("string", "The space to delete. Accepts a name or ID from list_spaces.")],
                  required: ["space"], effect: .changes)
         ]
