@@ -15,9 +15,34 @@ enum CanvasImageDetail: Equatable {
     }
 }
 
+/// What a card needs to know about its item. A copy, because a card stays on screen for a moment
+/// after its item is deleted, and a deleted item can't be read.
+struct CanvasPicture: Equatable {
+    let id: String
+    let filename: String
+    let isVideo: Bool
+    let isGIF: Bool
+    let pixelWidth: Int
+    let accessibilityText: String
+
+    @MainActor init(_ item: MediaItem) {
+        id = item.id
+        filename = item.filename
+        isVideo = item.isVideo
+        isGIF = item.isGIF
+        pixelWidth = item.width
+        var parts = [isVideo ? "Video" : isGIF ? "GIF" : "Image"]
+        if let summary = item.analysisResult?.imageSummary, !summary.isEmpty { parts.append(summary) }
+        parts.append("\(item.width) by \(item.height)")
+        if item.isAnalyzing { parts.append("Analyzing") }
+        if item.analysisError != nil { parts.append("Analysis failed") }
+        accessibilityText = parts.joined(separator: ", ")
+    }
+}
+
 /// One picture on the canvas. Its parent decides where it sits; this view draws it.
 struct CanvasCardView: View {
-    let item: MediaItem
+    let item: CanvasPicture
     let size: CGSize
     let isSelected: Bool
     let isHeld: Bool
@@ -25,7 +50,6 @@ struct CanvasCardView: View {
     let camera: CanvasCamera
     /// Where the card is on the canvas, to tell whether it's in view.
     let frame: CGRect
-    let accessibilityText: String
     let onOpen: () -> Void
     let onResize: (CGFloat) -> Void
 
@@ -40,8 +64,8 @@ struct CanvasCardView: View {
     @State private var isHovered = false
 
     init(
-        item: MediaItem, size: CGSize, isSelected: Bool, isHeld: Bool, isHidden: Bool, camera: CanvasCamera,
-        frame: CGRect, accessibilityText: String, onOpen: @escaping () -> Void, onResize: @escaping (CGFloat) -> Void
+        item: CanvasPicture, size: CGSize, isSelected: Bool, isHeld: Bool, isHidden: Bool, camera: CanvasCamera,
+        frame: CGRect, onOpen: @escaping () -> Void, onResize: @escaping (CGFloat) -> Void
     ) {
         self.item = item
         self.size = size
@@ -50,7 +74,6 @@ struct CanvasCardView: View {
         self.isHidden = isHidden
         self.camera = camera
         self.frame = frame
-        self.accessibilityText = accessibilityText
         self.onOpen = onOpen
         self.onResize = onResize
         _image = State(initialValue: ImageCacheService.shared.image(forKey: item.id))
@@ -86,7 +109,7 @@ struct CanvasCardView: View {
             .contentShape(shape)
             .onHover { isHovered = $0 }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityText)
+            .accessibilityLabel(item.accessibilityText)
             .accessibilityIdentifier("media-\(item.id)")
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(.default, onOpen)
@@ -166,7 +189,7 @@ struct CanvasCardView: View {
             image = small ?? thumbnail
         case .original:
             if image == nil { image = thumbnail }
-            guard !item.isVideo, !item.isGIF, item.width > 900 else { return }
+            guard !item.isVideo, !item.isGIF, item.pixelWidth > 900 else { return }
             let filename = item.filename
             let original = await Task.detached(priority: .utility) { Self.localOriginal(filename) }.value
             guard !Task.isCancelled else { return }

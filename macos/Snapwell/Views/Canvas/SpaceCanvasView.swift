@@ -84,7 +84,7 @@ struct SpaceCanvasView: View {
     private static let coordinateSpace = "spaceCanvas"
     private static let settleDistance: CGFloat = 11
 
-    private var liveItems: [MediaItem] { items.filter { !$0.isDeleted } }
+    private var liveItems: [MediaItem] { items.filter { !$0.isRemoved } }
 
     /// Newest first, whatever order the grid is in, so that a first layout is always the same.
     private var shapes: [CanvasItemShape] {
@@ -187,30 +187,31 @@ struct SpaceCanvasView: View {
             .overlay(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
                     ForEach(liveItems) { item in
-                        if let rect = gridRects?[item.id] ?? rects[item.id] {
+                        let id = item.id
+                        if let rect = gridRects?[id] ?? rects[id] {
                             CanvasItemView(
-                                item: item,
+                                item: CanvasPicture(item),
                                 rect: rect,
-                                lean: gridRects == nil && !selectedIds.contains(item.id) ? leans[item.id] ?? 0 : 0,
-                                isSelected: selectedIds.contains(item.id),
-                                showsGrabbers: single == item.id && gridRects == nil,
-                                isHidden: appState.detailHidesSource && appState.detailItem == item.id,
-                                isDeleting: appState.deleteStage(for: item.id) > 0,
+                                lean: gridRects == nil && !selectedIds.contains(id) ? leans[id] ?? 0 : 0,
+                                isSelected: selectedIds.contains(id),
+                                showsGrabbers: single == id && gridRects == nil,
+                                isHidden: appState.detailHidesSource && appState.detailItem == id,
+                                isDeleting: appState.deleteStage(for: id) > 0,
                                 camera: camera,
                                 interaction: interaction,
-                                onOpen: { open(item.id) },
-                                onResize: { factor in resize(item.id, by: factor) },
-                                resizeGesture: { corner in resizeGesture(item.id, corner: corner) }
+                                onOpen: { open(id) },
+                                onResize: { factor in resize(id, by: factor) },
+                                resizeGesture: { corner in resizeGesture(id, corner: corner) }
                             )
-                            .gesture(moveGesture(item.id))
-                            .simultaneousGesture(TapGesture(count: 2).onEnded { open(item.id) })
-                            .simultaneousGesture(TapGesture().onEnded { select(item.id) })
+                            .gesture(moveGesture(id))
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { open(id) })
+                            .simultaneousGesture(TapGesture().onEnded { select(id) })
                             .contextMenu { contextMenu(for: item) }
                             .transition(.opacity)
                             // The selected picture comes forward, so that its corner can always be reached.
                             .zIndex(
-                                Double(placements[item.id]?.z ?? 0)
-                                    + (heldIds.contains(item.id) ? 2_000_000 : selectedIds.contains(item.id) ? 1_000_000 : 0)
+                                Double(placements[id]?.z ?? 0)
+                                    + (heldIds.contains(id) ? 2_000_000 : selectedIds.contains(id) ? 1_000_000 : 0)
                             )
                         }
                     }
@@ -303,7 +304,7 @@ struct SpaceCanvasView: View {
     }
 
     private func currentGridRects(scrolledBy offset: CGFloat) -> [String: CGRect] {
-        MasonryLayout.frames(of: items, preferredColumnCount: preferredColumnCount, width: camera.viewSize.width)
+        MasonryLayout.frames(of: liveItems, preferredColumnCount: preferredColumnCount, width: camera.viewSize.width)
             .mapValues { camera.toCanvas($0.offsetBy(dx: 0, dy: -offset)) }
     }
 
@@ -616,23 +617,25 @@ struct SpaceCanvasView: View {
 
     @ViewBuilder
     private func contextMenu(for item: MediaItem) -> some View {
-        let isBulk = appState.selectedIds.contains(item.id) && appState.selectedIds.count > 1
-        let ids: Set<String> = isBulk ? appState.selectedIds : [item.id]
-        MediaItemContextMenu(
-            spaces: spaces,
-            activeSpaceId: spaceId,
-            currentSpaceIds: item.orderedSpaceIDs,
-            bulkCount: isBulk ? ids.count : nil,
-            onToggleSpace: { onChangeSpaceMembership(ids, .toggle($0)) },
-            onRemoveFromActiveSpace: { onChangeSpaceMembership(ids, .remove(spaceId)) },
-            onShare: {
-                guard let placement = placements[item.id] else { return }
-                let frame = camera.toView(placement.rect(aspectRatio: item.gridAspectRatio))
-                onShare(ids, frame.offsetBy(dx: globalFrame.minX, dy: globalFrame.minY))
-            },
-            onRedoAnalysis: { onRetryAnalysis(ids) },
-            onDelete: { onDelete(ids) }
-        )
+        if !item.isRemoved {
+            let isBulk = appState.selectedIds.contains(item.id) && appState.selectedIds.count > 1
+            let ids: Set<String> = isBulk ? appState.selectedIds : [item.id]
+            MediaItemContextMenu(
+                spaces: spaces,
+                activeSpaceId: spaceId,
+                currentSpaceIds: item.orderedSpaceIDs,
+                bulkCount: isBulk ? ids.count : nil,
+                onToggleSpace: { onChangeSpaceMembership(ids, .toggle($0)) },
+                onRemoveFromActiveSpace: { onChangeSpaceMembership(ids, .remove(spaceId)) },
+                onShare: {
+                    guard !item.isRemoved, let placement = placements[item.id] else { return }
+                    let frame = camera.toView(placement.rect(aspectRatio: item.gridAspectRatio))
+                    onShare(ids, frame.offsetBy(dx: globalFrame.minX, dy: globalFrame.minY))
+                },
+                onRedoAnalysis: { onRetryAnalysis(ids) },
+                onDelete: { onDelete(ids) }
+            )
+        }
     }
 }
 
@@ -640,7 +643,7 @@ struct SpaceCanvasView: View {
 
 /// Puts a card in its place, and follows the pointer while it's moved or resized.
 private struct CanvasItemView: View {
-    let item: MediaItem
+    let item: CanvasPicture
     let rect: CGRect
     let lean: Double
     let isSelected: Bool
@@ -664,7 +667,7 @@ private struct CanvasItemView: View {
 
         CanvasCardView(
             item: item, size: rect.size, isSelected: isSelected, isHeld: isHeld, isHidden: isHidden,
-            camera: camera, frame: rect, accessibilityText: accessibilityText, onOpen: onOpen, onResize: onResize
+            camera: camera, frame: rect, onOpen: onOpen, onResize: onResize
         )
         .overlay {
             if showsGrabbers, !isHeld, !isHidden {
@@ -683,15 +686,6 @@ private struct CanvasItemView: View {
         .scaleEffect(isDeleting ? DeleteAnim.targetScale : 1)
         .opacity(isDeleting ? 0 : 1)
         .offset(x: rect.minX + translation.width, y: rect.minY + translation.height)
-    }
-
-    private var accessibilityText: String {
-        var parts = [item.isVideo ? "Video" : item.isGIF ? "GIF" : "Image"]
-        if let summary = item.analysisResult?.imageSummary, !summary.isEmpty { parts.append(summary) }
-        parts.append("\(item.width) by \(item.height)")
-        if item.isAnalyzing { parts.append("Analyzing") }
-        if item.analysisError != nil { parts.append("Analysis failed") }
-        return parts.joined(separator: ", ")
     }
 }
 
