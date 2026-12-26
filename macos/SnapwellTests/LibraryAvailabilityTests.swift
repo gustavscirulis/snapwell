@@ -67,9 +67,10 @@ struct LibraryAvailabilityTests {
             let suite = "LibraryAvailabilityTests.\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
+            let cloud = LibraryLocation(url: root, isICloud: true)
             let availability = LibraryAvailability(
-                defaults: defaults, location: { LibraryLocation(url: root, isICloud: true) },
-                localFileCount: { count }, storedItemCount: { 3 })
+                defaults: defaults, location: { cloud }, localFileCount: { count }, storedItemCount: { 3 })
+            availability.update(for: cloud)
             #expect(availability.state == (count == 3 ? .available : .foldersMissing))
         }
     }
