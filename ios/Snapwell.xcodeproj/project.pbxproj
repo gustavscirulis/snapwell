@@ -80,6 +80,11 @@
 		091F73F7BE544D0E6F2D5395 /* SpaceCanvasGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D030C1FD5AEC223BAECD3E0 /* SpaceCanvasGeometry.swift */; };
 		6510BC4AC01431F05682B0C2 /* SpaceCanvasLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0E9D3C4A49C6C2E4DEE827 /* SpaceCanvasLayout.swift */; };
 		40B24FA7E855655027147FE9 /* SpaceCanvasStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C4BF9B319037ABE5E097C4 /* SpaceCanvasStore.swift */; };
+		CA810C39BB6FB11E6C1C15FE /* DuplicateRemoval.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A6FD12020FF1F7EE035EF9 /* DuplicateRemoval.swift */; };
+		814DC8D4CA4AEC046F7CE108 /* DuplicateDecisionFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 739FCE67AC9FC289E77988A0 /* DuplicateDecisionFiles.swift */; };
+		EA24C03939FABD868E5A1D59 /* DuplicateFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94BD44BD79012F8E3F232384 /* DuplicateFinder.swift */; };
+		819F0E935C258918DD4F0E5E /* DuplicateGroups.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE32F8570422D7740D56AC81 /* DuplicateGroups.swift */; };
+		937F167EB529A5F7C1054182 /* DuplicateMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F14EC7FE7F1794D794FAAAF /* DuplicateMatcher.swift */; };
 		37930BA9319F68ECC88FE117 /* SpaceCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75AF61BF0D54CE3334FFCBBA /* SpaceCanvasView.swift */; };
 		ED07281EF0A0368DB3400610 /* CanvasCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B165F93CF95E3FB4BA836FC5 /* CanvasCardView.swift */; };
 		7BFEA2D5A603195CAF2CFC31 /* CanvasTouchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3AC3F0D9A7A28F9594F3050 /* CanvasTouchView.swift */; };
@@ -112,6 +117,7 @@
 		3D45F9F5AB9F80832B324968 /* clip.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 8074F06F4F46B30358C45AD4 /* clip.mp4 */; };
 		5E0B612B916F0987798C3CAD /* sidecar.json in Resources */ = {isa = PBXBuildFile; fileRef = 59351B7C5B6E086315D4C140 /* sidecar.json */; };
 		A999417BFFC90A058E9DE065 /* SharedSidecarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 073B33B3DD3195CABB30C8C9 /* SharedSidecarTests.swift */; };
+		2CBC7BE56370F81DA344588A /* DuplicateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56134EBE70EBCD3BF4D6A2A5 /* DuplicateTests.swift */; };
 		797BF4729CB7EC468297A82B /* spaces.json in Resources */ = {isa = PBXBuildFile; fileRef = 8AB59D214811584D3E635E52 /* spaces.json */; };
 		4C52566AF14DBA31E43BE0B7 /* AnalysisRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = D894A2B17FC6B7AAFEC4146E /* AnalysisRecovery.swift */; };
 		260DE9E1F4286E54A7A7B113 /* ShareStagingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA8764363557AF5DA12B065F /* ShareStagingStore.swift */; };
@@ -244,6 +250,11 @@
 		4D030C1FD5AEC223BAECD3E0 /* SpaceCanvasGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasGeometry.swift; sourceTree = "<group>"; };
 		0D0E9D3C4A49C6C2E4DEE827 /* SpaceCanvasLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasLayout.swift; sourceTree = "<group>"; };
 		B7C4BF9B319037ABE5E097C4 /* SpaceCanvasStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasStore.swift; sourceTree = "<group>"; };
+		B1A6FD12020FF1F7EE035EF9 /* DuplicateRemoval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateRemoval.swift; sourceTree = "<group>"; };
+		739FCE67AC9FC289E77988A0 /* DuplicateDecisionFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateDecisionFiles.swift; sourceTree = "<group>"; };
+		94BD44BD79012F8E3F232384 /* DuplicateFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateFinder.swift; sourceTree = "<group>"; };
+		BE32F8570422D7740D56AC81 /* DuplicateGroups.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateGroups.swift; sourceTree = "<group>"; };
+		4F14EC7FE7F1794D794FAAAF /* DuplicateMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicateMatcher.swift; sourceTree = "<group>"; };
 		75AF61BF0D54CE3334FFCBBA /* SpaceCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceCanvasView.swift; sourceTree = "<group>"; };
 		B165F93CF95E3FB4BA836FC5 /* CanvasCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasCardView.swift; sourceTree = "<group>"; };
 		E3AC3F0D9A7A28F9594F3050 /* CanvasTouchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasTouchView.swift; sourceTree = "<group>"; };
@@ -275,6 +286,7 @@
 		8074F06F4F46B30358C45AD4 /* clip.mp4 */ = {isa = PBXFileReference; lastKnownFileType = video.mpeg4; path = "../Tests/Fixtures/clip.mp4"; sourceTree = SOURCE_ROOT; };
 		59351B7C5B6E086315D4C140 /* sidecar.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../Tests/Fixtures/sidecar.json"; sourceTree = SOURCE_ROOT; };
 		073B33B3DD3195CABB30C8C9 /* SharedSidecarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Tests/Compatibility/SharedSidecarTests.swift"; sourceTree = SOURCE_ROOT; };
+		56134EBE70EBCD3BF4D6A2A5 /* DuplicateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Tests/Compatibility/DuplicateTests.swift"; sourceTree = SOURCE_ROOT; };
 		8AB59D214811584D3E635E52 /* spaces.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../Tests/Fixtures/spaces.json"; sourceTree = SOURCE_ROOT; };
 		D894A2B17FC6B7AAFEC4146E /* AnalysisRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/AnalysisRecovery.swift"; sourceTree = SOURCE_ROOT; };
 		EA8764363557AF5DA12B065F /* ShareStagingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/ShareStagingStore.swift"; sourceTree = SOURCE_ROOT; };
@@ -421,6 +433,7 @@
 				5CFAB07291230EAED58390B4 /* SearchIndexService.swift */,
 				8AB59D214811584D3E635E52 /* spaces.json */,
 				073B33B3DD3195CABB30C8C9 /* SharedSidecarTests.swift */,
+				56134EBE70EBCD3BF4D6A2A5 /* DuplicateTests.swift */,
 				812A579F434C4546A932F094 /* EmbeddedVideoMetadataTests.swift */,
 				812A579F434C4546A932F096 /* embedded-itunes.mp4 */,
 				812A579F434C4546A932F098 /* embedded-keyed.mp4 */,
@@ -431,6 +444,7 @@
 				DF78BAEC765CE1C4866FA058 /* AutomationFixtures.swift */,
 				8CD1AF2521D1D60CDF001ADC /* AutomationEnvironment.swift */,
 				FDCF00F9737BEE9C88C07132 /* Shared Canvas */,
+				70F4FC43EAB0452F5BD7D2FF /* Shared Duplicates */,
 				F500000001 /* Shared Sync */,
 				E100000002 /* Snapwell */,
 				A0E9D3D12F7328AC00E35403 /* ShareExtension */,
@@ -451,6 +465,19 @@
 			);
 			name = "Shared Canvas";
 			path = ../Shared/Canvas;
+			sourceTree = "<group>";
+		};
+		70F4FC43EAB0452F5BD7D2FF /* Shared Duplicates */ = {
+			isa = PBXGroup;
+			children = (
+				739FCE67AC9FC289E77988A0 /* DuplicateDecisionFiles.swift */,
+				94BD44BD79012F8E3F232384 /* DuplicateFinder.swift */,
+				BE32F8570422D7740D56AC81 /* DuplicateGroups.swift */,
+				4F14EC7FE7F1794D794FAAAF /* DuplicateMatcher.swift */,
+				B1A6FD12020FF1F7EE035EF9 /* DuplicateRemoval.swift */,
+			);
+			name = "Shared Duplicates";
+			path = ../Shared/Duplicates;
 			sourceTree = "<group>";
 		};
 		F500000001 /* Shared Sync */ = {
@@ -795,6 +822,7 @@
 				5046121C3F16993EBB7660FF /* CloudProviderHTTPTests.swift in Sources */,
 				812A579F434C4546A932F093 /* EmbeddedVideoMetadataTests.swift in Sources */,
 				A999417BFFC90A058E9DE065 /* SharedSidecarTests.swift in Sources */,
+				2CBC7BE56370F81DA344588A /* DuplicateTests.swift in Sources */,
 				D500000011 /* IntegrationTestSupport.swift in Sources */,
 				D500000012 /* SyncServiceIntegrationTests.swift in Sources */,
 				00B9B3A1CE6741B63334035B /* AIAnalysisParsingTests.swift in Sources */,
@@ -872,6 +900,11 @@
 				ED07281EF0A0368DB3400610 /* CanvasCardView.swift in Sources */,
 				37930BA9319F68ECC88FE117 /* SpaceCanvasView.swift in Sources */,
 				40B24FA7E855655027147FE9 /* SpaceCanvasStore.swift in Sources */,
+				CA810C39BB6FB11E6C1C15FE /* DuplicateRemoval.swift in Sources */,
+				814DC8D4CA4AEC046F7CE108 /* DuplicateDecisionFiles.swift in Sources */,
+				EA24C03939FABD868E5A1D59 /* DuplicateFinder.swift in Sources */,
+				819F0E935C258918DD4F0E5E /* DuplicateGroups.swift in Sources */,
+				937F167EB529A5F7C1054182 /* DuplicateMatcher.swift in Sources */,
 				6510BC4AC01431F05682B0C2 /* SpaceCanvasLayout.swift in Sources */,
 				091F73F7BE544D0E6F2D5395 /* SpaceCanvasGeometry.swift in Sources */,
 				50AFD541A10F042C7892EC9F /* CanvasInteraction.swift in Sources */,
