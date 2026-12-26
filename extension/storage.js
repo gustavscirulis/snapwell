@@ -1,6 +1,6 @@
-// Hands a capture from the service worker to the preview tab through the extension's private files.
+// Keeps captures in the extension's private files until Snapwell has them.
 
-const DAY = 24 * 60 * 60 * 1000;
+const MAX_AGE = 30 * 24 * 60 * 60 * 1000;
 
 export async function saveCapture({ blob, ...details }) {
   const { id } = details;
@@ -17,17 +17,25 @@ export async function loadCapture(id) {
   return { ...details, blob: new Blob([image], { type: 'image/png' }) };
 }
 
+/** The IDs of the captures that Snapwell doesn't have yet. */
+export async function waitingCaptures() {
+  const folder = await navigator.storage.getDirectory();
+  const ids = [];
+  for await (const name of folder.keys()) if (name.endsWith('.json')) ids.push(name.slice(0, -'.json'.length));
+  return ids;
+}
+
 export async function removeCapture(id) {
   const folder = await navigator.storage.getDirectory();
   await Promise.all([folder.removeEntry(`${id}.png`), folder.removeEntry(`${id}.json`)]);
 }
 
-/** Clears captures whose tab was closed without saving them. */
+/** Clears captures that were never collected. */
 async function removeOldCaptures(folder) {
   const files = [];
   for await (const handle of folder.values()) files.push(await handle.getFile());
   for (const file of files) {
-    if (file.lastModified < Date.now() - DAY) await folder.removeEntry(file.name);
+    if (file.lastModified < Date.now() - MAX_AGE) await folder.removeEntry(file.name);
   }
 }
 

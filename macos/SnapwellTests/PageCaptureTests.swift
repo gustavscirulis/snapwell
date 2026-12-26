@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import SwiftData
 import Testing
@@ -11,33 +12,63 @@ struct PageCaptureTests {
 
     private var captures: URL { root.appendingPathComponent("captures", isDirectory: true) }
 
-    /// Runs the helper on messages as Chrome sends them, and returns its replies.
-    private func replies(
-        to messages: [PageCaptureHost.Message], truncated: Bool = false, openApp: @escaping () -> Void = {}
-    ) throws -> [PageCaptureHost.Reply.Status] {
+    private static let origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+    private static let token = String(repeating: "a", count: 64)
+
+    /// A request as the browser sends it, and what the server wrote back.
+    private actor Stream: PageCaptureStream {
+        private var parts: [Data]
+        private(set) var response = Data()
+
+        init(_ parts: [Data]) { self.parts = parts }
+        func receive() -> Data? { parts.isEmpty ? nil : parts.removeFirst() }
+        func send(_ data: Data) { response += data }
+    }
+
+    private struct Answer {
+        var status: Int
+        var body: Data
+    }
+
+    @MainActor private func makeAccess() throws -> PageCaptureAccess {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let input = root.appendingPathComponent("input")
-        let output = root.appendingPathComponent("output")
-        FileManager.default.createFile(atPath: input.path, contents: nil)
-        FileManager.default.createFile(atPath: output.path, contents: nil)
-        let writer = try FileHandle(forWritingTo: input)
-        for message in messages { try PageCaptureHost.write(message, to: writer) }
-        if truncated { try writer.write(contentsOf: Data([9, 0, 0, 0, 1])) }
-        try writer.close()
+        return PageCaptureAccess(file: root.appendingPathComponent("page-capture.json"))
+    }
 
-        let reader = try FileHandle(forReadingFrom: input)
-        let result = try FileHandle(forWritingTo: output)
-        PageCaptureHost(folder: captures, importTimeout: 0.2, openApp: openApp).run(input: reader, output: result)
+    @MainActor private func makeServer(
+        _ access: PageCaptureAccess, importTimeout: TimeInterval = 0.2, importCapture: @escaping @MainActor () -> Void = {}
+    ) -> PageCaptureServer {
+        PageCaptureServer(
+            folder: captures, access: access, origins: [Self.origin], importTimeout: importTimeout,
+            importCapture: importCapture)
+    }
 
-        var data = try Data(contentsOf: output)
-        var statuses: [PageCaptureHost.Reply.Status] = []
-        while data.count >= 4 {
-            let length = Int(data.prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
-            let body = data.dropFirst(4).prefix(length)
-            statuses.append(try JSONDecoder().decode(PageCaptureHost.Reply.self, from: Data(body)).status)
-            data = Data(data.dropFirst(4 + length))
-        }
-        return statuses
+    /// Sends a request in two parts. A header set to nil is left out.
+    @MainActor private func send(
+        _ path: String, to server: PageCaptureServer, method: String = "POST", body: Data = Data(),
+        headers changes: [String: String?] = [:], cutAt end: Int? = nil
+    ) async throws -> Answer {
+        var headers: [String: String?] = [
+            "Host": "127.0.0.1:47561", "Origin": Self.origin, "Authorization": "Bearer \(Self.token)",
+            "Content-Length": "\(body.count)", "X-Page-URL": "https%3A%2F%2Fexample.com%2Fpage%3Fa%3D1"
+        ]
+        headers.merge(changes) { $1 }
+        let lines = ["\(method) \(path) HTTP/1.1"] + headers.compactMap { name, value in value.map { "\(name): \($0)" } }
+        let request = (Data((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8) + body).prefix(end ?? .max)
+        let stream = Stream([Data(request.prefix(request.count - 5)), Data(request.suffix(5))])
+        await server.serve(stream, port: 47_561)
+
+        let response = await stream.response
+        let separator = try #require(response.range(of: Data("\r\n\r\n".utf8)))
+        let head = String(decoding: response[..<separator.lowerBound], as: UTF8.self)
+        #expect(!head.lowercased().contains("access-control"))
+        return Answer(
+            status: try #require(Int(head.split(separator: " ")[1])), body: Data(response[separator.upperBound...]))
+    }
+
+    private func reply(_ answer: Answer) throws -> PageCaptureServer.CaptureReply.Status {
+        #expect(answer.status == 200)
+        return try JSONDecoder().decode(PageCaptureServer.CaptureReply.self, from: answer.body).status
     }
 
     private func files(_ fileExtension: String) -> [URL] {
@@ -50,40 +81,104 @@ struct PageCaptureTests {
         return try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
     }
 
-    @Test("A capture sent in parts is stored whole and imported with its link")
+    @Test("A capture is stored whole and imported once with its link")
     @MainActor func capture() async throws {
         defer { IntegrationTestSupport.cleanup(root) }
+        let access = try makeAccess()
+        try access.startAdding()
+        #expect(try access.connect(token: Self.token))
         let image = try png()
-        var opened = 0
-        let messages: [PageCaptureHost.Message] = [
-            .init(type: .start, url: "https://example.com/page?a=1", id: UUID()),
-            .init(type: .data, data: image.prefix(20)),
-            .init(type: .data, data: image.dropFirst(20)),
-            .init(type: .finish)
-        ]
-        #expect(try replies(to: messages) { opened += 1 } == [.waiting])
+        let path = "/captures/\(UUID().uuidString)"
+        let server = makeServer(access)
+        #expect(try reply(await send(path, to: server, body: image)) == .waiting)
         // Trying again while the first is still waiting changes nothing.
-        #expect(try replies(to: messages) { opened += 1 } == [.waiting])
-        #expect(opened == 2)
+        #expect(try reply(await send(path, to: server, body: image)) == .waiting)
         #expect(files("png").count == 1)
         #expect(files("partial").isEmpty)
         #expect(try Data(contentsOf: #require(files("png").first)) == image)
 
         let context = ModelContext(try TestContainer.create())
         let storage = MediaStorageService(baseURL: root.appendingPathComponent("library", isDirectory: true))
-        let sidecars = MetadataSidecarService(storage: storage)
-        let inbox = PageCaptureInbox(
-            folder: captures, importService: ImportService(storage: storage, sidecarService: sidecars))
-        await inbox.importCaptures(context: context)
-        // Trying again after it was imported doesn't add it twice.
-        _ = try replies(to: messages)
-        await inbox.importCaptures(context: context)
+        let inbox = PageCaptureInbox(folder: captures, importService: ImportService(
+            storage: storage, sidecarService: MetadataSidecarService(storage: storage)))
+        inbox.start(context: context)
+        // Trying again after it was imported doesn't add it twice, and says that it's saved.
+        let importingServer = makeServer(access, importTimeout: 20) { inbox.scan() }
+        #expect(try reply(await send(path, to: importingServer, body: image)) == .saved)
 
         let items = try context.fetch(FetchDescriptor<MediaItem>())
         #expect(items.count == 1)
         #expect(items.first?.sourceURL == "https://example.com/page?a=1")
         #expect(files("png").isEmpty)
         #expect(files("json").isEmpty)
+    }
+
+    @Test("Websites, other extensions and unknown browsers can't save or learn anything", arguments: [
+        ["Origin": "https://example.com"], ["Origin": nil], ["Origin": "null"],
+        ["Origin": "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba"], ["Host": "example.com:47561"], ["Host": nil]
+    ] as [[String: String?]])
+    @MainActor func otherSenders(headers: [String: String?]) async throws {
+        defer { IntegrationTestSupport.cleanup(root) }
+        let access = try makeAccess()
+        try access.startAdding()
+        let server = makeServer(access)
+        let challenge = Data(Self.token.utf8)
+        for path in ["/hello", "/connect", "/captures/\(UUID().uuidString)"] {
+            let answer = try await send(path, to: server, body: challenge, headers: headers)
+            #expect(answer.status == 403)
+            #expect(answer.body.isEmpty)
+        }
+        #expect(!access.isConnected)
+        for method in ["GET", "OPTIONS"] {
+            #expect(try await send("/hello", to: server, method: method).status == 403)
+        }
+    }
+
+    @Test("Adding lets in one new browser, and others only when allowed")
+    @MainActor func access() async throws {
+        defer { IntegrationTestSupport.cleanup(root) }
+        let access = try makeAccess()
+        let server = makeServer(access)
+        let path = "/captures/\(UUID().uuidString)"
+        let other: [String: String?] = ["Authorization": "Bearer \(String(repeating: "b", count: 64))"]
+        #expect(try await send("/connect", to: server).status == 403)
+
+        try access.startAdding()
+        #expect(try await send(path, to: server, body: png()).status == 403)
+        #expect(try await send("/connect", to: server).status == 200)
+        #expect(try await send("/connect", to: server).status == 200)
+        #expect(access.isConnected)
+        #expect(access.waitingBrowser == nil)
+        #expect(try await send("/connect", to: server, headers: other).status == 403)
+        #expect(try await send(path, to: server, body: png(), headers: other).status == 403)
+        #expect(files("png").isEmpty)
+
+        try access.allowWaitingBrowser()
+        #expect(access.waitingBrowser == nil)
+        #expect(try await send(path, to: server, body: png(), headers: other).status == 200)
+
+        try access.turnOff()
+        #expect(try await send("/connect", to: server).status == 403)
+        #expect(try await send(path, to: server, body: png()).status == 403)
+        // Too late after clicking Add.
+        try access.startAdding(now: .now.addingTimeInterval(-PageCaptureAccess.addingPeriod - 1))
+        #expect(try !access.connect(token: Self.token))
+        #expect(access.waitingBrowser != nil)
+    }
+
+    @Test("Snapwell proves who it is, for one port and one question")
+    @MainActor func proof() async throws {
+        defer { IntegrationTestSupport.cleanup(root) }
+        let access = try makeAccess()
+        let answer = try await send("/hello", to: makeServer(access), body: Data(Self.token.utf8))
+        let proof = try JSONDecoder().decode(PageCaptureAccess.Proof.self, from: answer.body)
+        let key = try P256.Signing.PublicKey(x963Representation: proof.key)
+        let signature = try P256.Signing.ECDSASignature(rawRepresentation: proof.signature)
+        #expect(key.isValidSignature(signature, for: Data("snapwell-capture|47561|\(Self.token)".utf8)))
+        #expect(!key.isValidSignature(signature, for: Data("snapwell-capture|47562|\(Self.token)".utf8)))
+        // The extension remembers the key.
+        #expect(try makeAccess().proof(challenge: "x", port: 1).key == proof.key)
+        #expect(try await send("/hello", to: makeServer(access), body: Data("short".utf8)).status == 400)
     }
 
     /// A capture waiting in the folder, and an inbox that imports it into a new library.
@@ -148,22 +243,24 @@ struct PageCaptureTests {
     }
 
     @Test("An interrupted or invalid capture leaves nothing behind")
-    func interruptedCapture() throws {
+    @MainActor func interruptedCapture() async throws {
         defer { IntegrationTestSupport.cleanup(root) }
-        let start = PageCaptureHost.Message(type: .start, url: "https://example.com", id: UUID())
-        #expect(try replies(to: [start, .init(type: .data, data: png())]) == [])
-        #expect(try replies(to: [start, .init(type: .data, data: Data("GIF89a".utf8))]) == [.failed])
-        #expect(try replies(to: [start, .init(type: .finish)]) == [.failed])
-        #expect(try replies(to: [.init(type: .data, data: png())]) == [.failed])
-        #expect(try replies(to: [start], truncated: true) == [.failed])
+        let access = try makeAccess()
+        try access.startAdding()
+        #expect(try access.connect(token: Self.token))
+        let server = makeServer(access)
+        let path = "/captures/\(UUID().uuidString)"
+        let image = try png()
+        #expect(try await send(path, to: server, body: image, headers: ["Content-Length": "\(image.count + 1)"]).status == 400)
+        #expect(try await send(path, to: server, body: image, headers: ["Content-Length": "\(image.count - 1)"]).status == 400)
+        #expect(try await send(path, to: server, body: image, headers: ["Content-Length": "-1"]).status == 400)
+        #expect(try await send(path, to: server, body: image, headers: ["Transfer-Encoding": "chunked"]).status == 400)
+        #expect(try await send(path, to: server, body: Data("GIF89a, not a PNG".utf8)).status == 400)
+        #expect(try await send(path, to: server).status == 400)
+        #expect(try await send(path, to: server, body: image, headers: ["X-Page-URL": nil]).status == 400)
+        #expect(try await send("/captures/../library", to: server, body: image).status == 400)
+        #expect(try await send(path, to: server, body: image, cutAt: 40).status == 400)
         for fileExtension in ["partial", "png", "json"] { #expect(files(fileExtension).isEmpty) }
-    }
-
-    @Test("The extension's first message shows that it is connected")
-    func hello() throws {
-        defer { IntegrationTestSupport.cleanup(root) }
-        #expect(try replies(to: [.init(type: .hello)]) == [.ready])
-        #expect(FileManager.default.fileExists(atPath: PageCapture.extensionMarker(in: captures).path))
     }
 
     @Test("Only web links are kept", arguments: [
@@ -172,22 +269,6 @@ struct PageCaptureTests {
     ])
     func links(url: String, isKept: Bool) {
         #expect(PageCapture.Details(url: url).link == (isKept ? url : nil))
-    }
-
-    @Test("Connecting adds only Snapwell's own file, and only to Chrome's folder")
-    func chromeManifest() throws {
-        defer { IntegrationTestSupport.cleanup(root) }
-        let chrome = root.appendingPathComponent("Google/Chrome", isDirectory: true)
-        try FileManager.default.createDirectory(at: chrome, withIntermediateDirectories: true)
-        try ChromeSetup.install(in: chrome, helperPath: "/Applications/Snapwell.app/Contents/MacOS/snapwell-mcp")
-
-        let file = chrome.appendingPathComponent("NativeMessagingHosts/co.snapwell.capture.json")
-        let manifest = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-        #expect(manifest["name"] as? String == PageCapture.hostName)
-        #expect(manifest["type"] as? String == "stdio")
-        #expect(manifest["path"] as? String == "/Applications/Snapwell.app/Contents/MacOS/snapwell-mcp")
-        #expect(manifest["allowed_origins"] as? [String] == PageCapture.extensionOrigins)
-        #expect(throws: ChromeSetup.SetupError.wrongFolder) { try ChromeSetup.install(in: root, helperPath: "/x") }
     }
 
     private func image(width: Int, height: Int) throws -> NSImage {

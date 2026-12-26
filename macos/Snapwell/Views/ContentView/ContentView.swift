@@ -357,6 +357,7 @@ struct ContentView: View {
                 await syncWatcher.resyncFromDisk()
                 ImportQueue.shared.scan(context: modelContext)
                 PageCaptureInbox.shared.start(context: modelContext)
+                PageCaptureServer.shared.update()
                 backfillSpaceIcons()
                 // A long backlog must not hold up the next time the app is activated.
                 Task { await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext) }

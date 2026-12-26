@@ -2,10 +2,11 @@
   "manifest_version": 3,
   "name": "Snapwell",
   "version": "0.1.0",
-  "description": "Save the full height of any page to Snapwell in one click.",
+  "description": "Save the full height of any web page to the Snapwell app on your Mac, in one click.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAy5Td92VcwQaEjzoXD5j+sPa76OxOpX4Bo0TViv9JDYZ6Q/iMa4dDUFkvICSC8veTBkBTmmUt/SaHHzO8couT2lnNKEYS0MThVw17ry/hzpNRtSSK7PvAyu09TRlHxfarp5wFooNFm+hpdqg1V9BdTun0mm07Ge5gOLf3YKJhiHZiCSKV/1m8pGgDjkPYQ07n4K6bO4M8LSBP2K/mEO34NbBO/D/jseeqVu+nB8N1M6pJbq/8fPsg2yEa8vjaFsF7BR2D+icGZ3FWjTQgzqfLiuxhvV43XqVElSwcG6T2wAhNO5ZLugbu1knHrL99rWFGUds6t0fHesaKbmWt8ClyQwIDAQAB",
   "minimum_chrome_version": "120",
-  "permissions": ["activeTab", "scripting", "nativeMessaging", "storage"],
+  "permissions": ["activeTab", "scripting", "storage", "alarms"],
+  "host_permissions": ["http://127.0.0.1/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
     "default_title": "Save full page to Snapwell",

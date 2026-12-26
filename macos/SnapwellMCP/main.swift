@@ -3,7 +3,6 @@ import Foundation
 
 /// `snapwell-mcp` ships in Snapwell.app/Contents/MacOS. Claude, ChatGPT and other MCP clients
 /// start it and talk JSON-RPC over stdin/stdout, so nothing else may be printed to stdout.
-/// Chrome starts it with the extension's address to save a page, and uses its own message format.
 private final class Output: @unchecked Sendable {
     private let lock = NSLock()
 
@@ -24,37 +23,18 @@ private func enclosingAppURL() -> URL? {
     return app.pathExtension == "app" ? app : nil
 }
 
-/// `Bundle(url:)` returns this tool's own bundle here, with its embedded Info.plist, so read the app's file.
-private func info(of app: URL?) -> NSDictionary? {
-    app.flatMap { NSDictionary(contentsOf: $0.appendingPathComponent("Contents/Info.plist")) }
-}
-
-private func open(_ app: URL) {
-    let configuration = NSWorkspace.OpenConfiguration()
-    configuration.activates = false
-    configuration.addsToRecentItems = false
-    NSWorkspace.shared.openApplication(at: app, configuration: configuration)
-}
-
-private func runPageCapture() {
-    guard let folder = PageCapture.folder else { return }
-    PageCaptureHost(folder: folder) {
-        // Opening an app that is already running can bring back a window the user closed.
-        guard let app = enclosingAppURL(), let bundleID = info(of: app)?["CFBundleIdentifier"] as? String,
-              NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else { return }
-        open(app)
-    }.run(input: .standardInput, output: .standardOutput)
-}
-
 private func run() {
     signal(SIGPIPE, SIG_IGN)
-    if CommandLine.arguments.contains(where: PageCapture.extensionOrigins.contains) {
-        return runPageCapture()
-    }
     let app = enclosingAppURL()
-    let version = info(of: app)?["CFBundleShortVersionString"] as? String ?? "1.0"
+    // `Bundle(url:)` returns this tool's own bundle here, with its embedded Info.plist, so read the app's file.
+    let info = app.flatMap { NSDictionary(contentsOf: $0.appendingPathComponent("Contents/Info.plist")) }
+    let version = info?["CFBundleShortVersionString"] as? String ?? "1.0"
     let client = LibraryBridgeClient(socketURL: LibraryBridge.socketURL) {
-        if let app { open(app) }
+        guard let app else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        configuration.addsToRecentItems = false
+        NSWorkspace.shared.openApplication(at: app, configuration: configuration)
     }
     let handler = MCPMessageHandler(version: version, callTool: { client.call($0) })
     let output = Output()

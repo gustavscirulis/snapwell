@@ -23,10 +23,10 @@ struct SettingsView: View {
                     Label("MCP", systemImage: "point.3.connected.trianglepath.dotted")
                 }
 
-            if ChromeSetup.isAvailable {
-                ChromeSettingsTab()
+            if PageCapture.isAvailable {
+                BrowserSettingsTab()
                     .tabItem {
-                        Label("Chrome", systemImage: "globe")
+                        Label("Browser", systemImage: "globe")
                     }
             }
 

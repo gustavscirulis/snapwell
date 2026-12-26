@@ -1,5 +1,5 @@
-import { NotConnectedError, sayHello, sendToSnapwell } from './snapwell.js';
-import { saveCapture } from './storage.js';
+import { ConnectionError, connect, forgetSnapwell, sendToSnapwell, wasConnected } from './snapwell.js';
+import { loadCapture, removeCapture, saveCapture, waitingCaptures } from './storage.js';
 import { showToast } from './toast.js';
 
 // Chrome allows two captures a second.
@@ -17,10 +17,18 @@ let isCancelled = false;
 
 class CaptureError extends Error {}
 
-chrome.runtime.onInstalled.addListener(sayHello);
-chrome.runtime.onStartup.addListener(sayHello);
-// Coming back to Chrome after clicking Connect in Snapwell.
-chrome.windows.onFocusChanged.addListener(sayHello);
+chrome.runtime.onInstalled.addListener(checkIn);
+chrome.runtime.onStartup.addListener(checkIn);
+// Coming back to the browser from Snapwell.
+chrome.windows.onFocusChanged.addListener(checkIn);
+chrome.alarms.onAlarm.addListener(sendWaiting);
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message.type !== 'sendWaiting') return;
+  (message.connectAgain ? forgetSnapwell() : Promise.resolve())
+    .then(sendWaiting)
+    .then(respond, () => respond({ reason: 'failed', statuses: {} }));
+  return true; // Responds later.
+});
 
 chrome.action.onClicked.addListener(async (tab) => {
   if (isCapturing) {
@@ -53,14 +61,55 @@ async function save(result, tab) {
   try {
     const status = await sendToSnapwell(result);
     await toast(tab, status === 'saved' ? 'Saved to Snapwell' : "Sent to Snapwell. It'll appear when Snapwell can add it.");
+    await sendWaiting();
   } catch (error) {
     console.error(error);
-    // Keeps the capture, and explains how to connect or try again.
-    await saveCapture({ ...result, needsConnection: error instanceof NotConnectedError });
+    const reason = error instanceof ConnectionError ? error.reason : 'failed';
+    await saveCapture({ ...result, reason });
+    if (reason === 'closed' && await wasConnected()) {
+      await chrome.alarms.create('sendWaiting', { periodInMinutes: 1 });
+      await toast(tab, "Saved. It'll appear when you open Snapwell.");
+      return;
+    }
     const url = `preview.html#${result.id}`;
     await chrome.tabs.create({ url, index: tab.index + 1, openerTabId: tab.id })
       .catch(() => chrome.tabs.create({ url })); // The page's tab was closed.
   }
+}
+
+/** Lets Snapwell's settings show that the extension is ready, and sends what is waiting. */
+async function checkIn() {
+  try {
+    await connect();
+  } catch {
+    return; // Not added in Snapwell yet, or Snapwell isn't open.
+  }
+  await sendWaiting();
+}
+
+let sending;
+
+/** Sends the captures that Snapwell doesn't have yet, one run at a time. */
+function sendWaiting() {
+  sending ??= sendEach().finally(() => { sending = undefined; });
+  return sending;
+}
+
+async function sendEach() {
+  const statuses = {};
+  let reason;
+  for (const id of await waitingCaptures()) {
+    try {
+      statuses[id] = await sendToSnapwell(await loadCapture(id));
+      await removeCapture(id);
+    } catch (error) {
+      reason = error instanceof ConnectionError ? error.reason : 'failed';
+      if (error instanceof ConnectionError) break;
+      console.error(error);
+    }
+  }
+  if (!(await waitingCaptures()).length) await chrome.alarms.clear('sendWaiting');
+  return { reason, statuses };
 }
 
 async function toast(tab, message, isError = false) {

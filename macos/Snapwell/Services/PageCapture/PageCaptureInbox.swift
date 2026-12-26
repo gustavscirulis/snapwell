@@ -1,17 +1,21 @@
 import Foundation
 import SwiftData
 
-/// Imports the full-page captures that the Chrome extension leaves in the shared app group, with the
-/// link of the page they came from. A capture that can't be imported stays there and is tried again.
+/// Imports the full-page captures that `PageCaptureServer` stores, with the link of the page they came
+/// from. A capture that can't be imported stays there and is tried again.
 @MainActor
 final class PageCaptureInbox {
-    /// Automation builds have no app group and must stay away from real captures.
+    /// Automation builds must stay away from real captures.
     static let shared = PageCaptureInbox(
-        folder: AutomationEnvironment.isEnabled ? nil : PageCapture.folder, importService: ImportService())
+        folder: AutomationEnvironment.isEnabled ? nil : defaultFolder, importService: ImportService())
+
+    static var defaultFolder: URL {
+        .applicationSupportDirectory.appendingPathComponent("PageCaptures", isDirectory: true)
+    }
 
     private let folder: URL?
     private let importService: ImportService
-    private var source: (any DispatchSourceFileSystemObject)?
+    private var context: ModelContext?
     private var scanTask: Task<Void, Never>?
     private var needsScan = false
 
@@ -22,26 +26,14 @@ final class PageCaptureInbox {
 
     /// Call only once the library is available. Safe to call again.
     func start(context: ModelContext) {
-        guard let folder else { return }
-        if source == nil {
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            removeAbandonedFiles(in: folder)
-            let descriptor = open(folder.path, O_EVTONLY)
-            if descriptor >= 0 {
-                let source = DispatchSource.makeFileSystemObjectSource(
-                    fileDescriptor: descriptor, eventMask: .write, queue: .main)
-                source.setEventHandler { [weak self] in
-                    Task { @MainActor in self?.scan(context: context) }
-                }
-                source.setCancelHandler { close(descriptor) }
-                source.resume()
-                self.source = source
-            }
-        }
-        scan(context: context)
+        if self.context == nil, let folder { removeAbandonedFiles(in: folder) }
+        self.context = context
+        scan()
     }
 
-    private func scan(context: ModelContext) {
+    /// Imports what is waiting, or does nothing until the library is available.
+    func scan() {
+        guard let context else { return }
         needsScan = true
         guard scanTask == nil else { return }
         scanTask = Task {
@@ -69,7 +61,7 @@ final class PageCaptureInbox {
                     }
                     try FileManager.default.removeItem(at: image)
                 }
-                // Tells the helper that the capture is saved.
+                // Tells the server that the capture is saved.
                 try FileManager.default.removeItem(at: detailsFile)
             } catch {
                 print("[PageCaptureInbox] Could not import \(id): \(error)")
@@ -106,7 +98,7 @@ final class PageCaptureInbox {
             .filter { $0.pathExtension == fileExtension }
     }
 
-    /// The helper removes these itself unless it was stopped.
+    /// The server removes these itself unless Snapwell was closed.
     private func removeAbandonedFiles(in folder: URL) {
         let imagesWithoutDetails = files(in: folder, withExtension: "png").filter {
             !FileManager.default.fileExists(atPath: $0.deletingPathExtension().appendingPathExtension("json").path)

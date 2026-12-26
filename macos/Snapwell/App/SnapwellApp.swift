@@ -76,6 +76,7 @@ struct SnapwellApp: App {
         if availability.state == .available {
             PageCaptureInbox.shared.start(context: context)
         }
+        PageCaptureServer.shared.update()
         _searchService = State(initialValue: searchService)
         _libraryBridge = State(initialValue: libraryBridge)
         _availability = State(initialValue: availability)
