@@ -7,9 +7,10 @@ enum SimilarItems {
     /// The closest matches first. Items hidden from All Media only appear beside items they share a Space with.
     @MainActor
     static func find(
-        for item: MediaItem, index: SearchIndexService, looks: ImageLooks = .shared, context: ModelContext
+        for item: MediaItem, index: SearchIndexService, looks: ImageLooks? = nil, context: ModelContext
     ) async -> [MediaItem] {
         let itemID = item.id
+        let looks = looks ?? .shared
         await looks.load()
         let ids = await index.traits.closest(to: itemID, looks: looks.byItem)
         guard !Task.isCancelled, !item.isRemoved, !ids.isEmpty else { return [] }

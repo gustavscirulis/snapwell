@@ -272,7 +272,7 @@ final class ImageLooks {
         }
     }
 
-    nonisolated static func visionPrint(of image: CGImage) throws -> [Float] {
+    @Sendable nonisolated static func visionPrint(of image: CGImage) throws -> [Float] {
         let request = VNGenerateImageFeaturePrintRequest()
         // Fixed, so that saved measurements stay comparable after a system update.
         request.revision = VNGenerateImageFeaturePrintRequestRevision2
