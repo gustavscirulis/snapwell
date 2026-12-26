@@ -54,6 +54,7 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
     private lazy var twoFingers = UIPanGestureRecognizer(target: self, action: #selector(handleTwoFingers))
     private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch))
 
+    private weak var navigationController: UINavigationController?
     private var drag: OneFinger?
     private var dragBegan: CFTimeInterval = 0
     /// Where the finger landed. A drag is recognized later, and its translation can start from there.
@@ -91,8 +92,42 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
         if !enabled { stopMotion() }
     }
 
+    // MARK: - Swiping back
+
+    /// Swiping right moves the canvas or a picture, so it doesn't also go back to the previous screen.
+    /// Since iOS 26 that swipe works anywhere, not only from the edge. The back button still does it.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { allowSwipingBack() } else { preventSwipingBack() }
+    }
+
+    private func preventSwipingBack() {
+        guard window != nil else { return }
+        if navigationController == nil {
+            var responder: UIResponder? = next
+            while let current = responder, navigationController == nil {
+                navigationController = current as? UINavigationController ?? (current as? UIViewController)?.navigationController
+                responder = current.next
+            }
+        }
+        setSwipingBack(false)
+    }
+
+    private func allowSwipingBack() {
+        setSwipingBack(true)
+        navigationController = nil
+    }
+
+    private func setSwipingBack(_ isEnabled: Bool) {
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = isEnabled
+        if #available(iOS 26, *) {
+            navigationController?.interactiveContentPopGestureRecognizer?.isEnabled = isEnabled
+        }
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesBegan(touches, with: event)
+        preventSwipingBack()
         // A finger catches a canvas that is still gliding.
         glide = .zero
         hadTwoFingers = (event?.touches(for: self)?.count ?? 1) > 1
@@ -132,20 +167,12 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
         return own.contains { $0 === recognizer } && own.contains { $0 === other }
     }
 
-    /// Swiping from the edge goes back, as on every other screen.
-    func gestureRecognizer(
-        _ recognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer
-    ) -> Bool {
-        recognizer === oneFinger && other is UIScreenEdgePanGestureRecognizer
-    }
-
-    /// Since iOS 26 a swipe anywhere goes back, unless something under the finger can be dragged.
+    /// Where a swipe back can't be turned off, dragging on the canvas still comes first.
     func gestureRecognizer(
         _ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
     ) -> Bool {
         [oneFinger, twoFingers, pinch].contains { $0 === recognizer } && other.view !== self
             && other is UIPanGestureRecognizer
-            && !(other is UIScreenEdgePanGestureRecognizer)
     }
 
     @objc private func handleTap() { actions.tap(tap.location(in: self)) }

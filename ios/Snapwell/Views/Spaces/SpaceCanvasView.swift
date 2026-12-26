@@ -8,7 +8,6 @@ struct SpaceCanvasView: View {
     let spaces: [Space]
     /// The parts of the screen under bars. The canvas itself reaches behind them.
     let insets: EdgeInsets
-    let toolbar: CanvasToolbarState
     /// Where the grid shows the pictures, or nil when they shouldn't glide from or to it. Measured from
     /// the left of the canvas and the top of the screen.
     let gridFrames: () -> [String: CGRect]?
@@ -48,7 +47,7 @@ struct SpaceCanvasView: View {
         appState.showOverlay && appState.detailHost == .space(spaceId) ? appState.selectedItemId : nil
     }
 
-    private var isToolbarAvailable: Bool { !isLeaving && store.state(of: spaceId) == .ready }
+    private var showsControls: Bool { !isLeaving && !isGliding && store.state(of: spaceId) == .ready }
 
     var body: some View {
         let shapes = shapes
@@ -101,16 +100,6 @@ struct SpaceCanvasView: View {
             if leaving { leave() }
         }
         .onChange(of: openItemId) { updateDetailTarget() }
-        .onChange(of: isToolbarAvailable, initial: true) { _, isAvailable in toolbar.isAvailable = isAvailable }
-        .onChange(of: toolbar.requested) { _, action in
-            guard let action else { return }
-            toolbar.requested = nil
-            guard isToolbarAvailable else { return }
-            switch action {
-            case .tidyUp: tidyUp()
-            case .showAll: showAll()
-            }
-        }
     }
 
     // MARK: - Board
@@ -158,8 +147,8 @@ struct SpaceCanvasView: View {
                 .allowsHitTesting(false)
             }
             .overlay { CanvasTouchReader(isEnabled: !isLeaving && !isGliding && openItemId == nil, actions: touchActions) }
-            .overlay(alignment: .bottomLeading) { historyButton }
-            .overlay(alignment: .bottomTrailing) { showAllButton }
+            .overlay(alignment: .top) { topFade }
+            .overlay(alignment: .bottom) { controls }
             .opacity(hasOpened ? 1 : 0)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 globalFrame = frame
@@ -172,19 +161,47 @@ struct SpaceCanvasView: View {
             .accessibilityIdentifier("space-canvas")
     }
 
-    private var showAllButton: some View {
-        CanvasShowAllButton(camera: camera, isAvailable: isToolbarAvailable && !isGliding, action: showAll)
-            .padding(.trailing, insets.trailing + 16)
-            .padding(.bottom, insets.bottom + 12)
+    /// Pictures fade out under the title, as in a scroll view. The system only does that for scroll views.
+    @ViewBuilder
+    private var topFade: some View {
+        if #available(iOS 26, *), !isLeaving, gridRects == nil {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(Color.snapBackground.opacity(0.6))
+                .mask {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0), .init(color: .black.opacity(0.85), location: 0.55),
+                            .init(color: .clear, location: 1),
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                }
+                .frame(height: insets.top + 16)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        }
     }
 
-    /// Not in the toolbar, where a fourth button would leave no room for the Space's name.
-    private var historyButton: some View {
-        CanvasHistoryButton(
-            history: appState.canvasHistory[spaceId] ?? CanvasHistory(),
-            isAvailable: isToolbarAvailable && !isGliding, onChange: changeHistory
-        )
+    /// At the bottom, so that the bar at the top is the same as over the grid.
+    private var controls: some View {
+        ZStack {
+            CanvasHistoryButton(
+                history: appState.canvasHistory[spaceId] ?? CanvasHistory(), isAvailable: showsControls,
+                onChange: changeHistory
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if showsControls {
+                Button(action: tidyUp) { CanvasFloatingLabel(title: "Tidy Up") }
+                    .modifier(CanvasFloatingButtonStyle(shape: .capsule))
+                    .transition(.opacity)
+            }
+            CanvasShowAllButton(camera: camera, isAvailable: showsControls, action: showAll)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .animation(.easeOut(duration: 0.2), value: showsControls)
         .padding(.leading, insets.leading + 16)
+        .padding(.trailing, insets.trailing + 16)
         .padding(.bottom, insets.bottom + 12)
     }
 
@@ -197,7 +214,10 @@ struct SpaceCanvasView: View {
     private func resizeCamera() {
         // The bars change size on the way back to the grid, and the pictures shouldn't follow.
         guard !isLeaving else { return }
-        camera.resize(to: globalFrame.size, insets: insets)
+        // A fitted canvas stays clear of the buttons at the bottom.
+        var clear = insets
+        clear.bottom += 56
+        camera.resize(to: globalFrame.size, insets: clear)
         // The title shrinks when the canvas opens. The pictures wait in their grid places.
         if gridRects != nil, !isGliding { gridRects = currentGridRects() }
         openIfReady()
@@ -663,26 +683,37 @@ private struct CanvasHistoryButton: View {
     }
 }
 
+/// A symbol in a circle, or a title in a capsule.
 private struct CanvasFloatingLabel: View {
     let title: String
-    let systemImage: String
+    var systemImage: String?
 
     var body: some View {
-        let label = Label(title, systemImage: systemImage)
-            .labelStyle(.iconOnly)
-            .font(.body.weight(.medium))
         if #available(iOS 26, *) {
-            label.frame(width: 30, height: 30)
+            label.frame(minWidth: 30, minHeight: 30)
         } else {
-            label.frame(width: 44, height: 44).background(.regularMaterial, in: .circle)
+            label.frame(minWidth: 44, minHeight: 44).background(.regularMaterial, in: .capsule)
         }
+    }
+
+    private var label: some View {
+        Group {
+            if let systemImage {
+                Label(title, systemImage: systemImage).labelStyle(.iconOnly)
+            } else {
+                Text(title).padding(.horizontal, 8)
+            }
+        }
+        .font(.body.weight(.medium))
     }
 }
 
 private struct CanvasFloatingButtonStyle: ViewModifier {
+    var shape: ButtonBorderShape = .circle
+
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            content.buttonStyle(.glass).buttonBorderShape(.circle)
+            content.buttonStyle(.glass).buttonBorderShape(shape)
         } else {
             content.buttonStyle(.plain)
         }

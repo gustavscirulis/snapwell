@@ -96,7 +96,8 @@ Tidy Up (`CanvasGeometry.tidied`) finds groups by the gaps between items and fit
 place, trying every way to divide groups of up to 12. On the Mac its toolbar buttons are in `ContentView`,
 through `CanvasToolbarState`, so that they come before the grid and canvas switch. On iOS all touches go
 through one UIKit view (`CanvasTouchView`), because SwiftUI gestures can't tell one finger on a picture
-(moves it) from two fingers (pan and zoom the canvas).
+(moves it) from two fingers (pan and zoom the canvas). It also turns off swiping back while the canvas is
+on screen, and Tidy Up, Undo and Show All float at the bottom.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while

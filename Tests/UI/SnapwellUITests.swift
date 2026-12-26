@@ -807,7 +807,7 @@ final class SnapwellUITests: XCTestCase {
         waitForStillFrame(card)
         XCTAssertEqual(card.frame.minY, start.minY, accuracy: 3)
 
-        app.navigationBars.buttons["Tidy Up"].tap()
+        app.buttons["Tidy Up"].tap()
         waitForStillFrame(card)
         captureGridScreenshot("Canvas after Tidy Up")
 
@@ -821,10 +821,25 @@ final class SnapwellUITests: XCTestCase {
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 30), .completed)
 
+        // Swiping right moves the canvas, and doesn't go back.
+        for start in [0.01, 0.4] {
+            let finger = app.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.75))
+            finger.press(forDuration: 0.05, thenDragTo: finger.withOffset(CGVector(dx: 220, dy: 0)),
+                         withVelocity: .fast, thenHoldForDuration: 0)
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            XCTAssertTrue(app.navigationBars.buttons["Grid"].isHittable)
+        }
+        captureGridScreenshot("Canvas after swiping right")
+
         app.navigationBars.buttons["Grid"].tap()
         XCTAssertTrue(app.navigationBars.buttons["Canvas"].waitForExistence(timeout: 30))
         waitForStillFrame(card)
         captureGridScreenshot("Back in the grid")
+
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.75))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: 300, dy: 0)),
+                   withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(app.navigationBars.buttons["Canvas"].waitForNonExistence(timeout: 10))
     }
     #endif
 

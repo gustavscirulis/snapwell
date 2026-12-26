@@ -34,7 +34,6 @@ struct SpaceDetailView<AddMenu: View>: View {
     @Environment(AppState.self) private var appState
     @Environment(\.displayScale) private var displayScale
     @State private var canvasStore = SpaceCanvasStore.shared
-    @State private var canvasToolbar = CanvasToolbarState()
     @State private var gridPlace = GridPlace()
     @State private var isLeavingCanvas = false
     @State private var entersFromGrid = false
@@ -89,12 +88,8 @@ struct SpaceDetailView<AddMenu: View>: View {
         }
         .navigationTitle(space?.name ?? "Space")
         .navigationBarTitleDisplayMode(showsCanvas ? .inline : .large)
+        .modifier(CanvasBarBackground(isCanvas: showsCanvas))
         .toolbar {
-            if showsCanvas, canvasToolbar.isAvailable {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Tidy Up", systemImage: "rectangle.3.group") { canvasToolbar.requested = .tidyUp }
-                }
-            }
             if !spaceItems.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(
@@ -132,7 +127,6 @@ struct SpaceDetailView<AddMenu: View>: View {
             items: spaceItems,
             spaces: spaces,
             insets: geo.safeAreaInsets,
-            toolbar: canvasToolbar,
             gridFrames: {
                 // On the way back the grid is a new one, scrolled to its top.
                 let top = isLeavingCanvas ? gridPlace.restingTop : entersFromGrid ? gridPlace.top : nil
@@ -152,5 +146,19 @@ struct SpaceDetailView<AddMenu: View>: View {
         )
         .transition(.opacity)
         .zIndex(1)
+    }
+}
+
+/// Before iOS 26 a bar gets its background from a scroll view, and the canvas isn't one. Since then
+/// the canvas fades out under the bar itself.
+private struct CanvasBarBackground: ViewModifier {
+    let isCanvas: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content
+        } else {
+            content.toolbarBackground(isCanvas ? .visible : .automatic, for: .navigationBar)
+        }
     }
 }
