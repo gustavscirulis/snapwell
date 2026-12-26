@@ -137,7 +137,7 @@ struct MCPSettingsTab: View {
 
 /// What the MCP tab shows for one app.
 private struct Connection: Equatable {
-    let app: AIAppActivity.App
+    private(set) var app: AIAppActivity.App
     /// A setup hint or an error, shown in place of the last use.
     var message: String?
     private var connected: Date?
