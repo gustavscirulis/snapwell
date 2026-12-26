@@ -5,7 +5,7 @@ import ImageIO
 import SwiftData
 import UniformTypeIdentifiers
 
-/// Library lookups for AI apps, adding new media and organising Spaces. Never deletes anything.
+/// Library lookups for AI apps, adding new media and organising Spaces. Never deletes items.
 @MainActor
 final class LibraryBridgeService {
     /// Claude limits a whole tool result to about 150,000 characters. Base64 adds a third.
@@ -58,6 +58,7 @@ final class LibraryBridgeService {
             case .add: return try await addMedia(request.arguments)
             case .updateSpaces: return try await updateSpaces(request.arguments)
             case .createSpace: return try await createSpace(request.arguments)
+            case .deleteSpace: return try await deleteSpace(request.arguments)
             }
         } catch let error as LookupError {
             return .failure(error.message)
@@ -171,8 +172,10 @@ final class LibraryBridgeService {
             return try json(QueueFolder(
                 status: "nothing_added",
                 queueFolder: folder.hasPrefix(home) ? "~/" + folder.dropFirst(home.count) : folder,
-                note: "Copy image, GIF or video files into this folder. Snapwell adds each one within a few "
-                    + "seconds while it is open, then removes the copy. A file that stays there couldn't be added."))
+                note: "Copy image, GIF or video files into this folder, including the original file of an image "
+                    + "attached to the chat. Snapwell adds each one within a few seconds while it is open, then "
+                    + "removes the copy. A file that stays there couldn't be added. "
+                    + "To put it in a space, find it with search_references, then use update_spaces."))
         }
         guard let url = URL(string: link), url.scheme?.lowercased() == "https" else {
             throw LookupError(message: "Provide a public https:// link to an image, GIF or video, or to an X post.")
@@ -283,6 +286,23 @@ final class LibraryBridgeService {
         return try json(SpaceCreated(status: "created", space: SpaceSummary(space)))
     }
 
+    /// Removes only the Space. Its items stay in the library.
+    private func deleteSpace(_ arguments: LibraryBridgeRequest.Arguments) async throws -> LibraryBridgeResponse {
+        guard let name = arguments.space, !name.isEmpty else {
+            throw LookupError(message: "Provide the space to delete.")
+        }
+        try await syncBeforeSaving([spacesURL])
+        try requireCurrentSpaces()
+        let space = try space(named: name)
+
+        let deleted = DeletedSpaceInfo(space)
+        try MetadataSidecarService(storage: storage).removeSpace(space, from: context) { try saveOrRollback() }
+        NotificationCenter.default.post(name: .libraryBridgeDeletedSpace, object: deleted)
+        return try json(SpaceDeleted(
+            status: "deleted", name: deleted.name, itemsKept: deleted.itemIds.count,
+            note: "The items are still in the library. The user can undo this in Snapwell with Command-Z while its library window stays open."))
+    }
+
     /// Saving rewrites whole files from the store, which must first hold every change another device
     /// made to them. Callers must not suspend between this and saving.
     private func syncBeforeSaving(_ files: [URL]) async throws {
@@ -358,6 +378,13 @@ final class LibraryBridgeService {
     private struct SpaceCreated: Encodable {
         let status: String
         let space: SpaceSummary
+    }
+
+    private struct SpaceDeleted: Encodable {
+        let status: String
+        let name: String
+        let itemsKept: Int
+        let note: String
     }
 
     // MARK: - Images
@@ -622,4 +649,6 @@ struct LibraryBridgeSpaceChange: Sendable {
 extension Notification.Name {
     /// The object is an array of `LibraryBridgeSpaceChange`, empty when only a Space was created.
     static let libraryBridgeChangedSpaces = Notification.Name("libraryBridgeChangedSpaces")
+    /// The object is the `DeletedSpaceInfo` that Undo needs.
+    static let libraryBridgeDeletedSpace = Notification.Name("libraryBridgeDeletedSpace")
 }

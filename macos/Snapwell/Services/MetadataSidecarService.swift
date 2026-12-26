@@ -313,6 +313,20 @@ final class MetadataSidecarService: Sendable {
         )
     }
 
+    /// Deletes the Space and takes its items out of it. The items stay in the library.
+    @MainActor
+    func removeSpace(_ space: Space, from context: ModelContext, save: () throws -> Void) rethrows {
+        let id = space.id
+        let changes = space.items.map { (item: $0, previous: $0.orderedSpaceIDs) }
+        for change in changes { change.item.removeSpace(id: id) }
+        context.delete(space)
+        try save()
+        deleteSpace(id: id, from: context)
+        for change in changes {
+            writeSpaceMembership(for: change.item, previous: change.previous)
+        }
+    }
+
     @MainActor
     func writeAllSpaceGuidance(_ text: String?, isEnabled: Bool, from context: ModelContext) {
         SidecarWriteService.writeAllSpaceGuidance(

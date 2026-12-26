@@ -405,6 +405,9 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .libraryBridgeChangedSpaces)) { notification in
             handleSpacesChangedByAIApp(notification.object as? [LibraryBridgeSpaceChange] ?? [])
         }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryBridgeDeletedSpace)) { notification in
+            if let info = notification.object as? DeletedSpaceInfo { handleSpaceDeletedByAIApp(info) }
+        }
         .task {
             for await _ in NotificationCenter.default.notifications(named: .willResetAllData) {
                 handleResetAllData()
@@ -1077,18 +1080,7 @@ struct ContentView: View {
         guard let space = spaces.first(where: { $0.id == info.id }) else { return }
         spaceIconCoordinator.cancel(spaceID: info.id)
 
-        let freshSnapshot = DeletedSpaceInfo(
-            id: space.id,
-            name: space.name,
-            order: space.order,
-            createdAt: space.createdAt,
-            customPrompt: space.customPrompt,
-            useCustomPrompt: space.useCustomPrompt,
-            hideFromAllMedia: space.hideFromAllMedia,
-            symbolName: space.symbolName,
-            isSymbolManuallySelected: space.isSymbolManuallySelected,
-            itemIds: space.items.map(\.id)
-        )
+        let freshSnapshot = DeletedSpaceInfo(space)
         appState.pushUndoBatch(.spaceDeletion(freshSnapshot))
 
         if appState.activeSpaceId == space.id {
@@ -1117,18 +1109,7 @@ struct ContentView: View {
         guard let space = spaces.first(where: { $0.id == id }) else { return }
         spaceIconCoordinator.cancel(spaceID: id)
 
-        let snapshot = DeletedSpaceInfo(
-            id: space.id,
-            name: space.name,
-            order: space.order,
-            createdAt: space.createdAt,
-            customPrompt: space.customPrompt,
-            useCustomPrompt: space.useCustomPrompt,
-            hideFromAllMedia: space.hideFromAllMedia,
-            symbolName: space.symbolName,
-            isSymbolManuallySelected: space.isSymbolManuallySelected,
-            itemIds: space.items.map(\.id)
-        )
+        let snapshot = DeletedSpaceInfo(space)
         appState.pushUndoBatch(.spaceDeletion(snapshot))
         appState.clearRedoStack()
 
@@ -1142,15 +1123,7 @@ struct ContentView: View {
     }
 
     private func removeSpace(_ space: Space) {
-        let id = space.id
-        let changes = space.items.map { (item: $0, previous: $0.orderedSpaceIDs) }
-        for change in changes { change.item.removeSpace(id: id) }
-        modelContext.delete(space)
-        modelContext.saveOrLog()
-        MetadataSidecarService.shared.deleteSpace(id: id, from: modelContext)
-        for change in changes {
-            MetadataSidecarService.shared.writeSpaceMembership(for: change.item, previous: change.previous)
-        }
+        MetadataSidecarService.shared.removeSpace(space, from: modelContext) { modelContext.saveOrLog() }
     }
 
     private func toggleHideFromAllMedia(_ id: String) {
@@ -1279,6 +1252,22 @@ struct ContentView: View {
                 )
             }
         }
+    }
+
+    /// The Space is already gone. Add Undo and leave it if it was open.
+    private func handleSpaceDeletedByAIApp(_ info: DeletedSpaceInfo) {
+        syncWatcher.beginLocalChange()
+        syncWatcher.endLocalChange()
+        spaceIconCoordinator.cancel(spaceID: info.id)
+        // Every window receives Undo, so only one may hold this deletion or it is restored twice.
+        if LibraryBridgeService.windowSyncs.keys.first == bridgeSyncID {
+            appState.pushUndoBatch(.spaceDeletion(info))
+            appState.clearRedoStack()
+        }
+        if appState.activeSpaceId == info.id {
+            appState.sidebarSelection = .all
+        }
+        appState.showToast("Deleted space \"\(info.name)\"")
     }
 
     /// The change is already saved. Match what the same edit in this window does: Undo,
