@@ -94,22 +94,36 @@ struct CloudProviderHTTPTests {
         #expect(try canonicalBody(fixture.requests.first) == canonicalBody(fixture.requests.last))
     }
 
-    @Test("Video transport and format retries spend the same four attempts")
-    func videoRetries() async throws {
-        let fixture = HTTPFixture(steps: [.failure(.timedOut), .response(200, Self.envelope(.gemini, text: "bad")),
-                                         .response(200, Self.envelope(.gemini)), .response(200, Self.envelope(.gemini))])
+    private static let video = #"{"imageContext":"A map turns.\n\nThen a form opens.","imageSummary":"World map","patterns":[{"name":"Map","confidence":0.9}],"chapters":[{"image":3,"title":"Sign up","detail":"A form opens"},{"image":1,"title":"World map","detail":"A map turns"},{"image":9,"title":"Nowhere","detail":""}]}"#
+
+    @Test("A video is one request with separate screens, and one answer about the whole", arguments: providers)
+    func wholeVideo(provider: AIProvider) async throws {
+        let fixture = HTTPFixture(steps: [.response(200, Self.envelope(provider, text: Self.video))])
         defer { fixture.close() }
-        let charge = VideoCharge(fingerprint: UUID().uuidString, mode: .balanced)
-        try await VideoCharge.$current.withValue(charge) {
-            let service = fixture.service()
-            _ = try await analyze(service, provider: .gemini)
-            _ = try await analyze(service, provider: .gemini)
-            do {
-                _ = try await analyze(service, provider: .gemini)
-                Issue.record("Fifth attempt was allowed")
-            } catch VideoCharge.Limit.exhausted {}
-        }
-        #expect(fixture.requests.count == 4)
+        let times = [2.0, 7.5, 12]
+        let request = VideoPrompt.request(images: ["b25l", "dHdv", "dGhyZWU="], times: times, duration: 20,
+                                          guidance: "Focus on maps", spaceContext: nil)
+        let (result, chapters) = try await fixture.service().describeVideo(
+            request, times: times, provider: provider, model: "test-model", apiKey: "fake-test-key")
+        #expect(result.imageSummary == "World map")
+        #expect(result.imageContext == "A map turns. Then a form opens.")
+        #expect(chapters.map(\.seconds) == [0, 12])
+        #expect(chapters.map(\.title) == ["World map", "Sign up"])
+        #expect(fixture.requests.count == 1)
+        let body = try #require(fixture.requests.first?.httpBody.flatMap { String(data: $0, encoding: .utf8) })
+        for text in ["b25l", "dHdv", "dGhyZWU=", "Focus on maps", "image 2 at 0:07.5"] { #expect(body.contains(text)) }
+    }
+
+    @Test("A video answer without usable chapters is asked for once more, then reported")
+    func unusableVideoAnswer() async throws {
+        let fixture = HTTPFixture(steps: [.response(200, Self.envelope(.openai)), .response(200, Self.envelope(.openai))])
+        defer { fixture.close() }
+        let request = VideoPrompt.request(images: ["b25l"], times: [0], duration: 5, guidance: nil, spaceContext: nil)
+        do {
+            _ = try await fixture.service().describeVideo(request, times: [0], provider: .openai, model: "test-model", apiKey: "fake-test-key")
+            Issue.record("Expected an unusable answer")
+        } catch AIAnalysisService.AnalysisError.invalidAnalysisFormat {}
+        #expect(fixture.requests.count == 2)
     }
 
     @Test("Timeout recovers without changing the model or image")

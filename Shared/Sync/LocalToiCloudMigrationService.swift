@@ -195,7 +195,9 @@ enum LocalToiCloudMigrationService {
         guard hasNewerAnalysis || describesRemote || fillsMissingMetadata else { return }
         if hasNewerAnalysis {
             // Analysis timestamps do not establish ownership of remotely edited spaces/source fields.
-            for key in ["imageContext", "imageSummary", "patterns", "moments", "analyzedAt"] { remote[key] = local[key] }
+            for key in ["imageContext", "imageSummary", "patterns", "analyzedAt"] { remote[key] = local[key] }
+            // Versions without moments drop them when they analyze a video again.
+            if let moments = local["moments"] { remote["moments"] = moments }
             let merged = localAnalysis.keepingDescription(of: remoteAnalysis)
             if merged != localAnalysis { merged.write(to: &remote) }
         } else if describesRemote {

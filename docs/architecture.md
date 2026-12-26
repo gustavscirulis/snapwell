@@ -57,19 +57,19 @@ curves and the shrink/fade fallback for an offscreen return target remain in pla
 **Video moments** start with a local scan of up to 600 low-resolution frames.
 Isolated large visual changes mark cuts. Motion after a pause marks a new interaction.
 Continuous movement and still scenes have no periodic boundaries. Up to 48 sections get on-device text recognition on four-frame sheets.
-Near-identical sheets reuse recognized text. Local uses Apple Intelligence when available.
-Balanced selects the opening and strongest changes for up to four cloud attempts.
-Detailed runs locally until confirmed for an item and allows up to sixteen attempts total.
-Each device reserves a configurable estimate in US cents before each video request,
-including retries. The atomic Application Support ledger tracks lifetime attempts and
-estimated cost by file digest plus a UTC calendar month total across videos. These
-are request limits based on estimates, not a guarantee of provider billing.
-Cloud labels are cached per file digest, timing, provider, model and guidance.
-Redo Analysis reuses completed labels while available in the device cache.
+Near-identical sheets reuse recognized text.
+
+AI sees up to `VideoScreens.limit` single frames per video (the "Screens per video" setting, 0 to 16,
+4 by default), sent in one request with their times. `VideoSampler.keyTimes` lists the opening and the
+strongest changes first, then the times furthest from those. Frames that look like a neighbour are skipped.
+Don't combine frames into one image for this: models describe the collage instead of the video. The answer
+is a title, one description of the whole video and chapters, which start only where the scene or task changes.
+`VideoSampler.moments` attaches chapters to the local sections they start in.
+With 0 screens or no API key, only scenes and text are found, plus Apple Intelligence when available,
+which sees one frame at a time. A provider that fails or answers unusably leaves an error to retry.
+Redo Analysis replaces earlier chapters. An on-device pass only adds to them.
 Sampling can miss subtle or brief events, especially in long recordings. Existing analysis
 is preserved until the user chooses Redo Analysis from the item menu or guidance changes.
-If the provider fails before labeling any scene, the video shows an error and can be retried.
-Attempts that never reached the provider are not counted.
 
 An on-device pass can save moments with an empty description. `SavedAnalysis` and
 `AnalysisResult.reconciled` hold the merge rule for sidecar writes, sync and migration: the newer
@@ -81,14 +81,18 @@ Both apps persist the optional `moments` array (seconds, title, detail, keywords
 parent analysis, including in deferred sidecar edits. Whole-video search includes the
 moment text. Opening a result starts at the first interval containing every query term.
 Matches spanning intervals and semantic-only results open normally. The scrubber groups
-related action titles and keeps distinct scene cuts. It ignores raw OCR headings
+related action titles and ignores unnamed scenes when any are named. It ignores raw OCR headings
 from older analyses and stores newly recognized text only as search terms.
 Chapter spacing limits clutter without creating periodic boundaries. Search markers
 retain exact interval times, including within a chapter. Tap a marker to jump to the
 match, select a segment to jump to its start or drag for continuous seeking.
-Video metadata displays one short opening sentence, a horizontally scrolling strip of chapter previews and four tags by default.
-Previews use local frames from the playing asset. Selecting a preview returns to the player at the same boundary used on the scrubber. Detailed mode confirms cloud requests through Redo Analysis. Full descriptions
-remain indexed.
+Video metadata displays the description, a horizontally scrolling strip of chapter previews and four tags by default.
+Previews use local frames from the playing asset. Selecting a preview returns to the player at the same boundary used on the scrubber. Analyses from
+before the single request hold a paragraph per sample. Only the first is shown and all remain indexed.
+
+**Analysis states**: `MediaItem.analysisPhase` drives the details in full screen on both apps, with the
+views in `Shared/AnalysisStatus.swift`. Placeholders appear only when there is nothing to show yet. Existing
+details stay readable during another analysis, and a failure says why and offers Try Again.
 
 **Apple Intelligence analysis**: `AIProvider.appleIntelligence` persists as `apple_intelligence` with the fixed model identifier `system`. `SystemAppleIntelligenceAnalyzer` is an injectable boundary around Foundation Models availability and vision prompting. On SDK 27 it passes `CGImage` attachments to `LanguageModelSession` and maps a generated structured response into the existing `AnalysisResult`; older SDKs compile the unavailable adapter while deployment targets remain iOS 17 and macOS 15. The adapter bypasses Base64 encoding, API keys, model discovery, HTTP, and network retries.
 

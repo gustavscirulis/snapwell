@@ -36,23 +36,31 @@ final class OllamaClient: Sendable {
     }
 
     func analyze(model: String, prompt: String, base64Image: String) async throws -> String {
+        try await analyze(model: model, request: AnalysisRequest(prompt: prompt, images: [base64Image]))
+    }
+
+    func analyze(model: String, request analysis: AnalysisRequest) async throws -> String {
         var request = URLRequest(url: endpoint("api/chat"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 120
+        let count = analysis.images.count
+        request.timeoutInterval = 120 + 30 * Double(count - 1)
+        var options: [String: Any] = ["temperature": 0]
+        // Ollama silently drops input that doesn't fit its default context window.
+        if count > 1 { options["num_ctx"] = 4096 + 1536 * count }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "model": model,
             "messages": [
-                ["role": "system", "content": prompt],
+                ["role": "system", "content": analysis.prompt],
                 [
                     "role": "user",
-                    "content": "Analyze this image.",
-                    "images": [base64Image]
+                    "content": analysis.userText,
+                    "images": analysis.images
                 ]
             ],
             "stream": false,
-            "format": Self.analysisSchema,
-            "options": ["temperature": 0]
+            "format": analysis.schema ?? Self.analysisSchema,
+            "options": options
         ])
 
         let data = try await perform(request)

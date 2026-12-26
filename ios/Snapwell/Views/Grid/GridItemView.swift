@@ -348,15 +348,6 @@ struct GridItemView: View {
 
 // MARK: - Shimmer Text
 
-private enum ShimmerConfig {
-    static let cycle: Double = 1.5     // seconds per sweep
-    static let bandHalf: CGFloat = 0.4 // half-width of bright band
-    static let rangeStart: CGFloat = -0.6
-    static let rangeEnd: CGFloat = 1.6
-    static let baseBrightness: CGFloat = 0.5
-    static let peakBrightness: CGFloat = 1.0
-}
-
 struct ShimmerText: View {
     let text: String
 
@@ -365,32 +356,8 @@ struct ShimmerText: View {
     }
 
     var body: some View {
-        if UIAccessibility.isReduceMotionEnabled {
-            Text(text)
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.7))
-        } else {
-            TimelineView(.animation) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                    .truncatingRemainder(dividingBy: ShimmerConfig.cycle)
-                    / ShimmerConfig.cycle
-                let phase = t * (ShimmerConfig.rangeEnd - ShimmerConfig.rangeStart)
-                    + ShimmerConfig.rangeStart
-
-                Text(text)
-                    .font(.caption2)
-                    .foregroundStyle(
-                        .linearGradient(
-                            colors: [
-                                .white.opacity(ShimmerConfig.baseBrightness),
-                                .white.opacity(ShimmerConfig.peakBrightness),
-                                .white.opacity(ShimmerConfig.baseBrightness),
-                            ],
-                            startPoint: .init(x: phase - ShimmerConfig.bandHalf, y: 0.5),
-                            endPoint: .init(x: phase + ShimmerConfig.bandHalf, y: 0.5)
-                        )
-                    )
-            }
-        }
+        Text(text)
+            .font(.caption2)
+            .shimmer(.white)
     }
 }

@@ -1,155 +1,228 @@
-import CryptoKit
+import AVFoundation
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import Vision
 
-enum VideoMode: String, CaseIterable, Sendable {
-    case local, balanced, detailed
+/// The most screens of one video that AI may look at. 0 keeps videos on this device.
+enum VideoScreens {
+    static let key = "videoScreens"
+    static let range = 0...16
+    static let standard = 4
 
-    @TaskLocal static var approvedIDs: Set<String> = []
-    static func effective(for id: String) -> Self {
-        let mode = Self(rawValue: UserDefaults.standard.string(forKey: "videoMode") ?? "") ?? .balanced
-        return mode == .detailed && !approvedIDs.contains(id) ? .local : mode
+    static var limit: Int {
+        let saved = UserDefaults.standard.object(forKey: key) as? Int ?? standard
+        return min(range.upperBound, max(range.lowerBound, saved))
+    }
+}
+
+/// What to send to a provider in one request. Nil values use the defaults for a single image.
+struct AnalysisRequest {
+    let prompt: String
+    let images: [String]
+    var userText = "Analyze this image."
+    var outputTokens: Int?
+    var schema: [String: Any]?
+
+    var openAIContent: [[String: Any]] {
+        [["type": "text", "text": userText]] + images.map { image -> [String: Any] in
+            ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + image]]
+        }
     }
 
-    var requestLimit: Int {
-        switch self {
-        case .local: 0
-        case .balanced: 4
-        case .detailed: 16
+    var anthropicContent: [[String: Any]] {
+        images.map { image -> [String: Any] in
+            ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": image]]
+        } + [["type": "text", "text": userText]]
+    }
+
+    var geminiParts: [[String: Any]] {
+        [["text": userText]] + images.map { image -> [String: Any] in
+            ["inlineData": ["mimeType": "image/jpeg", "data": image]]
         }
     }
 }
 
-struct VideoAllowance: Sendable {
-    let estimate: Int
-    let video: Int
-    let monthly: Int
+/// The question asked about a whole video, and how to read the answer.
+enum VideoPrompt {
+    struct Chapter: Decodable {
+        /// Position of the first screen that belongs to the chapter, from 1.
+        let image: Int
+        let title: String
+        let detail: String
+    }
 
-    static var current: Self {
-        func cents(_ key: String, _ fallback: Int) -> Int {
-            min(100_000, max(0, UserDefaults.standard.object(forKey: key) as? Int ?? fallback))
+    static func request(images: [String], times: [Double], duration: Double,
+                        guidance: String?, spaceContext: String?) -> AnalysisRequest {
+        let focus = guidance?.isEmpty == false ? guidance! : AIAnalysisService.defaultGuidance
+        var prompt = """
+        You are an expert video analyst. You get still images from one video, in the order they appear.
+        Work out what happens between them and describe the video as a whole.
+
+        <output_format>
+        Return a JSON object with this structure:
+        {
+          "imageContext": "Description of the whole video",
+          "imageSummary": "Title of the whole video",
+          "patterns": [
+            {"name": "Element Name", "confidence": 0.95}
+          ],
+          "chapters": [
+            {"image": 1, "title": "Chapter title", "detail": "What happens in it"}
+          ]
         }
-        return Self(estimate: max(1, cents("videoEstimate", 2)), video: cents("videoLimit", 32),
-                    monthly: cents("videoMonthly", 200))
+        </output_format>
+
+        <rules>
+        - imageSummary: 2 to 6 words that name the main subject or task of the whole video, such as "Filter search results"
+        - imageContext: a detailed description, as thorough as for a single image. Open with one sentence on what the video shows and what happens in it. Then follow it from start to finish: the scenes or screens, the components in them, and every interaction, animation and transition. Write one paragraph
+        - The person sees a video, not these images. Never mention the images, how many there are, or how they are arranged
+        - If the images look alike, the video shows one scene that barely changes. Describe that scene once
+        - chapters: start one only where the scene, subject or task clearly changes. The first starts at image 1. A video that stays on one scene or task has one chapter
+        - chapters.image: the number of the first image that belongs to the chapter
+        - chapters.title: 2 to 6 words that name the scene or task, different for every chapter. Never quote captions, fragments of text or button labels
+        - chapters.detail: one or two sentences on what happens
+        - Pattern names: 1-2 words, title case, not duplicating imageSummary. Up to 6, ordered by confidence (0.8–1.0)
+        - Describe only what is visible. Do not invent gestures
+        - Respond with valid JSON only — no markdown, code blocks, or explanations
+        </rules>
+        <analysis_focus>
+        \(focus)
+        </analysis_focus>
+        """
+        if let spaceContext, !spaceContext.isEmpty { prompt += "\n\n" + spaceContext }
+        let positions = times.enumerated().map { "image \($0.offset + 1) at \(clock($0.element))" }.joined(separator: ", ")
+        return AnalysisRequest(prompt: prompt, images: images,
+                               userText: "Describe this video. It lasts \(clock(duration)): \(positions).",
+                               outputTokens: 1600 + 150 * images.count, schema: schema)
     }
 
-    func maximum(_ mode: VideoMode) -> Int {
-        min(mode.requestLimit, min(video, monthly) / estimate)
+    private static func clock(_ seconds: Double) -> String {
+        VideoMoment(seconds: seconds, title: "", detail: "", keywords: "").timestamp
     }
-}
 
-struct VideoCharge: Sendable {
-    @TaskLocal static var current: Self?
-    let fingerprint: String
-    let mode: VideoMode
+    static var schema: [String: Any] {
+        var schema = AIAnalysisService.analysisJSONSchema
+        var properties = schema["properties"] as? [String: Any] ?? [:]
+        properties["chapters"] = [
+            "type": "array",
+            "items": [
+                "type": "object",
+                "additionalProperties": false,
+                "properties": ["image": ["type": "integer"], "title": ["type": "string"], "detail": ["type": "string"]],
+                "required": ["image", "title", "detail"]
+            ] as [String: Any]
+        ] as [String: Any]
+        schema["properties"] = properties
+        schema["required"] = ["imageContext", "imageSummary", "patterns", "chapters"]
+        return schema
+    }
 
-    struct Ledger: Codable {
-        var month = ""
-        var spent = 0
-        var costs = [String: Int]()
-        var attempts = [String: Int]()
-
-        mutating func reserve(_ charge: VideoCharge, month: String, allowance: VideoAllowance) -> Bool {
-            if self.month != month {
-                self.month = month
-                spent = 0
-            }
-            let key = charge.fingerprint
-            guard attempts[key, default: 0] < charge.mode.requestLimit,
-                  costs[key, default: 0] + allowance.estimate <= allowance.video,
-                  spent + allowance.estimate <= allowance.monthly else { return false }
-            attempts[key, default: 0] += 1
-            costs[key, default: 0] += allowance.estimate
-            spent += allowance.estimate
-            return true
+    /// Chapters in time order, with the first one at the opening. A missing or unusable list is an error.
+    static func chapters(in text: String, times: [Double]) throws -> [VideoMoment] {
+        struct Answer: Decodable { let chapters: [Chapter] }
+        let answer = try JSONDecoder().decode(Answer.self, from: AIAnalysisService.responseJSON(text))
+        var seen = Set<Int>()
+        let chapters = answer.chapters
+            .filter { times.indices.contains($0.image - 1) && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .sorted { $0.image < $1.image }
+            .filter { seen.insert($0.image).inserted }
+        guard !chapters.isEmpty else { throw CocoaError(.coderValueNotFound) }
+        return chapters.enumerated().map { index, chapter in
+            let title = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let detail = chapter.detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return VideoMoment(seconds: index == 0 ? 0 : times[chapter.image - 1], title: title,
+                               detail: detail.isEmpty ? title : detail, keywords: "")
         }
-
-        mutating func release(_ charge: VideoCharge, month: String, allowance: VideoAllowance) {
-            let key = charge.fingerprint
-            attempts[key] = max(0, attempts[key, default: 0] - 1)
-            costs[key] = max(0, costs[key, default: 0] - allowance.estimate)
-            if self.month == month { spent = max(0, spent - allowance.estimate) }
-        }
-    }
-
-    enum Limit: Error { case exhausted }
-
-    // Persist before dispatch. Timeouts and malformed responses may still be billed.
-    @MainActor func reserve() throws {
-        try Task.checkCancellation()
-        let selected = VideoMode(rawValue: UserDefaults.standard.string(forKey: "videoMode") ?? "") ?? .balanced
-        guard selected == mode else { throw Limit.exhausted }
-        try Self.updateLedger { ledger, month in
-            guard ledger.reserve(self, month: month, allowance: .current) else { throw Limit.exhausted }
-        }
-    }
-
-    /// Give back an attempt that never reached the provider.
-    @MainActor func release(after error: Error) {
-        let neverSent: Set<URLError.Code> = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed]
-        guard let code = (error as? URLError)?.code, neverSent.contains(code) else { return }
-        try? Self.updateLedger { ledger, month in
-            ledger.release(self, month: month, allowance: .current)
-        }
-    }
-
-    @MainActor private static func updateLedger(_ change: (inout Ledger, String) throws -> Void) throws {
-        let root = AutomationEnvironment.isEnabled ? AutomationEnvironment.rootURL : URL.applicationSupportDirectory
-        let folder = root.appendingPathComponent("Snapwell/VideoBudget")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent("requests.json")
-        var ledger: Ledger
-        do {
-            ledger = try JSONDecoder().decode(Ledger.self, from: Data(contentsOf: url))
-        } catch CocoaError.fileReadNoSuchFile {
-            ledger = Ledger()
-        }
-        try change(&ledger, String(Date.now.ISO8601Format().prefix(7)))
-        try JSONEncoder().encode(ledger).write(to: url, options: .atomic)
-    }
-}
-
-struct VideoLabel: Codable {
-    let title: String
-    let detail: String
-    let patterns: [PatternTag]
-}
-
-struct VideoCheckpoint {
-    let directory: URL
-    let fingerprint: String
-
-    init(url: URL, provider: String, model: String, guidance: String, context: String?) throws {
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        var hash = SHA256()
-        while let block = try file.read(upToCount: 1 << 20), !block.isEmpty {
-            try Task.checkCancellation()
-            hash.update(data: block)
-        }
-        fingerprint = hash.finalize().map { String(format: "%02x", $0) }.joined()
-        let config = try JSONEncoder().encode(["v1", fingerprint, provider, model, guidance, context ?? ""])
-        let key = SHA256.hash(data: config).map { String(format: "%02x", $0) }.joined()
-        let root = AutomationEnvironment.isEnabled ? AutomationEnvironment.rootURL : URL.cachesDirectory
-        directory = root.appendingPathComponent("Snapwell/VideoLabels/" + key)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    }
-
-    func url(for section: VideoSampler.Section) -> URL {
-        directory.appendingPathComponent(section.samples.map { String($0.bitPattern) }.joined(separator: "-") + ".json")
-    }
-
-    func read(_ section: VideoSampler.Section) -> VideoLabel? {
-        guard let data = try? Data(contentsOf: url(for: section)) else { return nil }
-        return try? JSONDecoder().decode(VideoLabel.self, from: data)
-    }
-
-    func save(_ label: VideoLabel, for section: VideoSampler.Section) throws {
-        try JSONEncoder().encode(label).write(to: url(for: section), options: .atomic)
     }
 }
 
 extension VideoSampler {
+    /// Times worth showing to AI, most useful first: each distinct part of the video once it has
+    /// settled, strongest changes first, then the times furthest from those already listed.
+    static func keyTimes(_ sections: [Section], duration: Double) -> [Double] {
+        let spacing = min(12, max(1, duration / 10))
+        var starts = [Double](), times = [Double]()
+        for section in sections.sorted(by: { $0.priority < $1.priority }) {
+            if section.start > 0 && duration - section.start < spacing * 0.6 { continue }
+            guard starts.allSatisfy({ abs(section.start - $0) >= spacing }) else { continue }
+            starts.append(section.start)
+            times.append(section.samples[2])
+        }
+        var rest = sections.flatMap(\.samples)
+        while times.count < 4 * VideoScreens.range.upperBound {
+            func distance(_ time: Double) -> Double { times.map { abs($0 - time) }.min() ?? .infinity }
+            guard let next = rest.max(by: { distance($0) < distance($1) }), distance(next) >= 0.4 else { break }
+            times.append(next)
+            rest.removeAll { $0 == next }
+        }
+        return times
+    }
+
+    /// Up to `limit` single frames in time order. Frames that look like a neighbour are left out.
+    static func keyFrames(asset: AVAsset, sections: [Section], duration: Double, limit: Int) async throws -> [(seconds: Double, image: CGImage)] {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1024, height: 1024)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        var frames: [(seconds: Double, image: CGImage, pixels: [UInt8])] = []
+        for seconds in keyTimes(sections, duration: duration) where frames.count < limit {
+            let index = sections.lastIndex { $0.start <= seconds } ?? 0
+            let end = index + 1 < sections.count ? sections[index + 1].start : duration
+            guard let image = try await frame(generator, at: seconds, from: sections[index].start, to: end),
+                  let pixels = thumbnail(image) else { continue }
+            let position = frames.firstIndex { $0.seconds > seconds } ?? frames.count
+            let neighbours = [position - 1, position].filter(frames.indices.contains)
+            guard neighbours.allSatisfy({ difference(frames[$0].pixels, pixels) >= 0.009 }) else { continue }
+            frames.insert((seconds, image, pixels), at: position)
+        }
+        return frames.map { ($0.seconds, $0.image) }
+    }
+
+    /// The frame at a time, or the closest one in the interval. A track can start late or have gaps.
+    static func frame(_ generator: AVAssetImageGenerator, at seconds: Double, from start: Double, to end: Double) async throws -> CGImage? {
+        try Task.checkCancellation()
+        let time = CMTime(seconds: seconds, preferredTimescale: 600)
+        if let image = try? await generator.image(at: time).image { return image }
+        try Task.checkCancellation()
+        generator.requestedTimeToleranceBefore = CMTime(seconds: seconds - start, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: max(0, end - seconds - 1.0 / 600), preferredTimescale: 600)
+        defer {
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+        }
+        let image = try? await generator.image(at: time).image
+        try Task.checkCancellation()
+        return image
+    }
+
+    static func base64JPEG(_ image: CGImage) -> String? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? (data as Data).base64EncodedString() : nil
+    }
+
+    /// Chapters name the part of the video they start in. Every part keeps its recognized text for search.
+    static func moments(sections: [Section], lines: [[String]], chapters: [VideoMoment]) -> [VideoMoment] {
+        var moments = sections.enumerated().map { index, section in
+            VideoMoment(seconds: section.start,
+                        title: "\(section.isCut || index == 0 ? "Scene" : "Interaction") \(index + 1)",
+                        detail: "", keywords: lines[index].joined(separator: " "))
+        }
+        for chapter in chapters {
+            let index = sections.lastIndex { $0.start <= chapter.seconds } ?? 0
+            if moments[index].detail.isEmpty {
+                moments[index] = VideoMoment(seconds: sections[index].start, title: chapter.title,
+                                             detail: chapter.detail, keywords: moments[index].keywords)
+            } else {
+                moments.append(chapter)
+            }
+        }
+        return moments.sorted { $0.seconds < $1.seconds }
+    }
+
     static func recognizedLines(_ image: CGImage) -> [String] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .fast

@@ -93,69 +93,100 @@ struct EmbeddedVideoMetadataTests {
         // The other device's own failed attempt must not start another one here.
         item.analysisResult = AnalysisResult.reconciled(scenes, analyzedAt: .distantFuture, with: attempt)
         #expect(!item.awaitsDescription)
+        // Nor may a provider that answered without a description start over with every sync.
+        let empty = AnalysisResult(imageContext: "", imageSummary: "", patterns: [], moments: scenes.moments,
+                                   analyzedAt: .distantPast, provider: "openai", model: "test")
+        item.analysisResult = AnalysisResult.reconciled(scenes, analyzedAt: .now, with: empty)
+        #expect(!item.awaitsDescription)
     }
 
-    @Test("An attempt that never reached the provider can be used again")
-    func releasedAttempt() {
-        let limits = VideoAllowance(estimate: 2, video: 2, monthly: 2)
-        let charge = VideoCharge(fingerprint: "a", mode: .balanced)
-        var ledger = VideoCharge.Ledger()
-        for _ in 0..<5 {
-            let allowed = ledger.reserve(charge, month: "2026-01", allowance: limits)
-            #expect(allowed)
-            ledger.release(charge, month: "2026-01", allowance: limits)
+    @Test("Redo Analysis replaces earlier chapters, and only a description beats newer scenes")
+    @MainActor func redoReplacesChapters() {
+        let old = VideoMoment(seconds: 8, title: "Second map", detail: "Four identical maps", keywords: "")
+        let prior = AnalysisResult(imageContext: "Four identical maps", imageSummary: "Maps", patterns: [], moments: [old],
+                                   provider: "openai", model: "test")
+        let map = VideoMoment(seconds: 0, title: "World map", detail: "A map turns", keywords: "")
+        let redone = AnalysisResult(imageContext: "A map turns", imageSummary: "World map", patterns: [], moments: [map],
+                                    provider: "openai", model: "test")
+        redone.preserveVideoLabels(from: prior)
+        #expect(redone.moments == [map])
+        #expect(redone.imageContext == "A map turns")
+
+        let scenes = AnalysisResult(imageContext: "", imageSummary: "Scene 1", patterns: [], moments: [], analyzedAt: .now,
+                                    provider: "synced", model: "icloud-sync")
+        #expect(redone.canReplace(scenes, readAt: nil))
+        #expect(!redone.canReplace(prior, readAt: .distantPast))
+        #expect(redone.canReplace(prior, readAt: prior.analyzedAt))
+        #expect(!scenes.canReplace(scenes, readAt: .distantPast))
+    }
+
+    @Test("Named chapters stand alone, without numbered ones between them")
+    func namedChapters() {
+        let map = VideoMoment(seconds: 0, title: "World map", detail: "A map turns", keywords: "")
+        let cut = VideoMoment(seconds: 9, title: "Scene 2", detail: "", keywords: "Europe")
+        #expect(VideoMoment.chapters([map, cut], duration: 20).map(\.title) == ["World map"])
+    }
+
+    @Test("Key times start with the strongest changes and then spread over the video")
+    func keyTimes() {
+        let changes = (0...100).map { index in
+            VideoSampler.Change(seconds: Double(index) / 5, strength: index == 50 ? 0.9 : index == 25 ? 0.5 : 0)
         }
-        let first = ledger.reserve(charge, month: "2026-01", allowance: limits)
-        let second = ledger.reserve(charge, month: "2026-01", allowance: limits)
-        #expect(first && !second)
+        let sections = VideoSampler.sections(changes: changes, duration: 20)
+        #expect(sections.map(\.start) == [0, 5, 10])
+        let times = VideoSampler.keyTimes(sections, duration: 20)
+        #expect((0..<5).contains(times[0]))
+        #expect((10..<20).contains(times[1]))
+        #expect((5..<10).contains(times[2]))
+        #expect(Set(times).count == times.count)
+        #expect(times.count > 3)
+
+        let still = VideoSampler.keyTimes(VideoSampler.sections(changes: [], duration: 120), duration: 120)
+        #expect(still.count >= 3)
+        #expect(still.allSatisfy { (0..<120).contains($0) })
     }
 
-    @Test("Attempts survive relaunch and monthly rollover preserves the per-video limit")
-    func videoAllowance() throws {
-        let limits = VideoAllowance(estimate: 3, video: 9, monthly: 7)
-        var ledger = VideoCharge.Ledger()
-        let first = VideoCharge(fingerprint: "a", mode: .balanced)
-        let second = VideoCharge(fingerprint: "b", mode: .balanced)
-        #expect((ledger.reserve(first, month: "2026-01", allowance: limits)) == true)
-        #expect((ledger.reserve(first, month: "2026-01", allowance: limits)) == true)
-        ledger = try JSONDecoder().decode(VideoCharge.Ledger.self, from: JSONEncoder().encode(ledger))
-        #expect((!ledger.reserve(second, month: "2026-01", allowance: limits)) == true)
-        #expect((ledger.reserve(first, month: "2026-02", allowance: limits)) == true)
-        #expect((!ledger.reserve(first, month: "2026-02", allowance: limits)) == true)
-        #expect((ledger.reserve(second, month: "2026-02", allowance: limits)) == true)
-        #expect((!ledger.reserve(VideoCharge(fingerprint: "c", mode: .local), month: "2026-03", allowance: limits)) == true)
+    @Test("Key frames respect the limit and leave out repeated screens")
+    func keyFrames() async throws {
+        let asset = AVURLAsset(url: try Self.fixture("embedded-keyed"))
+        let duration = try await asset.load(.duration).seconds
+        let sections = VideoSampler.sections(changes: [], duration: duration)
+        let frames = try await VideoSampler.keyFrames(asset: asset, sections: sections, duration: duration, limit: 4)
+        #expect((1...4).contains(frames.count))
+        #expect(frames.map(\.seconds) == frames.map(\.seconds).sorted())
+        #expect(VideoSampler.base64JPEG(try #require(frames.first).image) != nil)
     }
 
-    @Test("Long recordings get more local scenes without expanding automatic cloud requests")
+    @Test("Chapters name the part they start in, and the rest keeps its text for search")
+    func chapterMoments() {
+        let changes = [0.0, 5, 10].map { VideoSampler.Change(seconds: $0, strength: $0 > 0 ? 0.9 : 0) }
+            + [1.0, 4, 6, 9, 11, 14].map { VideoSampler.Change(seconds: $0, strength: 0) }
+        let sections = VideoSampler.sections(changes: changes.sorted { $0.seconds < $1.seconds }, duration: 15)
+        #expect(sections.map(\.start) == [0, 5, 10])
+        let chapters = [VideoMoment(seconds: 0, title: "Browse", detail: "A grid", keywords: ""),
+                        VideoMoment(seconds: 12, title: "Checkout", detail: "A form", keywords: ""),
+                        VideoMoment(seconds: 14, title: "Receipt", detail: "A total", keywords: "")]
+        let moments = VideoSampler.moments(sections: sections, lines: [["Shoes"], ["Filters"], ["Card"]], chapters: chapters)
+        #expect(moments.map(\.seconds) == [0, 5, 10, 14])
+        #expect(moments.map(\.title) == ["Browse", "Scene 2", "Checkout", "Receipt"])
+        #expect(moments.map(\.keywords) == ["Shoes", "Filters", "Card", ""])
+    }
+
+    @Test("The overview shows the whole description, and the first sample of older analyses")
+    func overview() {
+        let long = String(repeating: "A map turns slowly. ", count: 30).trimmingCharacters(in: .whitespaces)
+        func overview(_ context: String) -> String? {
+            AnalysisResult(imageContext: context, imageSummary: "Map", patterns: [], provider: "test", model: "test").videoOverview
+        }
+        #expect(overview(long) == long)
+        #expect(overview("First sample.\n\nSecond sample.") == "First sample.")
+        #expect(overview("Map") == nil)
+    }
+
+    @Test("Long recordings keep up to 48 parts for text search")
     func longRecording() {
         let changes = (0..<120).map { VideoSampler.Change(seconds: Double($0), strength: $0 % 2 == 0 ? 0.9 : 0) }
-        let scenes = VideoSampler.sections(changes: changes, duration: 120)
-        #expect(scenes.count == 48)
-        #expect(scenes.filter { $0.priority < VideoMode.balanced.requestLimit }.count == 4)
-        var ledger = VideoCharge.Ledger()
-        let allowance = VideoAllowance(estimate: 1, video: 100, monthly: 100)
-        for i in 0..<5 {
-            let allowed = ledger.reserve(VideoCharge(fingerprint: "movie", mode: .balanced), month: "2026-01", allowance: allowance)
-            #expect(allowed == (i < 4))
-        }
-        #expect((ledger.reserve(VideoCharge(fingerprint: "movie", mode: .detailed), month: "2026-01", allowance: allowance)) == true)
-    }
-
-    @Test("Completed labels are reusable only with matching media, timing and instructions")
-    func checkpoint() throws {
-        let url = try Self.fixture("embedded-keyed")
-        let model = UUID().uuidString
-        func cache(_ guidance: String) throws -> VideoCheckpoint {
-            try VideoCheckpoint(url: url, provider: "test", model: model, guidance: guidance, context: nil)
-        }
-        let first = try cache("A")
-        let section = VideoSampler.sections(changes: [], duration: 8)[0]
-        try first.save(VideoLabel(title: "Open", detail: "", patterns: []), for: section)
-        let reopened = try cache("A")
-        let changed = try cache("B")
-        #expect(reopened.read(section)?.title == "Open")
-        #expect(changed.read(section) == nil)
-        #expect(reopened.read(VideoSampler.sections(changes: [], duration: 9)[0]) == nil)
+        #expect(VideoSampler.sections(changes: changes, duration: 120).count == 48)
     }
 
     @Test("Search finds individual intervals and forgets replaced moments")
@@ -206,18 +237,6 @@ struct EmbeddedVideoMetadataTests {
         #expect(sections[1].samples.contains { $0 > 9 && $0 < 9.7 })
         #expect(sections[0].samples.allSatisfy { $0 < 9 })
         #expect(sections[1].samples == sections[1].samples.sorted())
-    }
-
-    @Test("Continued actions retain search terms, but cuts with the same label stay separate")
-    func mergeContinuations() {
-        var moments = [VideoMoment(seconds: 0, title: "Scroll", detail: "Products", keywords: "grid")]
-        let next = VideoMoment(seconds: 2, title: "Scroll", detail: "Favorites", keywords: "hearts")
-        VideoSampler.append(next, isCut: false, to: &moments)
-        #expect(moments.map(\.seconds) == [0])
-        #expect(moments[0].text.contains("Favorites"))
-        #expect(moments[0].text.contains("grid"))
-        VideoSampler.append(next, isCut: true, to: &moments)
-        #expect(moments.map(\.seconds) == [0, 2])
     }
 
     static func fixture(_ name: String, extension ext: String = "mp4") throws -> URL {

@@ -255,11 +255,10 @@ final class ImportService {
 
         let priorDate = item.analysisResult?.analyzedAt
         let started = Date()
-        let mode = VideoMode.effective(for: itemID)
         var provider = providerOverride
             ?? AIProvider(rawValue: UserDefaults.standard.string(forKey: "aiProvider") ?? "openai")
             ?? .openai
-        if item.isVideo && (mode == .local || (provider.requiresAPIKey && !KeychainService.exists(service: provider.keychainService))) {
+        if item.isVideo && (VideoScreens.limit == 0 || (provider.requiresAPIKey && !KeychainService.exists(service: provider.keychainService))) {
             provider = .appleIntelligence
         }
         guard !provider.requiresAPIKey || KeychainService.exists(service: provider.keychainService) else {
@@ -321,7 +320,7 @@ final class ImportService {
             print("[Analysis] Guidance for \(item.id): \(guidance ?? "<default>")")
 
             do {
-                result = try await runAnalysis(item, storage: storage, mode: mode, retryRejectedModel: isAutoResolved, provider: provider, model: model, guidance: guidance, spaceContext: spaceContext)
+                result = try await runAnalysis(item, storage: storage, provider: provider, model: model, guidance: guidance, spaceContext: spaceContext)
             } catch where isAutoResolved && Self.indicatesUnusableModel(error) {
                 // An auto-picked model the provider rejects outright is most likely retired,
                 // so drop it and re-resolve rather than surfacing a dead end to the user.
@@ -329,7 +328,7 @@ final class ImportService {
                 let fallback = await ModelDiscoveryService.shared.resolveAutoModel(for: provider, excluding: [model])
                 guard fallback != model else { throw error }
                 print("[Analysis] \(model) was rejected; retrying with \(fallback)")
-                result = try await runAnalysis(item, storage: storage, mode: mode, provider: provider, model: fallback, guidance: guidance, spaceContext: spaceContext)
+                result = try await runAnalysis(item, storage: storage, provider: provider, model: fallback, guidance: guidance, spaceContext: spaceContext)
             }
 
             guard !item.isRemoved else {
@@ -338,12 +337,12 @@ final class ImportService {
             }
             print("[Analysis] Success for \(itemID): \(result.patterns.count) patterns")
             if item.isVideo {
-                guard item.analysisResult?.analyzedAt == priorDate else {
+                guard result.canReplace(item.analysisResult, readAt: priorDate) else {
                     item.isAnalyzing = false
                     context.saveOrLog()
                     return true
                 }
-                result.analyzedAt = started
+                result.analyzedAt = max(started, item.analysisResult?.analyzedAt ?? started)
                 result.preserveVideoLabels(from: item.analysisResult)
             }
             item.analysisResult = result
@@ -366,8 +365,9 @@ final class ImportService {
                 item.analysisError = nil
                 analysisAlertError = nil
             } else {
-                item.analysisError = error.localizedDescription
-                analysisAlertError = error.localizedDescription
+                let message = provider.connectionMessage(for: error) ?? error.localizedDescription
+                item.analysisError = message
+                analysisAlertError = message
             }
             context.saveOrLog()
             return Self.affectsOnlyThisItem(error)
@@ -384,8 +384,6 @@ final class ImportService {
     private func runAnalysis(
         _ item: MediaItem,
         storage: MediaStorageService,
-        mode: VideoMode,
-        retryRejectedModel: Bool = false,
         provider: AIProvider,
         model: String,
         guidance: String?,
@@ -394,7 +392,7 @@ final class ImportService {
         guard !item.isRemoved else { throw CancellationError() }
         if item.isVideo {
             let url = storage.mediaURL(filename: item.filename)
-            return try await analysisService.analyzeVideo(url: url, provider: provider, model: model, mode: mode, retryRejectedModel: retryRejectedModel, guidance: guidance, spaceContext: spaceContext)
+            return try await analysisService.analyzeVideo(url: url, provider: provider, model: model, guidance: guidance, spaceContext: spaceContext)
         }
         guard let image = NSImage(contentsOf: storage.mediaURL(filename: item.filename)) else {
             throw ImportError.cannotReadDimensions
@@ -417,7 +415,7 @@ final class ImportService {
     private func needsAnalysis(_ item: MediaItem) -> Bool {
         guard item.analysisError == nil, !item.isAnalyzing else { return false }
         if item.analysisResult == nil { return true }
-        guard item.awaitsDescription, VideoMode.effective(for: item.id) != .local else { return false }
+        guard item.awaitsDescription, VideoScreens.limit > 0 else { return false }
         let provider = providerOverride
             ?? AIProvider(rawValue: UserDefaults.standard.string(forKey: "aiProvider") ?? "openai")
             ?? .openai

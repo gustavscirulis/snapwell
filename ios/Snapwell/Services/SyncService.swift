@@ -602,9 +602,11 @@ final class SyncService {
             if let result = AnalysisResult.reconciled(sidecar.savedAnalysis, analyzedAt: sidecar.analyzedAt, with: item.analysisResult) {
                 searchContentChanged = true
                 item.analysisResult = result
+                item.analysisError = nil
+            } else if item.analysisError != nil, item.analysisResult?.imageContext.isEmpty == false {
+                // Scenes without a description don't answer a failed attempt to get one.
+                item.analysisError = nil
             }
-
-            if item.analysisError != nil { item.analysisError = nil }
         }
         return searchContentChanged
     }

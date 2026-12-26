@@ -538,6 +538,7 @@ final class SyncWatcher {
         for update in changes.updates where isCurrent(update.id) {
             guard let item = liveItem(id: update.id, known: itemsByID[update.id]) else { continue }
             reconcile(item, from: update, spacesByID: spacesByID)
+            if item.awaitsDescription { unanalyzedIds.append(item.id) }
         }
 
         for id in changes.deletedIds {

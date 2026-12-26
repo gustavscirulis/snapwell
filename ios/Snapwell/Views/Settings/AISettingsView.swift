@@ -85,9 +85,8 @@ struct AISettingsView: View {
                     LibraryShuffleToggle(preferences: appState.libraryShuffle)
                 }
 
-                VideoAnalysisSettings()
-
                 Section("Video") {
+                    VideoScreensSetting()
                     Toggle("Play video with sound", isOn: $playsVideoSound)
                 }
 

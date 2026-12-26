@@ -103,6 +103,31 @@ struct SyncWatcherIntegrationTests {
         #expect(item.matchingMoments("checkout").map(\.seconds) == [4])
     }
 
+    @Test("A known video that gets chapters without a description is offered for analysis")
+    @MainActor func syncOffersUndescribedVideo() async throws {
+        let id = "undescribed"
+        func write(_ moments: [VideoMoment]?) throws {
+            try IntegrationTestSupport.writeSidecarJSON(
+                IntegrationTestSupport.makeSidecar(id: id, type: "video", imageContext: "", moments: moments,
+                                                   imageSummary: "Scene 1", analyzedAt: .now, duration: 20),
+                to: tempRoot
+            )
+        }
+        try write(nil)
+        try IntegrationTestSupport.createDummyMedia(id: id, ext: "mov", in: tempRoot)
+        let watcher = makeWatcher()
+        await watcher.initialSync(context: context)
+        watcher.startWatching(context: context)
+        defer { watcher.stopWatching() }
+        var offered: [String] = []
+        watcher.onNewUnanalyzedItems = { offered += $0 }
+
+        try write([VideoMoment(seconds: 0, title: "Scene 1", detail: "", keywords: "")])
+        await watcher.syncMetadata()
+
+        #expect(Set(offered) == [id])
+    }
+
     @Test("initialSync assigns spaces when spaceIds match")
     @MainActor func initialSyncAssignsSpace() async throws {
         let space = Space(id: "sp-mac-1", name: "Designs", order: 0)

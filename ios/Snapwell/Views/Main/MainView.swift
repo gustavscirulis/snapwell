@@ -11,7 +11,6 @@ struct MainView: View {
     @Query(sort: \MediaItem.createdAt, order: .reverse) private var allItems: [MediaItem]
     @Query(sort: \Space.order) private var spaces: [Space]
     @State private var appState = AppState()
-    @State private var detailedRequest: DetailedVideoRequest?
     @State private var isLoading = true
     @State private var deleteError: String?
     @State private var restoreError: String?
@@ -182,11 +181,6 @@ struct MainView: View {
                 renameSpace(id, name)
             }
             Button("Cancel", role: .cancel) {}
-        }
-        .detailedVideoAlert($detailedRequest) { ids in
-            if let item = allItems.first(where: { ids.contains($0.id) }) {
-                performRetryAnalysis(item)
-            }
         }
         .alert(analysisCoordinator.analysisAlert?.title ?? "Couldn’t analyze media", isPresented: Binding(
             get: { analysisCoordinator.analysisAlert != nil },
@@ -1016,14 +1010,6 @@ struct MainView: View {
     }
 
     private func handleRetryAnalysis(_ item: MediaItem) {
-        if let request = DetailedVideoRequest([item]) {
-            detailedRequest = request
-            return
-        }
-        performRetryAnalysis(item)
-    }
-
-    private func performRetryAnalysis(_ item: MediaItem) {
         if fileSystem.isUsingiCloud, !keepFilesLocal, let url = item.mediaURL,
            !iCloudDownloadMonitor.shared.isDownloaded(url) {
             analysisCoordinator.analysisAlert = AnalysisAlertState(

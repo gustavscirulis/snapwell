@@ -351,69 +351,22 @@ struct ChapterPlayer: View {
 }
 #endif
 
-struct VideoAnalysisSettings: View {
-    @AppStorage("videoMode") private var mode = VideoMode.balanced
-    @AppStorage("videoEstimate") private var estimate = 2
-    @AppStorage("videoLimit") private var limit = 32
-    @AppStorage("videoMonthly") private var monthly = 200
+struct VideoScreensSetting: View {
+    @AppStorage(VideoScreens.key) private var screens = VideoScreens.standard
 
     var body: some View {
-        Section {
-            Picker("Analysis mode", selection: $mode) {
-                ForEach(VideoMode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+        LabeledContent {
+            HStack(spacing: 8) {
+                Text(screens, format: .number)
+                    .monospacedDigit()
+                    .accessibilityHidden(true)
+                Stepper("Screens per video", value: $screens, in: VideoScreens.range)
+                    .labelsHidden()
+                    .accessibilityValue(Text(screens, format: .number))
             }
-            .pickerStyle(.menu)
-            if mode != .local {
-                Stepper("Per video · \(limit)¢", value: $limit, in: 0...500)
-                Stepper("Per month · \(monthly)¢", value: $monthly, in: 0...10000, step: 10)
-                Stepper("Estimate per request · \(estimate)¢", value: $estimate, in: 1...100)
-            }
-        } header: {
-            Text("Video analysis")
-        } footer: {
-            Text(explanation)
-        }
-    }
-
-    private var explanation: String {
-        if mode == .local { return "Find scenes and read visible text on this device. Use Apple Intelligence when available." }
-        let count = min(mode.requestLimit, min(limit, monthly) / max(1, estimate))
-        let scope = mode == .detailed ? "Imports run locally. Choose Redo Analysis to confirm cloud analysis." : "Label key scenes automatically."
-        return "\(scope) Up to \(count) cloud requests per video on this device, including retries. Limits use your estimate in US cents. Actual charges may differ."
-    }
-}
-
-struct DetailedVideoRequest {
-    let ids: Set<String>
-    let videoIDs: Set<String>
-
-    init?(_ items: [MediaItem]) {
-        guard UserDefaults.standard.string(forKey: "videoMode") == VideoMode.detailed.rawValue else { return nil }
-        videoIDs = Set(items.filter(\.isVideo).map(\.id))
-        guard !videoIDs.isEmpty else { return nil }
-        ids = Set(items.map(\.id))
-    }
-
-    var message: String {
-        let allowance = VideoAllowance.current
-        let count = min(allowance.maximum(.detailed) * videoIDs.count, allowance.monthly / allowance.estimate)
-        let selection = videoIDs.count == 1 ? "this video" : "these \(videoIDs.count) videos"
-        return "Up to \(count) cloud requests for \(selection), including retries. Estimated at \(count * allowance.estimate)¢ USD before cached results and remaining limits. Actual charges may differ."
-    }
-}
-
-extension View {
-    func detailedVideoAlert(_ pending: Binding<DetailedVideoRequest?>, redo: @escaping (Set<String>) -> Void) -> some View {
-        alert("Run detailed analysis?", isPresented: Binding(
-            get: { pending.wrappedValue != nil },
-            set: { if !$0 { pending.wrappedValue = nil } }
-        ), presenting: pending.wrappedValue) { request in
-            Button("Redo Analysis") {
-                VideoMode.$approvedIDs.withValue(request.videoIDs) { redo(request.ids) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { request in
-            Text(request.message)
+        } label: {
+            Text("Screens per video")
+            Text("The most screens AI looks at in each video. More screens give better chapters but cost more. Choose 0 to analyze on your device only.")
         }
     }
 }

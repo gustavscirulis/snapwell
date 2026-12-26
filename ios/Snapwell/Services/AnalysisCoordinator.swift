@@ -109,7 +109,6 @@ final class AnalysisCoordinator {
     private struct AnalysisJob {
         let item: MediaItem
         let configuration: AnalysisConfiguration
-        let mode: VideoMode
     }
 
     enum MediaPreparationError: Error {
@@ -161,7 +160,7 @@ final class AnalysisCoordinator {
     /// Analyze specific items. New work is coalesced into the existing serial queue instead of
     /// cancelling an in-flight provider request.
     func analyzeItems(_ items: [MediaItem], allItems _: [MediaItem], userInitiated: Bool = false) {
-        let needsProvider = items.contains { !$0.isVideo || VideoMode.effective(for: $0.id) != .local }
+        let needsProvider = items.contains { !$0.isVideo || VideoScreens.limit > 0 }
         let configured = needsProvider ? currentConfiguration() : nil
         let local = fileSystem?.rootURL.map {
             AnalysisConfiguration(rootURL: $0, provider: .appleIntelligence, apiKey: "",
@@ -191,9 +190,8 @@ final class AnalysisCoordinator {
         analysisAlert = nil
         var newlyScheduled = 0
         for item in items {
-            let mode = VideoMode.effective(for: item.id)
-            guard let configuration = item.isVideo ? (mode == .local ? local : configured ?? local) : configured else { continue }
-            let job = AnalysisJob(item: item, configuration: configuration, mode: mode)
+            guard let configuration = item.isVideo ? (VideoScreens.limit == 0 ? local : configured ?? local) : configured else { continue }
+            let job = AnalysisJob(item: item, configuration: configuration)
             if workQueue.enqueue(id: item.id, value: job) {
                 newlyScheduled += 1
             }
@@ -214,7 +212,7 @@ final class AnalysisCoordinator {
         }
         let descriptor = FetchDescriptor<MediaItem>()
         let allCurrentItems = (try? modelContext.fetch(descriptor)) ?? []
-        let awaiting = allCurrentItems.filter { $0.awaitsDescription && VideoMode.effective(for: $0.id) != .local }
+        let awaiting = allCurrentItems.filter { $0.awaitsDescription && VideoScreens.limit > 0 }
         let describes = !awaiting.isEmpty && currentConfiguration()?.provider.requiresAPIKey == true
         let unanalyzed = allCurrentItems.filter {
             $0.analysisResult == nil && !$0.isAnalyzing && $0.analysisError == nil
@@ -310,12 +308,12 @@ final class AnalysisCoordinator {
                 }
 
                 if item.isVideo {
-                    guard item.analysisResult?.analyzedAt == priorDate else {
+                    guard result.canReplace(item.analysisResult, readAt: priorDate) else {
                         item.isAnalyzing = workQueue.finishActive(enqueueRerun: true)
                         modelContext.saveOrLog()
                         continue
                     }
-                    result.analyzedAt = started
+                    result.analyzedAt = max(started, item.analysisResult?.analyzedAt ?? started)
                     result.preserveVideoLabels(from: item.analysisResult)
                 }
                 item.analysisResult = result
@@ -406,8 +404,6 @@ final class AnalysisCoordinator {
             return try await runAnalysis(
                 item,
                 rootURL: configuration.rootURL,
-                mode: job.mode,
-                retryRejectedModel: configuration.usesRecommendedModel,
                 provider: configuration.provider,
                 model: resolvedModel,
                 apiKey: configuration.apiKey,
@@ -427,7 +423,6 @@ final class AnalysisCoordinator {
             return try await runAnalysis(
                 item,
                 rootURL: configuration.rootURL,
-                mode: job.mode,
                 provider: configuration.provider,
                 model: resolvedModel,
                 apiKey: configuration.apiKey,
@@ -467,21 +462,7 @@ final class AnalysisCoordinator {
             }
         }
 
-        let nsError = error as NSError
-        if nsError.domain == NSURLErrorDomain {
-            let message: String
-            switch nsError.code {
-            case NSURLErrorNotConnectedToInternet:
-                message = "You appear to be offline. Reconnect, then try again."
-            case NSURLErrorTimedOut:
-                message = "\(provider.displayName) took too long to respond. Try again."
-            case NSURLErrorCancelled, NSURLErrorNetworkConnectionLost:
-                message = "The connection to \(provider.displayName) was interrupted. Try again."
-            case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed:
-                message = "Snapwell couldn’t connect to \(provider.displayName). Check your connection and try again."
-            default:
-                message = "\(provider.displayName) couldn’t complete the analysis. Check your connection and try again."
-            }
+        if let message = provider.connectionMessage(for: error) {
             return AnalysisAlertState(title: title, message: message)
         }
 
@@ -517,8 +498,6 @@ final class AnalysisCoordinator {
     private func runAnalysis(
         _ item: MediaItem,
         rootURL: URL,
-        mode: VideoMode,
-        retryRejectedModel: Bool = false,
         provider: AIProvider,
         model: String,
         apiKey: String,
@@ -539,7 +518,7 @@ final class AnalysisCoordinator {
         if mediaType == .video {
             do {
                 return try await AIAnalysisService.shared.analyzeVideo(
-                    url: fileURL, provider: provider, model: model, apiKey: apiKey, mode: mode, retryRejectedModel: retryRejectedModel,
+                    url: fileURL, provider: provider, model: model, apiKey: apiKey,
                     guidance: guidance, spaceContext: spaceContext
                 )
             } catch is AIAnalysisService.VideoReadError {

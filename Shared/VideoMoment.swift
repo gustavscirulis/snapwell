@@ -61,36 +61,31 @@ extension VideoMoment {
     }
 
     static func chapters(_ moments: [Self], duration: Double) -> [Self] {
-        guard let first = moments.first, duration.isFinite, duration > 0 else { return [] }
-        // Coalesce adjacent steps with the same subject before considering
-        // spacing. Never manufacture a boundary to fill a long quiet interval.
+        guard duration.isFinite, duration > 0 else { return [] }
+        // Never manufacture a boundary to fill a long quiet interval.
         let spacing = min(12, max(1, duration / 10))
-        var anchors = [first]
-        var lastAction = first.hasDescription ? first : nil
-        for moment in moments.dropFirst() where moment.seconds < duration {
-            if moment.hasDescription {
-                if let lastAction, moment.continues(lastAction) { continue }
-                lastAction = moment
-            } else if moment.sceneBoundary {
-                lastAction = nil
-            } else { continue }
-            guard let prior = anchors.last else { continue }
-            if moment.seconds - prior.seconds < spacing {
-                // Prefer a named destination to an unlabeled cut just before it.
-                if !prior.hasDescription && moment.hasDescription {
-                    anchors[anchors.count - 1] = Self(seconds: prior.seconds, title: moment.title,
-                        detail: moment.detail, keywords: moment.keywords)
-                }
-                continue
+        let described = moments.filter { $0.hasDescription && $0.seconds < duration }
+        guard let first = described.first else {
+            // Nothing says what these are, so only clear cuts divide the video.
+            guard let first = moments.first else { return [] }
+            var starts = [first.seconds]
+            for cut in moments.dropFirst() where cut.sceneBoundary && duration - cut.seconds >= spacing * 0.6 {
+                if cut.seconds - starts[starts.count - 1] >= spacing { starts.append(cut.seconds) }
             }
-            guard duration - moment.seconds >= spacing * 0.6 else { continue }
+            return starts.enumerated().map { index, start in
+                Self(seconds: start, title: starts.count == 1 ? "" : "Chapter \(index + 1)", detail: "", keywords: "")
+            }
+        }
+        // Coalesce adjacent steps with the same subject before considering spacing.
+        var anchors = [Self(seconds: 0, title: first.title, detail: first.detail, keywords: first.keywords)]
+        var last = first
+        for moment in described.dropFirst() where !moment.continues(last) {
+            last = moment
+            guard moment.seconds - anchors[anchors.count - 1].seconds >= spacing,
+                  duration - moment.seconds >= spacing * 0.6 else { continue }
             anchors.append(moment)
         }
-        return anchors.enumerated().map { index, anchor in
-            guard !anchor.hasDescription else { return anchor }
-            return Self(seconds: anchor.seconds, title: anchors.count == 1 ? "" : "Chapter \(index + 1)",
-                        detail: "", keywords: "")
-        }
+        return anchors
     }
 }
 
@@ -180,20 +175,17 @@ extension AnalysisResult {
                 date = local.analyzedAt
             }
             // This device already tried. Two devices must not keep asking each other for a description.
-            if local.provider == "local", merged.context.isEmpty { provider = "local" }
+            if local.provider != "synced", merged.context.isEmpty { provider = local.provider }
         }
         return AnalysisResult(imageContext: merged.context, imageSummary: merged.summary, patterns: merged.patterns,
                               moments: merged.moments, analyzedAt: date, provider: provider, model: "icloud-sync")
     }
 
-    // When a cache is evicted or guidance changes, a budget-limited rebuild
-    // must not erase richer chapters already saved by either device.
+    /// An on-device pass adds to what a provider described earlier. A new description replaces it.
     func preserveVideoLabels(from previous: AnalysisResult?) {
-        guard let previous, let current = moments else { return }
-        let updated = VideoMoment.merged(current, keeping: previous.moments ?? [])
-        guard updated != current || provider == "local" else { return }
-        moments = updated
-        if provider == "local", !previous.imageContext.isEmpty {
+        guard provider == "local", let previous, let current = moments else { return }
+        moments = VideoMoment.merged(current, keeping: previous.moments ?? [])
+        if !previous.imageContext.isEmpty {
             imageSummary = previous.imageSummary
             imageContext = previous.imageContext
             provider = previous.provider
@@ -203,20 +195,19 @@ extension AnalysisResult {
         patterns += previous.patterns.filter { !names.contains($0.name) }
     }
 
-    /// Older analyses concatenate a paragraph per sample. Keep the original text
-    /// available for search, but only display a short opening sentence.
+    /// Whether to save this result although `current` may have arrived while it was being made.
+    func canReplace(_ current: AnalysisResult?, readAt date: Date?) -> Bool {
+        if current?.analyzedAt == date { return true }
+        // Another device's scenes are no reason to throw away a description.
+        return current?.imageContext.isEmpty == true && !imageContext.isEmpty
+    }
+
+    /// The description of the whole video. Older analyses hold one paragraph per sample,
+    /// so only the first is shown and the rest stays available for search.
     var videoOverview: String? {
         let paragraph = imageContext.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         let text = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text != imageSummary else { return nil }
-        var sentence = text
-        text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { part, _, _, stop in
-            if let part { sentence = part }
-            stop = true
-        }
-        guard sentence.count > 180 else { return sentence }
-        let prefix = sentence.prefix(179)
-        return String(prefix.prefix(upTo: prefix.lastIndex(of: " ") ?? prefix.endIndex)) + "…"
+        return text.isEmpty || text == imageSummary ? nil : text
     }
 }
 
@@ -239,21 +230,8 @@ extension MediaItem {
     }
 }
 
-/// Sample a sequence per request so even single-image providers can see motion.
-/// Build one sheet at a time to keep decoded memory independent of movie length.
+/// Finds the parts of a video on this device, before anything is sent to a provider.
 enum VideoSampler {
-    static let instructions = """
-    This is a sequence from one video, in reading order (top left, top right,
-    bottom left, bottom right). Describe the scene and what visibly changes
-    between frames. Name the interaction, animation or transition in imageSummary
-    and patterns when visible. Do not describe the layout of the frames or
-    invent gestures. For imageSummary name the task or destination in 2–6 words,
-    such as "Filter search results". Keep one title across steps of the same task.
-    Never quote captions, fragments of text, or individual button labels as a title.
-    Describe the specific step in imageContext instead. Begin imageContext
-    with one concise sentence describing the scene and its main action.
-    """
-
     struct Change {
         let seconds: Double
         let strength: Double
@@ -353,7 +331,7 @@ enum VideoSampler {
             candidates.append((start, score, cut))
         }
 
-        // Spend the provider budget on the strongest distinct transitions.
+        // Keep the strongest distinct transitions.
         var selected: [(start: Double, cut: Bool, priority: Int)] = [(0, false, 0)]
         for candidate in candidates.sorted(by: {
             $0.score == $1.score ? $0.start < $1.start : $0.score > $1.score
@@ -380,36 +358,12 @@ enum VideoSampler {
         }
     }
 
-    static func append(_ moment: VideoMoment, isCut: Bool, to moments: inout [VideoMoment]) {
-        guard !isCut, let previous = moments.last,
-              previous.title.caseInsensitiveCompare(moment.title) == .orderedSame else {
-            moments.append(moment)
-            return
-        }
-        // Keep the first seek target and all search terms when a task resumes after a pause.
-        let details = previous.detail == moment.detail ? previous.detail : previous.detail + "\n" + moment.detail
-        moments[moments.count - 1] = VideoMoment(seconds: previous.seconds, title: previous.title,
-            detail: details, keywords: previous.keywords + " " + moment.keywords)
-    }
-
+    /// Four frames of a section side by side, to read their text in one go.
     static func sheet(generator: AVAssetImageGenerator, section: Section, end: Double) async throws -> CGImage {
         var canvas: CGContext?
         for (index, seconds) in section.samples.enumerated() {
-            try Task.checkCancellation()
-            let time = CMTime(seconds: seconds, preferredTimescale: 600)
-            let image: CGImage
-            do {
-                image = try await generator.image(at: time).image
-            } catch {
-                try Task.checkCancellation()
-                // A video track can start after the audio or have gaps. Retry within this interval.
-                generator.requestedTimeToleranceBefore = CMTime(seconds: seconds - section.start, preferredTimescale: 600)
-                generator.requestedTimeToleranceAfter = CMTime(seconds: max(0, end - seconds - 1.0 / 600), preferredTimescale: 600)
-                defer {
-                    generator.requestedTimeToleranceBefore = .zero
-                    generator.requestedTimeToleranceAfter = .zero
-                }
-                image = try await generator.image(at: time).image
+            guard let image = try await frame(generator, at: seconds, from: section.start, to: end) else {
+                throw CocoaError(.fileReadCorruptFile)
             }
             if canvas == nil {
                 canvas = CGContext(data: nil, width: image.width * 2, height: image.height * 2,
@@ -425,27 +379,17 @@ enum VideoSampler {
     }
 }
 
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
-
 extension AIAnalysisService {
     enum VideoReadError: Error { case unreadable }
+    typealias VideoDescription = (result: AnalysisResult, chapters: [VideoMoment])
 
-    func analyzeVideo(url: URL, provider: AIProvider, model: String, apiKey: String = "", mode: VideoMode = .balanced, retryRejectedModel: Bool = false,
+    func analyzeVideo(url: URL, provider: AIProvider, model: String, apiKey: String = "", screens: Int = VideoScreens.limit,
                       guidance: String? = nil, spaceContext: String? = nil) async throws -> AnalysisResult {
         let asset = AVURLAsset(url: url)
         guard let duration = try? await asset.load(.duration).seconds, duration.isFinite, duration > 0 else {
             try Task.checkCancellation()
             throw VideoReadError.unreadable
         }
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 720, height: 720)
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
         let sections: [VideoSampler.Section]
         do {
             sections = try await VideoSampler.scan(asset: asset, duration: duration)
@@ -453,104 +397,111 @@ extension AIAnalysisService {
             try Task.checkCancellation()
             throw VideoReadError.unreadable
         }
-        // The default still-image prompt asks for an exhaustive inventory. For
-        // four-frame sheets, focus on the action and preserve custom guidance.
-        let videoGuidance = guidance?.isEmpty == false ? guidance : """
-        Describe one interaction or scene in at most three short sentences. Name the
-        relevant controls, subjects and transitions. Avoid repeating static details.
-        """
-        var moments = [VideoMoment]()
-        var patterns = [String: [Double]]()
-        let cloud = provider.requiresAPIKey
-        let checkpoint = cloud && mode != .local ? try? VideoCheckpoint(
-            url: url, provider: provider.rawValue, model: model, guidance: videoGuidance ?? "", context: spaceContext
-        ) : nil
-        let charge = checkpoint.map { VideoCharge(fingerprint: $0.fingerprint, mode: mode) }
-        var canLabel = cloud ? checkpoint != nil : (provider != .appleIntelligence || appleIntelligenceAvailability == .ready)
-        if mode == .local && provider != .appleIntelligence { canLabel = false }
-        let limit = cloud ? mode.requestLimit : 16
-        var labeled = false
-        var failure: Error?
-        // Preserve the fine sampling grid for OCR and cached results. Distribute
-        // new label requests among distinct transitions, strongest first.
-        var targets = [Double]()
-        for candidate in sections.sorted(by: { $0.priority < $1.priority }) {
-            if targets.count >= limit { break }
-            let spacing = min(12, max(1, duration / 10))
-            if candidate.start > 0 && duration - candidate.start < spacing * 0.6 { continue }
-            if targets.allSatisfy({ abs(candidate.start - $0) >= spacing }) { targets.append(candidate.start) }
+
+        // Ask before reading text, so a provider that fails is reported right away.
+        var description: VideoDescription?
+        if provider == .appleIntelligence {
+            if appleIntelligenceAvailability == .ready {
+                let limit = screens > 0 ? screens : VideoScreens.standard
+                let frames = try await VideoSampler.keyFrames(asset: asset, sections: sections, duration: duration, limit: limit)
+                description = try await describeOnDevice(frames, guidance: guidance, spaceContext: spaceContext)
+            }
+        } else if screens > 0 {
+            let frames = try await VideoSampler.keyFrames(asset: asset, sections: sections, duration: duration, limit: screens)
+            guard !frames.isEmpty else { throw VideoReadError.unreadable }
+            description = try await describe(frames, duration: duration, provider: provider, model: model, apiKey: apiKey,
+                                             guidance: guidance, spaceContext: spaceContext)
         }
-        var previousAction: String?
+
+        let lines = try await recognizedLines(asset: asset, sections: sections, duration: duration)
+        let moments = VideoSampler.moments(sections: sections, lines: lines, chapters: description?.chapters ?? [])
+        let result = description?.result ?? AnalysisResult(imageContext: "", imageSummary: moments.first?.title ?? "Video",
+                                                           patterns: [], provider: "local", model: "Vision")
+        result.moments = moments
+        return result
+    }
+
+    private func recognizedLines(asset: AVAsset, sections: [VideoSampler.Section], duration: Double) async throws -> [[String]] {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 720, height: 720)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
         var recognized = [(pixels: [UInt8], lines: [String])]()
+        var all = [[String]]()
         for (index, section) in sections.enumerated() {
-            try Task.checkCancellation()
             let end = index + 1 < sections.count ? sections[index + 1].start : duration
             guard let sheet = try? await VideoSampler.sheet(generator: generator, section: section, end: end) else {
                 try Task.checkCancellation()
                 throw VideoReadError.unreadable
             }
             let pixels = VideoSampler.thumbnail(sheet)
-            let lines: [String]
             if let pixels, let match = recognized.first(where: { VideoSampler.difference($0.pixels, pixels) < 0.001 }) {
-                lines = match.lines
+                all.append(match.lines)
             } else {
-                lines = VideoSampler.recognizedLines(sheet)
+                let lines = VideoSampler.recognizedLines(sheet)
                 if let pixels { recognized.append((pixels, lines)) }
-            }
-            if section.isCut { previousAction = nil }
-            var label = checkpoint?.read(section)
-            if label == nil, canLabel, targets.contains(section.start) {
-                var context = [spaceContext, VideoSampler.instructions].compactMap { $0 }.joined(separator: "\n")
-                if let previousAction {
-                    context += "\nReuse the previous title for steps within the same task: \(String(previousAction.prefix(80)).debugDescription)"
-                }
-                do {
-                    try Task.checkCancellation()
-                    label = try await VideoCharge.$current.withValue(charge) {
-                        #if os(macOS)
-                        let result = try await analyze(image: NSImage(cgImage: sheet, size: .zero), provider: provider,
-                                                       model: model, guidance: videoGuidance, spaceContext: context)
-                        #else
-                        let result = try await analyze(image: UIImage(cgImage: sheet), provider: provider, model: model,
-                                                       apiKey: apiKey, guidance: videoGuidance, spaceContext: context)
-                        #endif
-                        let title = result.imageSummary.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !title.isEmpty else { throw VideoReadError.unreadable }
-                        return VideoLabel(title: title, detail: result.imageContext, patterns: result.patterns)
-                    }
-                    if let label { try checkpoint?.save(label, for: section) }
-                } catch {
-                    try Task.checkCancellation()
-                    if let failure = error as? AnalysisError, case .apiError(let status, _, _) = failure,
-                       retryRejectedModel, !labeled, status == 400 || status == 404 {
-                        throw failure
-                    }
-                    if provider != .appleIntelligence && (error is AnalysisError || error is URLError) {
-                        failure = error
-                    }
-                    // Stop sending this recording. Keep reading successful checkpoints and local text.
-                    canLabel = false
-                }
+                all.append(lines)
             }
             try Task.checkCancellation()
-            if let label { labeled = true; previousAction = label.title }
-            for pattern in label?.patterns ?? [] {
-                patterns[pattern.name, default: []].append(pattern.confidence)
-            }
-            let fallback = section.isCut || index == 0 ? "Scene" : "Interaction"
-            let title = label?.title ?? "\(fallback) \(index + 1)"
-            let terms = (label?.patterns.map(\.name) ?? []) + lines
-            let moment = VideoMoment(seconds: section.start, title: title, detail: label?.detail ?? "",
-                                     keywords: terms.joined(separator: " "))
-            VideoSampler.append(moment, isCut: section.isCut, to: &moments)
         }
-        guard !moments.isEmpty else { throw VideoReadError.unreadable }
-        // Report a provider that never answered, so the video can be retried instead of looking finished.
-        if !labeled, let failure { throw failure }
-        let result = Self.mergeFrameResults(allPatterns: patterns, contexts: moments.compactMap { $0.detail.isEmpty ? nil : $0.detail },
-                                            summaries: moments.map(\.title), provider: labeled ? provider.rawValue : "local",
-                                            model: labeled ? model : "Vision")
-        result.moments = moments
-        return result
+        return all
+    }
+
+    /// One request with every key screen, so the answer covers the whole video.
+    private func describe(_ frames: [(seconds: Double, image: CGImage)], duration: Double, provider: AIProvider, model: String,
+                          apiKey: String, guidance: String?, spaceContext: String?) async throws -> VideoDescription {
+        #if SNAPWELL_AUTOMATION
+        if AutomationEnvironment.usesFixtureProviders {
+            let result = AutomationFixtures.analysis(provider: provider.rawValue, model: model)
+            return (result, [VideoMoment(seconds: 0, title: result.imageSummary, detail: result.imageContext, keywords: "")])
+        }
+        #endif
+        let images = frames.compactMap { VideoSampler.base64JPEG($0.image) }
+        guard images.count == frames.count else { throw AnalysisError.imageConversionFailed }
+        let key = try await authorize(provider: provider, model: model, apiKey: apiKey)
+        let request = VideoPrompt.request(images: images, times: frames.map(\.seconds), duration: duration,
+                                          guidance: guidance, spaceContext: spaceContext)
+        return try await describeVideo(request, times: frames.map(\.seconds), provider: provider, model: model, apiKey: key)
+    }
+
+    /// Provider boundary for videos, shared with the deterministic HTTP tests.
+    func describeVideo(_ request: AnalysisRequest, times: [Double], provider: AIProvider, model: String,
+                       apiKey: String) async throws -> VideoDescription {
+        try await send(request, provider: provider, model: model, apiKey: apiKey) { text in
+            let result = try parseResponse(text, provider: provider.rawValue, model: model)
+            guard let chapters = try? VideoPrompt.chapters(in: text, times: times),
+                  !result.imageContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw AnalysisError.invalidAnalysisFormat(provider: provider.rawValue, model: model)
+            }
+            // Lines separate the samples of older analyses, see `videoOverview`.
+            result.imageContext = result.imageContext.split(whereSeparator: \.isNewline).joined(separator: " ")
+            return (result, chapters)
+        }
+    }
+
+    /// The system model sees one screen at a time. Nil when it couldn't describe any.
+    private func describeOnDevice(_ frames: [(seconds: Double, image: CGImage)], guidance: String?,
+                                  spaceContext: String?) async throws -> VideoDescription? {
+        let moment = """
+        This is one moment of a video. Describe the scene and what is happening, not the image itself.
+        For imageSummary name the scene or task in 2–6 words. Begin imageContext with one concise sentence.
+        """
+        let prompt = buildPrompt(guidance: guidance, spaceContext: [spaceContext, moment].compactMap { $0 }.joined(separator: "\n"))
+        var results = [AnalysisResult](), chapters = [VideoMoment](), patterns = [String: [Double]]()
+        for frame in frames {
+            try Task.checkCancellation()
+            guard let result = try? await analyzeWithAppleIntelligence(frame.image, instructions: prompt),
+                  !result.imageSummary.isEmpty, !result.imageContext.isEmpty else { continue }
+            results.append(result)
+            for pattern in result.patterns { patterns[pattern.name, default: []].append(pattern.confidence) }
+            if chapters.last?.title.caseInsensitiveCompare(result.imageSummary) == .orderedSame { continue }
+            chapters.append(VideoMoment(seconds: chapters.isEmpty ? 0 : frame.seconds, title: result.imageSummary,
+                                        detail: result.imageContext, keywords: ""))
+        }
+        try Task.checkCancellation()
+        guard let first = results.first else { return nil }
+        return (Self.mergeFrameResults(allPatterns: patterns, contexts: results.map(\.imageContext), summaries: [first.imageSummary],
+                                       provider: first.provider, model: first.model), chapters)
     }
 }

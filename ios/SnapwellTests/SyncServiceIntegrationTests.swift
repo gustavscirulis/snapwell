@@ -419,6 +419,28 @@ struct SyncServiceIntegrationTests {
         #expect(item.analysisError == nil)
     }
 
+    @Test("Scenes without a description keep the error that says why")
+    @MainActor func syncKeepsErrorWithoutDescription() async throws {
+        let analysisDate = Date()
+        let moments = [VideoMoment(seconds: 0, title: "Scene 1", detail: "", keywords: "")]
+        let item = MediaItem(id: "undescribed", mediaType: .video, filename: "undescribed.mov", width: 800, height: 600, duration: 20)
+        item.analysisResult = AnalysisResult(imageContext: "", imageSummary: "Scene 1", patterns: [], moments: moments,
+                                             analyzedAt: analysisDate, provider: "synced", model: "icloud-sync")
+        item.analysisError = "You appear to be offline."
+        context.insert(item)
+        context.saveOrLog()
+        try IntegrationTestSupport.writeSidecarJSON(
+            IntegrationTestSupport.makeSidecar(id: item.id, type: "video", imageContext: "", moments: moments,
+                                               imageSummary: "Scene 1", analyzedAt: analysisDate, duration: 20),
+            to: tempRoot
+        )
+        try IntegrationTestSupport.createDummyMedia(id: item.id, ext: "mov", in: tempRoot)
+
+        await SyncService().sync(rootURL: tempRoot, context: context)
+
+        #expect(item.analysisError == "You appear to be offline.")
+    }
+
     @Test("Keeps local analysis when it's newer than remote")
     @MainActor func syncKeepsLocalAnalysisWhenNewer() async throws {
         let newerDate = Date()

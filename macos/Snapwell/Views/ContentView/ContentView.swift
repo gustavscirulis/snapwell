@@ -11,7 +11,6 @@ struct ContentView: View {
     @Query(sort: \MediaItem.createdAt, order: .reverse) private var allItems: [MediaItem]
     @Query(sort: \Space.order) private var spaces: [Space]
     @State private var appState = AppState()
-    @State private var detailedRequest: DetailedVideoRequest?
     @State private var videoPreview = VideoPreviewManager()
     @State private var importService = ImportService()
     @State private var spaceIconCoordinator = SpaceIconSuggestionCoordinator()
@@ -305,7 +304,6 @@ struct ContentView: View {
                 .presentationBackground(Color.snapCard)
             }
         }
-        .detailedVideoAlert($detailedRequest, redo: performRetryAnalysis)
         .alert("Analysis Failed", isPresented: Binding(
             get: { importService.analysisAlertError != nil },
             set: { if !$0 { importService.analysisAlertError = nil } }
@@ -1338,14 +1336,6 @@ struct ContentView: View {
     }
 
     private func retryAnalysis(_ ids: Set<String>) {
-        if let request = DetailedVideoRequest(allItems.filter { ids.contains($0.id) }) {
-            detailedRequest = request
-            return
-        }
-        performRetryAnalysis(ids)
-    }
-
-    private func performRetryAnalysis(_ ids: Set<String>) {
         let items = allItems.filter { ids.contains($0.id) }
         Task {
             await importService.retryFailedItems(

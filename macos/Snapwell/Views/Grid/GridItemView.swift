@@ -963,63 +963,16 @@ private final class GridDragSourceView: NSView, NSDraggingSource {
 
 // MARK: - Shimmer Text
 
-/* ─────────────────────────────────────────────────────────
- * SHIMMER ANIMATION
- *
- * A bright band sweeps left → right across the text in a
- * 2.5s cycle. The gradient starts fully off-screen left
- * (-0.6) and exits fully off-screen right (1.6), so the
- * highlight enters and leaves smoothly with no pop-in.
- * The loop-point jump is invisible (both ends off-screen).
- *
- * Gradient band width: 0.8 (phase ± 0.4)
- * Brightness:  base 0.5 → peak 1.0 → base 0.5
- * ───────────────────────────────────────────────────────── */
-
-private enum ShimmerConfig {
-    static let cycle: Double = 1.5     // seconds per sweep
-    static let bandHalf: CGFloat = 0.4 // half-width of bright band
-    static let rangeStart: CGFloat = -0.6
-    static let rangeEnd: CGFloat = 1.6
-    static let baseBrightness: CGFloat = 0.5
-    static let peakBrightness: CGFloat = 1.0
-}
-
 struct ShimmerText: View {
     let text: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(_ text: String) {
         self.text = text
     }
 
     var body: some View {
-        if reduceMotion {
-            Text(text)
-                .font(.callout)
-                .foregroundStyle(.white.opacity(ShimmerConfig.peakBrightness))
-        } else {
-            TimelineView(.animation) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                    .truncatingRemainder(dividingBy: ShimmerConfig.cycle)
-                    / ShimmerConfig.cycle
-                let phase = t * (ShimmerConfig.rangeEnd - ShimmerConfig.rangeStart)
-                    + ShimmerConfig.rangeStart
-
-                Text(text)
-                    .font(.callout)
-                    .foregroundStyle(
-                        .linearGradient(
-                            colors: [
-                                .white.opacity(ShimmerConfig.baseBrightness),
-                                .white.opacity(ShimmerConfig.peakBrightness),
-                                .white.opacity(ShimmerConfig.baseBrightness),
-                            ],
-                            startPoint: .init(x: phase - ShimmerConfig.bandHalf, y: 0.5),
-                            endPoint: .init(x: phase + ShimmerConfig.bandHalf, y: 0.5)
-                        )
-                    )
-            }
-        }
+        Text(text)
+            .font(.callout)
+            .shimmer(.white, still: 1)
     }
 }

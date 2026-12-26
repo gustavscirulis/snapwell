@@ -9,6 +9,7 @@ struct DetailMetadataSection: View {
     let player: AVPlayer?
     let scroll: ScrollViewProxy
     @Binding var chapterFrame: CGRect
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var chapters: [VideoMoment] {
         guard item.isVideo, let player else { return [] }
@@ -43,27 +44,49 @@ struct DetailMetadataSection: View {
 
     private var narrative: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if item.isAnalyzing {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Analyzing…")
-                        .foregroundStyle(.secondary)
-                }
-                .font(.subheadline)
-            } else if item.analysisError != nil {
-                AnalysisFailureView(onRetry: onRetryAnalysis)
-            } else if let description {
-                Text(description)
-                    .lineLimit(item.isVideo ? 3 : nil)
-                    .font(.subheadline)
-                    .foregroundStyle(.primary)
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
+            switch phase {
+            case .analyzing:
+                Text("Analyzing…")
+                    .font(.title3.weight(.semibold))
+                    .shimmer()
+                    .transition(.analysisDetail(0, reduceMotion: reduceMotion))
+                AnalysisPlaceholder(tagHeight: 36)
+                    .padding(.top, 18)
+                    .transition(.analysisDetail(1, reduceMotion: reduceMotion))
+            case .failed:
+                Text(item.analysisFailureTitle)
+                    .font(.title3.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
+                    .transition(.analysisDetail(0, reduceMotion: reduceMotion))
+                AnalysisFailure(message: item.analysisError ?? "", onRetry: onRetryAnalysis)
+                    .padding(.top, 8)
+                    .transition(.analysisDetail(1, reduceMotion: reduceMotion))
+            case .idle, .updating, .updateFailed:
+                if phase == .updating {
+                    Text("Updating…")
+                        .font(.footnote.weight(.medium))
+                        .shimmer()
+                        .padding(.bottom, 8)
+                        .transition(.opacity)
+                }
+                if let description {
+                    Text(description)
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .lineSpacing(4)
+                        .textSelection(.enabled)
+                        .contentTransition(.opacity)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(.analysisDetail(0, reduceMotion: reduceMotion))
+                }
+                if phase == .updateFailed {
+                    AnalysisFailure(message: "Couldn’t update these details. \(item.analysisError ?? "")", onRetry: onRetryAnalysis)
+                        .padding(.top, description == nil ? 0 : 16)
+                        .transition(.analysisDetail(1, reduceMotion: reduceMotion))
+                }
             }
 
-            if let player, chapters.count > 1 {
+            if phase != .analyzing, let player, chapters.count > 1 {
                 VideoChapterList(chapters: chapters, player: player, scroll: scroll)
                     .id(ObjectIdentifier(player))
                     // Keep the first preview aligned with the text, but let the
@@ -73,9 +96,10 @@ struct DetailMetadataSection: View {
                     .onDisappear { chapterFrame = .zero }
                     .padding(.horizontal, -chapterInset)
                     .padding(.top, hasNarrativeLead ? 18 : 0)
+                    .transition(.analysisDetail(1, reduceMotion: reduceMotion))
             }
 
-            if let patterns = item.analysisResult?.patterns, !patterns.isEmpty {
+            if phase != .analyzing, let patterns = item.analysisResult?.patterns, !patterns.isEmpty {
                 Group {
                     if #available(iOS 26, *) {
                         GlassEffectContainer(spacing: 8) {
@@ -86,9 +110,13 @@ struct DetailMetadataSection: View {
                     }
                 }
                 .padding(.top, chapters.count > 1 ? 16 : (hasNarrativeLead ? 24 : 0))
+                .transition(.analysisDetail(2, reduceMotion: reduceMotion))
             }
         }
+        .animation(SnapSpring.resolvedStandard, value: phase)
     }
+
+    private var phase: AnalysisPhase { item.analysisPhase }
 
     private func patternFlow(_ patterns: [PatternTag]) -> some View {
         FlowLayout(spacing: 8) {
@@ -165,7 +193,7 @@ struct DetailMetadataSection: View {
     }
 
     private var hasNarrativeLead: Bool {
-        item.isAnalyzing || item.analysisError != nil || description != nil
+        phase != .idle || description != nil
     }
 
     private var hasNarrative: Bool {
@@ -196,54 +224,6 @@ struct DetailMetadataSection: View {
         guard seconds.isFinite else { return "0:00" }
         let total = Int(seconds)
         return "\(total / 60):\(String(format: "%02d", total % 60))"
-    }
-}
-
-private struct AnalysisFailureView: View {
-    let onRetry: () -> Void
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                failureLabel
-                Spacer(minLength: 8)
-                retryButton
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                failureLabel
-                retryButton
-            }
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private var failureLabel: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
-                .accessibilityHidden(true)
-            Text("Analysis failed")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var retryButton: some View {
-        Button {
-            onRetry()
-        } label: {
-            Label("Try Again", systemImage: "arrow.clockwise")
-                .font(.footnote.weight(.semibold))
-        }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .tint(.red)
-        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-        .accessibilityLabel("Retry analysis")
-        .accessibilityHint("Analyzes this item again")
     }
 }
 

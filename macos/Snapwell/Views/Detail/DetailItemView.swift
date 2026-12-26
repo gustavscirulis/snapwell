@@ -479,7 +479,8 @@ struct DetailItemView: View {
                 DetailMetadataSection(
                     item: currentItem,
                     compact: windowSize.width < 900,
-                    player: videoPlayer, scroll: scroll, overChapters: $overChapters
+                    player: videoPlayer, scroll: scroll, overChapters: $overChapters,
+                    onRetryAnalysis: { onRedoAnalysis?(currentItem.id) }
                 ) { pattern in
                     appState.searchText = pattern
                     Task { @MainActor in
@@ -1052,6 +1053,8 @@ struct DetailMetadataSection: View {
     let player: AVPlayer?
     let scroll: ScrollViewProxy
     @Binding var overChapters: Bool
+    let onRetryAnalysis: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var chapters: [VideoMoment] {
         guard item.isVideo, let player else { return [] }
@@ -1091,39 +1094,49 @@ struct DetailMetadataSection: View {
 
     private var narrative: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .lineLimit(item.isVideo ? 2 : nil)
-                .accessibilityIdentifier("detail-metadata-title")
+            heading
                 .font(.system(size: compact ? 26 : 30, weight: .semibold))
                 .tracking(-0.7)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if item.isAnalyzing {
-                statusRow("Analyzing…", icon: nil)
-                    .padding(.top, 18)
-            } else if item.analysisError != nil {
-                statusRow("Analysis failed", icon: "exclamationmark.triangle")
-                    .padding(.top, 18)
-            } else if let description {
-                Text(description)
-                    .lineLimit(item.isVideo ? 3 : nil)
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 18)
+            switch phase {
+            case .analyzing:
+                AnalysisPlaceholder(tagHeight: 29)
+                    .padding(.top, 24)
+                    .transition(.analysisDetail(1, reduceMotion: reduceMotion))
+            case .failed:
+                AnalysisFailure(message: item.analysisError ?? "", onRetry: onRetryAnalysis)
+                    .padding(.top, 16)
+                    .transition(.analysisDetail(1, reduceMotion: reduceMotion))
+            case .idle, .updating, .updateFailed:
+                if let description {
+                    Text(description)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(4)
+                        .textSelection(.enabled)
+                        .contentTransition(.opacity)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 18)
+                        .transition(.analysisDetail(1, reduceMotion: reduceMotion))
+                }
+                if phase == .updateFailed {
+                    AnalysisFailure(message: "Couldn’t update these details. \(item.analysisError ?? "")", onRetry: onRetryAnalysis)
+                        .padding(.top, 18)
+                        .transition(.analysisDetail(1, reduceMotion: reduceMotion))
+                }
             }
 
-            if let player, chapters.count > 1 {
+            if phase != .analyzing, let player, chapters.count > 1 {
                 VideoChapterList(chapters: chapters, player: player, scroll: scroll)
                     .id(ObjectIdentifier(player))
                     .onHover { overChapters = $0 }
                     .onDisappear { overChapters = false }
                     .padding(.top, 18)
+                    .transition(.analysisDetail(2, reduceMotion: reduceMotion))
             }
 
-            if let patterns = item.analysisResult?.patterns, !patterns.isEmpty {
+            if phase != .analyzing, let patterns = item.analysisResult?.patterns, !patterns.isEmpty {
                 Group {
                     #if compiler(>=6.3)
                     if #available(macOS 26, *) {
@@ -1138,7 +1151,44 @@ struct DetailMetadataSection: View {
                     #endif
                 }
                 .padding(.top, item.isVideo ? 16 : 26)
+                .transition(.analysisDetail(2, reduceMotion: reduceMotion))
             }
+        }
+        .animation(SnapSpring.standard(reduced: reduceMotion), value: phase)
+        // Moving to another item is not a change of phase.
+        .id(item.id)
+        .transition(.identity)
+    }
+
+    private var phase: AnalysisPhase { item.analysisPhase }
+
+    @ViewBuilder
+    private var heading: some View {
+        switch phase {
+        case .analyzing:
+            Text("Analyzing…")
+                .accessibilityIdentifier("detail-metadata-title")
+                .shimmer()
+                .transition(.analysisDetail(0, reduceMotion: reduceMotion))
+        case .failed:
+            Text(item.analysisFailureTitle)
+                .accessibilityIdentifier("detail-metadata-title")
+                .transition(.analysisDetail(0, reduceMotion: reduceMotion))
+        case .idle, .updating, .updateFailed:
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(title)
+                    .lineLimit(item.isVideo ? 2 : nil)
+                    .contentTransition(.opacity)
+                    .accessibilityIdentifier("detail-metadata-title")
+                if phase == .updating {
+                    Text("Updating…")
+                        .font(.system(size: 13, weight: .medium))
+                        .tracking(0)
+                        .shimmer()
+                        .transition(.opacity)
+                }
+            }
+            .transition(.analysisDetail(0, reduceMotion: reduceMotion))
         }
     }
 
@@ -1228,21 +1278,6 @@ struct DetailMetadataSection: View {
         if item.isVideo { return result.videoOverview }
         let context = result.imageContext.trimmingCharacters(in: .whitespacesAndNewlines)
         return context.isEmpty || context == result.imageSummary ? nil : context
-    }
-
-    private func statusRow(_ label: String, icon: String?) -> some View {
-        HStack(spacing: 8) {
-            if let icon {
-                Image(systemName: icon)
-                    .foregroundStyle(.orange)
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-            }
-            Text(label)
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-        }
     }
 
     private func recordRow(_ label: String, _ value: String, monospacedValue: Bool = false) -> some View {

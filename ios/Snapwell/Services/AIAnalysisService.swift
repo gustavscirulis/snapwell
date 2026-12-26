@@ -316,8 +316,6 @@ final class AIAnalysisService: Sendable {
     off-screen content or product identity.
     """
 
-    private let userText = "Analyze this image."
-
     private let maxRetries = 2
 
     var appleIntelligenceAvailability: AppleIntelligenceAvailability {
@@ -349,26 +347,40 @@ final class AIAnalysisService: Sendable {
             throw AnalysisError.imageConversionFailed
         }
 
-        if provider == .openrouter,
-           await ModelDiscoveryService.shared.structuredOutputSupport(for: model, provider: provider) == false {
-            throw AnalysisError.unsupportedStructuredOutputs(model: model)
-        }
-
+        let apiKey = try await authorize(provider: provider, model: model, apiKey: apiKey)
         return try await analyzeEncodedImage(
             base64Image: base64, provider: provider, model: model, apiKey: apiKey, prompt: prompt
         )
     }
 
+    /// The key for a request, after checking that the model can answer in the required format.
+    func authorize(provider: AIProvider, model: String, apiKey: String = "") async throws -> String {
+        if provider == .openrouter,
+           await ModelDiscoveryService.shared.structuredOutputSupport(for: model, provider: provider) == false {
+            throw AnalysisError.unsupportedStructuredOutputs(model: model)
+        }
+        return apiKey
+    }
+
+    func analyzeWithAppleIntelligence(_ image: CGImage, instructions: String) async throws -> AnalysisResult {
+        makeAnalysisResult(try await appleIntelligenceAnalyzer.analyze(image: image, instructions: instructions))
+    }
+
     /// Provider transport boundary, shared by image preparation and deterministic HTTP tests.
     func analyzeEncodedImage(base64Image: String, provider: AIProvider, model: String,
                              apiKey: String, prompt: String) async throws -> AnalysisResult {
-        return try await retryAnalysis { formatRetry in
-            let req = buildProviderRequest(
-                provider: provider, apiKey: apiKey, model: model,
-                base64Image: base64Image, prompt: prompt
-            )
-            let responseText = try await sendProviderRequest(req, formatRetry: formatRetry)
-            return try parseResponse(responseText, provider: provider.rawValue, model: model)
+        try await send(AnalysisRequest(prompt: prompt, images: [base64Image]),
+                       provider: provider, model: model, apiKey: apiKey) {
+            try parseResponse($0, provider: provider.rawValue, model: model)
+        }
+    }
+
+    /// Sends one request, with any number of images, and retries it like every other analysis.
+    func send<T>(_ analysis: AnalysisRequest, provider: AIProvider, model: String, apiKey: String,
+                 parse: (String) throws -> T) async throws -> T {
+        try await retryAnalysis { formatRetry in
+            let request = buildProviderRequest(provider: provider, apiKey: apiKey, model: model, analysis: analysis)
+            return try parse(try await sendProviderRequest(request, formatRetry: formatRetry))
         }
     }
 
@@ -464,7 +476,7 @@ final class AIAnalysisService: Sendable {
 
     private func buildProviderRequest(
         provider: AIProvider, apiKey: String, model: String,
-        base64Image: String, prompt: String
+        analysis: AnalysisRequest
     ) -> ProviderRequest {
         switch provider {
         case .openai:
@@ -474,13 +486,10 @@ final class AIAnalysisService: Sendable {
                 body: [
                     "model": model,
                     "messages": [
-                        ["role": "system", "content": prompt],
-                        ["role": "user", "content": [
-                            ["type": "text", "text": userText],
-                            ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(base64Image)"]]
-                        ]]
+                        ["role": "system", "content": analysis.prompt],
+                        ["role": "user", "content": analysis.openAIContent]
                     ],
-                    "max_completion_tokens": 800
+                    "max_completion_tokens": analysis.outputTokens ?? 800
                 ],
                 provider: provider,
                 extractText: Self.extractOpenAIText
@@ -493,17 +502,10 @@ final class AIAnalysisService: Sendable {
                     "model": model,
                     // Recent Claude models think by default and count thinking against
                     // max_tokens, so this must stay well above the 1024 thinking floor.
-                    "max_tokens": 2000,
-                    "system": prompt,
+                    "max_tokens": max(2000, analysis.outputTokens ?? 0),
+                    "system": analysis.prompt,
                     "messages": [
-                        ["role": "user", "content": [
-                            ["type": "image", "source": [
-                                "type": "base64",
-                                "media_type": "image/jpeg",
-                                "data": base64Image
-                            ]],
-                            ["type": "text", "text": userText]
-                        ]]
+                        ["role": "user", "content": analysis.anthropicContent]
                     ]
                 ],
                 provider: provider,
@@ -515,13 +517,10 @@ final class AIAnalysisService: Sendable {
                 headers: ["x-goog-api-key": apiKey],
                 body: [
                     "contents": [
-                        ["parts": [
-                            ["text": userText],
-                            ["inlineData": ["mimeType": "image/jpeg", "data": base64Image]]
-                        ]]
+                        ["parts": analysis.geminiParts]
                     ],
-                    "systemInstruction": ["parts": [["text": prompt]]],
-                    "generationConfig": ["maxOutputTokens": 800]
+                    "systemInstruction": ["parts": [["text": analysis.prompt]]],
+                    "generationConfig": ["maxOutputTokens": analysis.outputTokens ?? 800]
                 ],
                 provider: provider,
                 extractText: { json in
@@ -542,12 +541,7 @@ final class AIAnalysisService: Sendable {
                     "HTTP-Referer": "https://snapwell.co",
                     "X-Title": "Snapwell"
                 ],
-                body: Self.openRouterRequestBody(
-                    model: model,
-                    base64Image: base64Image,
-                    prompt: prompt,
-                    userText: userText
-                ),
+                body: Self.openRouterRequestBody(model: model, analysis: analysis),
                 provider: provider,
                 extractText: Self.extractOpenAIText
             )
@@ -613,22 +607,23 @@ final class AIAnalysisService: Sendable {
         prompt: String,
         userText: String = "Analyze this image."
     ) -> [String: Any] {
+        openRouterRequestBody(model: model, analysis: AnalysisRequest(prompt: prompt, images: [base64Image], userText: userText))
+    }
+
+    private static func openRouterRequestBody(model: String, analysis: AnalysisRequest) -> [String: Any] {
         [
             "model": model,
             "messages": [
-                ["role": "system", "content": prompt],
-                ["role": "user", "content": [
-                    ["type": "text", "text": userText],
-                    ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(base64Image)"]]
-                ]]
+                ["role": "system", "content": analysis.prompt],
+                ["role": "user", "content": analysis.openAIContent]
             ],
-            "max_tokens": 1200,
+            "max_tokens": analysis.outputTokens ?? 1200,
             "response_format": [
                 "type": "json_schema",
                 "json_schema": [
                     "name": "snapwell_image_analysis",
                     "strict": true,
-                    "schema": analysisJSONSchema
+                    "schema": analysis.schema ?? analysisJSONSchema
                 ]
             ],
             "provider": ["require_parameters": true]
@@ -688,19 +683,11 @@ final class AIAnalysisService: Sendable {
            model.hasPrefix("google/gemini-3"), model.contains("-flash") {
             // Reasoning and visible JSON share the same billable output budget.
             body["reasoning"] = ["effort": "minimal"]
-            if formatRetry { body["max_tokens"] = 2400 }
+            if formatRetry, let limit = body["max_tokens"] as? Int { body["max_tokens"] = limit * 2 }
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        try await VideoCharge.current?.reserve()
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            await VideoCharge.current?.release(after: error)
-            throw error
-        }
+        let (data, response) = try await session.data(for: request)
         try validateHTTPResponse(response, data: data, provider: req.provider)
 
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -759,7 +746,8 @@ final class AIAnalysisService: Sendable {
         }
     }
 
-    func parseResponse(_ text: String, provider: String, model: String) throws -> AnalysisResult {
+    /// The JSON in a model's answer, without the Markdown fence some models add.
+    static func responseJSON(_ text: String) -> Data {
         var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.hasPrefix("```") {
             if let firstNewline = cleaned.firstIndex(of: "\n") {
@@ -771,9 +759,11 @@ final class AIAnalysisService: Sendable {
             cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        guard let data = cleaned.data(using: .utf8) else {
-            throw AnalysisError.parseFailed
-        }
+        return Data(cleaned.utf8)
+    }
+
+    func parseResponse(_ text: String, provider: String, model: String) throws -> AnalysisResult {
+        let data = Self.responseJSON(text)
 
         struct AIResponse: Decodable {
             let imageContext: String
