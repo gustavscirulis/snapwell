@@ -340,6 +340,8 @@ struct ContentView: View {
 
             syncWatcher.startWatching(context: modelContext)
             ImportQueue.shared.start(context: modelContext)
+            // Already running unless the library was unavailable at launch.
+            PageCaptureInbox.shared.start(context: modelContext)
 
             // Auto-download evicted iCloud files if user has opted in
             if UserDefaults.standard.bool(forKey: "keepFilesLocal") {

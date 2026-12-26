@@ -1,13 +1,24 @@
+import { NotConnectedError, sayHello, sendToSnapwell } from './snapwell.js';
 import { saveCapture } from './storage.js';
+import { showToast } from './toast.js';
 
-// Chrome allows two captures a second, and its largest canvas is 65,535 pixels tall and 268 megapixels.
+// Chrome allows two captures a second.
 const CAPTURE_INTERVAL = 550;
-const LIMITS = { height: 65_535, area: 268_000_000 };
+// Endless pages stop here, in CSS pixels.
+const MAX_PAGE_HEIGHT = 30_000;
+// Longer pages are saved at a lower resolution, so they still open on an iPhone.
+const MAX_IMAGE_AREA = 80_000_000;
+const MAX_CANVAS_HEIGHT = 65_535;
+
+const IDLE_TITLE = 'Save full page to Snapwell';
 
 let isCapturing = false;
 let isCancelled = false;
 
 class CaptureError extends Error {}
+
+chrome.runtime.onInstalled.addListener(sayHello);
+chrome.runtime.onStartup.addListener(sayHello);
 
 chrome.action.onClicked.addListener(async (tab) => {
   if (isCapturing) {
@@ -18,21 +29,40 @@ chrome.action.onClicked.addListener(async (tab) => {
   isCancelled = false;
   try {
     await showStatus(tab.id, '…', 'Capturing. Click to cancel.');
-    const id = await saveCapture(await capture(tab));
-    await showStatus(tab.id, '', 'Capture full page');
-    await chrome.tabs.create({ url: `preview.html#${id}`, index: tab.index + 1, openerTabId: tab.id });
+    const result = await capture(tab);
+    await showStatus(tab.id, '…', 'Saving to Snapwell');
+    await save(result, tab);
+    await showStatus(tab.id, '', IDLE_TITLE);
   } catch (error) {
     if (isCancelled) {
-      await showStatus(tab.id, '', 'Capture full page');
-    } else {
-      console.error(error);
-      await showStatus(tab.id, '!', error instanceof CaptureError
-        ? error.message : "Chrome doesn't allow this page to be captured.");
+      await showStatus(tab.id, '', IDLE_TITLE);
+      return;
     }
+    console.error(error);
+    const message = error instanceof CaptureError ? error.message : "Chrome doesn't allow this page to be captured.";
+    await showStatus(tab.id, '!', message);
+    await toast(tab, message, true);
   } finally {
     isCapturing = false;
   }
 });
+
+async function save(result, tab) {
+  try {
+    const status = await sendToSnapwell(result);
+    await toast(tab, status === 'saved' ? 'Saved to Snapwell' : "Saved. It'll appear in Snapwell shortly.");
+  } catch (error) {
+    console.error(error);
+    // Keeps the capture, and explains how to connect or try again.
+    const id = await saveCapture({ ...result, needsConnection: error instanceof NotConnectedError });
+    await chrome.tabs.create({ url: `preview.html#${id}`, index: tab.index + 1, openerTabId: tab.id });
+  }
+}
+
+async function toast(tab, message, isError = false) {
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: showToast, args: [message, isError] })
+    .catch(() => {});
+}
 
 async function showStatus(tabId, badge, title) {
   // The tab may have been closed.
@@ -50,7 +80,7 @@ async function capture(tab) {
 
   await chrome.scripting.executeScript({ target, files: ['page.js'] });
   try {
-    const page = await inPage((limits) => snapwellCapture.prepare(limits), LIMITS);
+    const page = await inPage((limit) => snapwellCapture.prepare(limit), MAX_PAGE_HEIGHT);
     if (!page) throw new CaptureError("This page couldn't be read. Reload it and try again.");
     return await stitch(tab, page, (y) => inPage((y) => snapwellCapture.show(y), y));
   } finally {
@@ -63,7 +93,7 @@ async function stitch(tab, page, show) {
   // Everything above and below a scrolling panel is kept once.
   const extraHeight = page.isDocument ? 0 : page.window.height - viewport.height;
   let canvas;
-  let context;
+  let draw;
   let scale;
   let bottom = 0;
   let lastCapture = 0;
@@ -75,15 +105,26 @@ async function stitch(tab, page, show) {
     lastCapture = Date.now();
 
     if (!canvas) {
-      scale = screen.width / page.window.width;
-      canvas = new OffscreenCanvas(screen.width, Math.round((page.contentHeight + extraHeight) * scale));
-      context = canvas.getContext('2d');
-      context.drawImage(screen, 0, 0);
-      if (!page.isDocument) extendPanel(context, screen, viewport, page.contentHeight, scale);
+      const height = page.contentHeight + extraHeight;
+      const screenScale = screen.width / page.window.width;
+      scale = Math.min(
+        screenScale, MAX_CANVAS_HEIGHT / height, Math.sqrt(MAX_IMAGE_AREA / (page.window.width * height)));
+      canvas = new OffscreenCanvas(Math.round(page.window.width * scale), Math.round(height * scale));
+      const context = canvas.getContext('2d');
+      context.imageSmoothingQuality = 'high';
+      /** Copies part of the screen. Edges are rounded, so that neighbouring parts meet exactly. */
+      draw = (image, from, to) => {
+        const [left, top, right, bottom] =
+          [to.x, to.y, to.x + to.width, to.y + to.height].map((value) => Math.round(value * scale));
+        context.drawImage(
+          image, ...[from.x, from.y, from.width, from.height].map((value) => Math.round(value * screenScale)),
+          left, top, right - left, bottom - top);
+      };
+      const wholeScreen = { x: 0, y: 0, ...page.window };
+      draw(screen, wholeScreen, wholeScreen);
+      if (!page.isDocument) extendPanel(draw, screen, page);
     }
-    const [x, top, width, height] =
-      [viewport.x, viewport.y, viewport.width, viewport.height].map((value) => Math.round(value * scale));
-    context.drawImage(screen, x, top, width, height, x, top + Math.round(position.y * scale), width, height);
+    draw(screen, viewport, { ...viewport, y: viewport.y + position.y });
     screen.close();
 
     bottom = position.y + viewport.height;
@@ -95,20 +136,18 @@ async function stitch(tab, page, show) {
 
   const height = Math.min(canvas.height, Math.round((bottom + extraHeight) * scale));
   if (height < canvas.height) canvas = cropped(canvas, height);
-  return {
-    blob: await canvas.convertToBlob({ type: 'image/png' }),
-    width: canvas.width, height, title: page.title, url: page.url, isCut: page.isCut,
-  };
+  return { blob: await canvas.convertToBlob({ type: 'image/png' }), url: page.url };
 }
 
 /** Continues what is beside a scrolling panel, such as a sidebar, and moves what is below it to the end. */
-function extendPanel(context, screen, viewport, contentHeight, scale) {
-  const bottom = Math.round((viewport.y + viewport.height) * scale);
-  const newBottom = Math.round((viewport.y + contentHeight) * scale);
+function extendPanel(draw, screen, { window, viewport, contentHeight }) {
+  const bottom = viewport.y + viewport.height;
+  const newBottom = viewport.y + contentHeight;
   if (newBottom <= bottom) return;
-  context.drawImage(screen, 0, bottom - 1, screen.width, 1, 0, bottom, screen.width, newBottom - bottom);
-  const footer = screen.height - bottom;
-  if (footer > 0) context.drawImage(screen, 0, bottom, screen.width, footer, 0, newBottom, screen.width, footer);
+  const across = { x: 0, width: window.width };
+  draw(screen, { ...across, y: bottom - 1, height: 1 }, { ...across, y: bottom, height: newBottom - bottom });
+  const footer = window.height - bottom;
+  if (footer >= 1) draw(screen, { ...across, y: bottom, height: footer }, { ...across, y: newBottom, height: footer });
 }
 
 function cropped(canvas, height) {

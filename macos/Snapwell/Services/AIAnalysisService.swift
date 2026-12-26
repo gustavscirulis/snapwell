@@ -335,6 +335,7 @@ final class AIAnalysisService: Sendable {
         #if SNAPWELL_AUTOMATION
         if AutomationEnvironment.usesFixtureProviders { return AutomationFixtures.analysis(provider: provider.rawValue, model: model) }
         #endif
+        let image = image.topForAnalysis()
         let prompt = buildPrompt(guidance: guidance, spaceContext: spaceContext)
 
         if provider == .appleIntelligence {

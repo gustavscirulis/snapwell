@@ -147,19 +147,33 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
   Other apps get an `mcpServers` JSON snippet to paste, or the helper path alone.
 - Automation builds never open the real socket. Tests use temporary sockets.
 
-## Chrome extension (prototype)
+## Chrome extension
 
-`extension/` captures the whole height of the page in the current tab. It isn't in the Chrome Web Store
-and doesn't send anything to Snapwell yet; a preview tab offers the PNG as a download. To try it, turn on
-Developer mode in `chrome://extensions`, choose Load unpacked and pick the folder.
+`extension/` saves the whole height of the page in the current tab to the Mac app with one click. It isn't in
+the Chrome Web Store yet, so Settings > Chrome shows only in Debug builds. To load it, turn on Developer mode in
+`chrome://extensions`, choose Load unpacked and pick the folder. The `key` in its manifest fixes its ID.
+Before the first release with it, set `PageCapture.storeExtensionID` to the ID the store assigns.
 
-- It uses only `activeTab` and `scripting`, so it can read a page only after the user clicks it.
+Capturing:
+
+- It uses `activeTab` and `scripting`, so it can read a page only after the user clicks it.
 - `page.js` visits the whole page so late images load, then scrolls one screen at a time. Sticky elements
   return to their place in the layout, fixed ones at the top appear once, and those in the lower half
   (cookie notices, chat buttons) are left out. It restores the page afterwards.
 - `background.js` joins the screens and stops if another tab comes to the front, so that tab is never
-  captured. Chrome allows two captures a second, and canvas limits cap the height at 65,535 pixels.
+  captured. Pages stop at 30,000 CSS pixels and images at 80 megapixels, so they still open on an iPhone.
 - An app that scrolls a panel instead of the page has that panel extended.
+
+Saving:
+
+- `ChromeSetup` writes a native messaging manifest to Chrome's folder, which the user allows once. Chrome
+  then starts `snapwell-mcp`, which sees the extension's address in its arguments and runs `PageCaptureHost`.
+  This works whether or not the MCP server is on, and only for the extension IDs in the manifest.
+- The helper stores the PNG and its link in `captures/` in the app group, then opens Snapwell in the
+  background if needed. `PageCaptureInbox` imports it with its `sourceURL` and removes the files, which tells
+  the helper it's saved. If that takes too long the capture stays there until Snapwell can import it.
+- If Chrome isn't connected, the extension keeps the capture in a tab with instructions and Try Again.
+- AI analysis uses the top of images taller than 4:1, because providers shrink the longest side.
 
 ## Common gotchas
 

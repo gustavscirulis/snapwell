@@ -114,13 +114,12 @@
   }
 
   globalThis.snapwellCapture = {
-    async prepare(limits) {
+    async prepare(limit) {
+      document.getElementById('snapwell-toast')?.remove();
       scroller = findScroller();
       isDocument = scroller === document.scrollingElement || scroller === document.documentElement;
       startPosition = [scroller.scrollLeft, scroller.scrollTop];
-      const scale = devicePixelRatio;
-      maxHeight = Math.floor(
-        Math.min(limits.height, limits.area / Math.ceil(innerWidth * scale)) / scale) - innerHeight;
+      maxHeight = limit;
       restyle(scroller, {
         'scroll-behavior': 'auto', 'scroll-snap-type': 'none', 'overflow-anchor': 'none', 'scrollbar-width': 'none',
       });
@@ -142,8 +141,6 @@
         viewport: viewport(),
         isDocument,
         contentHeight: contentHeight(),
-        isCut: scroller.scrollHeight > maxHeight,
-        title: document.title,
         url: location.href,
       };
     },

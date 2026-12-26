@@ -64,6 +64,17 @@ extension NSImage {
         return NSImage(cgImage: cropped, size: size)
     }
 
+    /// The top of a very tall image, such as a full-page capture. AI providers shrink the longest side,
+    /// so sending all of it would leave a strip too narrow to make out.
+    func topForAnalysis(maxAspect: CGFloat = 4) -> NSImage {
+        guard let pixelSize, pixelSize.height > pixelSize.width * maxAspect,
+              let source = cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let top = source.cropping(to: CGRect(
+                x: 0, y: 0, width: source.width, height: Int(CGFloat(source.width) * maxAspect)
+              )) else { return self }
+        return NSImage(cgImage: top, size: NSSize(width: top.width, height: top.height))
+    }
+
     /// Get pixel dimensions
     var pixelSize: NSSize? {
         guard let rep = self.representations.first else { return nil }
