@@ -118,7 +118,10 @@ final class ImportService {
     }
 
     @discardableResult
-    func importSingleFile(_ url: URL, into context: ModelContext, spaceId: String?, sourceURL: String? = nil, analyze: Bool = true) async throws -> MediaItem {
+    func importSingleFile(
+        _ url: URL, into context: ModelContext, spaceId: String?, sourceURL: String? = nil,
+        id: String = UUID().uuidString, analyze: Bool = true
+    ) async throws -> MediaItem {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
 
@@ -130,7 +133,6 @@ final class ImportService {
             throw ImportError.unsupportedFileType(ext)
         }
 
-        let id = UUID().uuidString
         let mediaType: MediaType = isVideo ? .video : .image
         // The file is copied byte-for-byte. Keep its actual extension so file consumers
         // do not mistake a MOV for MP4 or a HEIC/JPEG for PNG.

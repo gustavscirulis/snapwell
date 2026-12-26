@@ -7,6 +7,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
+- [chrome-full-page-capture] Save the full height of any web page to Snapwell with one click in Chrome, together with its link. Set it up in Settings > Chrome. (Hidden until the extension is in the Chrome Web Store.)
 - [mac-library-unavailable] Show a message with Try Again when iCloud Drive or the library folder isn't available, instead of an empty library.
 - [mac-merge-edits] Keep Spaces, analysis and guidance saved on your iPhone when you edit the same items or Spaces on your Mac, including edits made before iCloud finishes downloading.
 - [mac-old-library-move] Keep every original when an old library can't be moved completely, for example because the disk is full, and try again at the next launch.

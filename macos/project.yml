@@ -115,7 +115,8 @@ targets:
           ASSETCATALOG_COMPILER_APPICON_NAME: ""
           CODE_SIGN_ENTITLEMENTS: Automation.entitlements
 
-  # Local MCP server that Claude, ChatGPT and other AI apps start. Ships in Contents/MacOS.
+  # Local MCP server that Claude, ChatGPT and other AI apps start. Chrome starts it too, to save
+  # pages. Ships in Contents/MacOS.
   SnapwellMCP:
     type: tool
     platform: macOS
@@ -124,6 +125,7 @@ targets:
       - path: Snapwell/Services/LibraryBridge/LibraryBridgeProtocol.swift
       - path: Snapwell/Services/LibraryBridge/LibraryBridgeClient.swift
       - path: Snapwell/Services/LibraryBridge/MCPMessageHandler.swift
+      - path: Snapwell/Services/PageCapture/PageCaptureHost.swift
     settings:
       base:
         PRODUCT_NAME: snapwell-mcp

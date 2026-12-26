@@ -72,6 +72,10 @@ struct SnapwellApp: App {
         if UserDefaults.standard.bool(forKey: LibraryBridgeServer.enabledKey) {
             libraryBridge.setEnabled(true)
         }
+        // Captures arrive even when no library window is open.
+        if availability.state == .available {
+            PageCaptureInbox.shared.start(context: context)
+        }
         _searchService = State(initialValue: searchService)
         _libraryBridge = State(initialValue: libraryBridge)
         _availability = State(initialValue: availability)
