@@ -69,28 +69,6 @@ final class iCloudDownloadManager {
         return directories
     }
 
-    /// Metadata and spaces form the sync index and must always be local, even
-    /// when the user has not opted to retain full-resolution media.
-    func ensureIndexDownloaded(
-        storage: MediaStorageService = .shared,
-        downloadRequester: any DownloadRequesting = DownloadRequester.shared
-    ) {
-        guard storage.isUsingiCloud else { return }
-
-        let metadata = ContainerScanner.scanMetadata(
-            storage.metadataDir,
-            isUsingiCloud: true
-        ) ?? [:]
-        for file in metadata.values where file.state != .downloaded {
-            downloadRequester.requestDownload(for: file.url)
-        }
-
-        let spacesURL = storage.baseURL.appendingPathComponent("spaces.json")
-        if ICloudFile.downloadState(of: spacesURL, isUsingiCloud: true) == .downloading {
-            downloadRequester.requestDownload(for: spacesURL)
-        }
-    }
-
     /// Submit library thumbnails without waiting for transfers or decoding images.
     nonisolated func prefetchThumbnails(
         storage: MediaStorageService,

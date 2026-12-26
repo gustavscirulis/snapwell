@@ -61,15 +61,8 @@ final class MediaStorageService: Sendable {
             self.init(baseURL: AutomationEnvironment.rootURL)
             return
         }
-        // Try to resolve the iCloud container; fall back to Application Support
-        let fm = FileManager.default
-        if let containerURL = fm.url(forUbiquityContainerIdentifier: "iCloud.co.SnapWell") {
-            let docsURL = containerURL.appendingPathComponent("Documents", isDirectory: true)
-            self.init(baseURL: docsURL, isUsingiCloud: true)
-        } else {
-            let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            self.init(baseURL: appSupport.appendingPathComponent("Snapwell", isDirectory: true))
-        }
+        let location = LibraryLocation.current()
+        self.init(baseURL: location.url, isUsingiCloud: location.isICloud)
     }
 
     func saveMedia(data: Data, filename: String) throws -> URL {

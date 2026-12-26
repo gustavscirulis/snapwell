@@ -9,6 +9,7 @@ struct SnapwellApp: App {
     /// Shared with AI apps, so lookups use the same index as the library window.
     @State private var searchService: SearchIndexService
     @State private var libraryBridge: LibraryBridgeServer
+    @State private var availability: LibraryAvailability
     let container: ModelContainer
     private static let multiSpaceStoreResetKey = "multiSpaceStoreReset_v1"
 
@@ -18,10 +19,6 @@ struct SnapwellApp: App {
 
     init() {
         NSWindow.allowsAutomaticWindowTabbing = false
-
-        if KeySyncService.resolveImmediatelyAvailableInitialSettings() {
-            AIProvider.initializeDefaultIfNeeded()
-        }
 
         #if SNAPWELL_AUTOMATION
         do {
@@ -60,19 +57,24 @@ struct SnapwellApp: App {
 
         let searchService = SearchIndexService()
         let context = container.mainContext
-        let importService = ImportService()
-        let bridgeService = LibraryBridgeService(
-            context: context, search: searchService, storage: .shared
-        ) { try await importService.importPublicLink($0, into: context, spaceId: $1) }
+        // `MediaStorageService.shared` creates folders, so nothing may use it before this check.
+        let availability = LibraryAvailability {
+            (try? context.fetchCount(FetchDescriptor<MediaItem>())) ?? 0
+        }
+        if availability.state == .available, KeySyncService.resolveImmediatelyAvailableInitialSettings() {
+            AIProvider.initializeDefaultIfNeeded()
+        }
+        let bridgeHost = LibraryBridgeHost(context: context, search: searchService, availability: availability)
         // Automation builds have no app group and must stay isolated from the real channel.
         let libraryBridge = LibraryBridgeServer(
             socketURL: AutomationEnvironment.isEnabled ? nil : LibraryBridge.socketURL
-        ) { await bridgeService.respond(to: $0) }
+        ) { await bridgeHost.respond(to: $0) }
         if UserDefaults.standard.bool(forKey: LibraryBridgeServer.enabledKey) {
             libraryBridge.setEnabled(true)
         }
         _searchService = State(initialValue: searchService)
         _libraryBridge = State(initialValue: libraryBridge)
+        _availability = State(initialValue: availability)
     }
 
     private static func deleteStoreFiles(at storeURL: URL) {
@@ -86,18 +88,25 @@ struct SnapwellApp: App {
     }
 
     private var libraryContent: some View {
-        ContentView()
-            .environment(gridColumns)
-            .environment(libraryShuffle)
-            .environment(searchService)
-            .preferredColorScheme(appearanceColorScheme)
-            .task {
-                // Import an existing cross-device choice before creating and
-                // publishing the no-configuration default.
-                guard await KeySyncService.resolveInitialSettingsFromiCloud() else { return }
-                AIProvider.initializeDefaultIfNeeded()
-                KeySyncService.syncToiCloud()
+        Group {
+            if availability.state == .available {
+                ContentView()
+                    .environment(gridColumns)
+                    .environment(libraryShuffle)
+                    .environment(searchService)
+                    .task {
+                        // Import an existing cross-device choice before creating and
+                        // publishing the no-configuration default.
+                        guard await KeySyncService.resolveInitialSettingsFromiCloud() else { return }
+                        AIProvider.initializeDefaultIfNeeded()
+                        KeySyncService.syncToiCloud()
+                    }
+            } else {
+                LibraryUnavailableView()
+                    .environment(availability)
             }
+        }
+        .preferredColorScheme(appearanceColorScheme)
     }
 
     @SceneBuilder private var libraryWindow: some Scene {
@@ -139,6 +148,7 @@ struct SnapwellApp: App {
                     NSWorkspace.shared.open(MediaStorageService.shared.baseURL)
                 }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
+                .disabled(availability.state != .available)
             }
 
             CommandMenu("Spaces") {
@@ -229,13 +239,49 @@ struct SnapwellApp: App {
         }
 
         Settings {
-            SettingsView()
-                .environment(gridColumns)
-                .environment(libraryShuffle)
-                .environment(libraryBridge)
-                .preferredColorScheme(appearanceColorScheme)
+            Group {
+                if availability.state == .available {
+                    SettingsView()
+                        .environment(gridColumns)
+                        .environment(libraryShuffle)
+                        .environment(libraryBridge)
+                } else {
+                    LibraryUnavailableView()
+                        .environment(availability)
+                        .frame(width: 520, height: 460)
+                }
+            }
+            .preferredColorScheme(appearanceColorScheme)
         }
         .modelContainer(container)
+    }
+}
+
+/// Answers AI apps, and opens the library's storage only once the library is available.
+@MainActor
+private final class LibraryBridgeHost {
+    private let context: ModelContext
+    private let search: SearchIndexService
+    private let availability: LibraryAvailability
+    private lazy var service: LibraryBridgeService = {
+        let importService = ImportService()
+        let context = context
+        return LibraryBridgeService(
+            context: context, search: search, storage: .shared
+        ) { try await importService.importPublicLink($0, into: context, spaceId: $1) }
+    }()
+
+    init(context: ModelContext, search: SearchIndexService, availability: LibraryAvailability) {
+        self.context = context
+        self.search = search
+        self.availability = availability
+    }
+
+    func respond(to request: LibraryBridgeRequest) async -> LibraryBridgeResponse {
+        guard availability.state == .available else {
+            return .failure("Snapwell can't reach its library. Open Snapwell and try again.")
+        }
+        return await service.respond(to: request)
     }
 }
 

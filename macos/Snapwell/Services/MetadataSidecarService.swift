@@ -204,6 +204,8 @@ final class MetadataSidecarService: Sendable {
 
     // MARK: - Item Sidecars
 
+    /// Writes a complete sidecar for a new item. Use the merging writers below for existing items,
+    /// because another device may have saved changes that this Mac hasn't read yet.
     func writeSidecar(for item: MediaItem) {
         let url = storage.metadataDir.appendingPathComponent("\(item.id).json")
         var embeddedMetadata = item.embeddedVideoMetadata
@@ -256,11 +258,70 @@ final class MetadataSidecarService: Sendable {
         try? FileManager.default.removeItem(at: url)
     }
 
+    // MARK: - Merging edits
+
+    /// Saves a Space change. Only the difference from `previous` is merged into the sidecar.
+    @MainActor
+    func writeSpaceMembership(for item: MediaItem, previous: [String]) {
+        SidecarWriteService.writeSpaceMembership(
+            for: item, previous: previous, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
+        )
+    }
+
+    /// Saves an analysis, leaving the item's other fields as they are on disk.
+    @MainActor
+    func writeAnalysis(for item: MediaItem) {
+        SidecarWriteService.writeAnalysis(
+            for: item, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
+        )
+    }
+
+    /// Edits that are waiting for iCloud to download their file.
+    @MainActor
+    func flushPendingEdits() {
+        SidecarWriteService.flushPending(rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
+    }
+
+    @MainActor
+    var pendingItemEditIDs: Set<String> { SidecarWriteService.pendingItemIDs(rootURL: storage.baseURL) }
+
+    @MainActor
+    func hasPendingItemEdit(id: String) -> Bool {
+        SidecarWriteService.hasPendingItemEdit(id: id, rootURL: storage.baseURL)
+    }
+
+    @MainActor
+    var hasPendingSpaceEdits: Bool { SidecarWriteService.hasPendingSpaceEdits(rootURL: storage.baseURL) }
+
+    @MainActor
+    func discardPendingEdit(id: String) {
+        SidecarWriteService.discardItemEdit(id: id, rootURL: storage.baseURL)
+    }
+
     // MARK: - Spaces
 
-    /// Write spaces to spaces.json by fetching the current list from the model context.
-    /// Use this instead of manually constructing SidecarSpace arrays in views —
-    /// it always reflects the latest state after inserts/deletes.
+    @MainActor
+    func upsertSpace(_ space: Space, fields: Set<SidecarWriteService.SpaceField>? = nil) {
+        writeSpaces([space], fields: fields)
+    }
+
+    /// Call after deleting the Space from `context`.
+    @MainActor
+    func deleteSpace(id: String, from context: ModelContext) {
+        SidecarWriteService.deleteSpace(
+            id: id, from: context, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
+        )
+    }
+
+    @MainActor
+    func writeAllSpaceGuidance(_ text: String?, isEnabled: Bool, from context: ModelContext) {
+        SidecarWriteService.writeAllSpaceGuidance(
+            text, isEnabled: isEnabled, from: context, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
+        )
+    }
+
+    /// Merges every Space in the store into spaces.json. Spaces that only exist in the file are
+    /// kept, because they may come from a device that this Mac hasn't synced with yet.
     @MainActor
     func writeSpaces(from context: ModelContext) {
         let descriptor = FetchDescriptor<Space>(sortBy: [SortDescriptor(\.order)])
@@ -268,25 +329,15 @@ final class MetadataSidecarService: Sendable {
         writeSpaces(spaces)
     }
 
-    /// Write spaces to spaces.json, automatically including the current all-space guidance from UserDefaults.
-    func writeSpaces(_ spaces: [Space]) {
-        let sidecars = spaces.map { space in
-            SidecarSpace(
-                id: space.id,
-                name: space.name,
-                order: space.order,
-                createdAt: space.createdAt,
-                customPrompt: space.customPrompt,
-                useCustomPrompt: space.useCustomPrompt,
-                hideFromAllMedia: space.hideFromAllMedia,
-                symbolName: space.symbolName,
-                isSymbolManuallySelected: space.isSymbolManuallySelected
-            )
-        }
-        writeSpaceSidecars(sidecars)
+    @MainActor
+    func writeSpaces(_ spaces: [Space], fields: Set<SidecarWriteService.SpaceField>? = nil) {
+        SidecarWriteService.upsertSpaces(
+            spaces, fields: fields, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud
+        )
     }
 
-    /// Write space sidecars to spaces.json, automatically including the current all-space guidance from UserDefaults.
+    /// Replaces spaces.json, including the current all-space guidance from UserDefaults.
+    /// Anything another device added is lost, so edits must use the merging writers above.
     func writeSpaceSidecars(_ sidecars: [SidecarSpace]) {
         let allGuidance = UserDefaults.standard.string(forKey: "allSpacePrompt")
         let useAllGuidance = UserDefaults.standard.bool(forKey: "useAllSpacePrompt")

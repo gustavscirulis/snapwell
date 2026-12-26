@@ -581,11 +581,24 @@ struct MainView: View {
         modelContext.insert(space)
         modelContext.saveOrLog()
 
-        if let rootURL = fileSystem.rootURL {
-            SidecarWriteService.upsertSpace(space, rootURL: rootURL)
-        }
+        saveSpace(space)
 
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    private func saveSpace(_ space: Space, fields: Set<SidecarWriteService.SpaceField>? = nil) {
+        guard let rootURL = fileSystem.rootURL else { return }
+        SidecarWriteService.upsertSpace(space, fields: fields, rootURL: rootURL)
+        retryPendingSpaceEdits(rootURL: rootURL)
+    }
+
+    /// The first Spaces list in iCloud waits a while, and no sync may be due after that.
+    private func retryPendingSpaceEdits(rootURL: URL) {
+        guard SidecarWriteService.hasPendingSpaceEdits(rootURL: rootURL) else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(SidecarWriteService.unlistedSpacesGracePeriod + 1))
+            SidecarWriteService.flushPending(rootURL: rootURL)
+        }
     }
 
     private func beginRenameSpace(_ id: String) {
@@ -600,9 +613,7 @@ struct MainView: View {
         space.hideFromAllMedia.toggle()
         modelContext.saveOrLog()
 
-        if let rootURL = fileSystem.rootURL {
-            SidecarWriteService.upsertSpace(space, rootURL: rootURL)
-        }
+        saveSpace(space, fields: [.visibility])
 
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
@@ -612,9 +623,7 @@ struct MainView: View {
         space.name = newName
         modelContext.saveOrLog()
 
-        if let rootURL = fileSystem.rootURL {
-            SidecarWriteService.upsertSpace(space, rootURL: rootURL)
-        }
+        saveSpace(space, fields: [.name])
 
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
@@ -634,7 +643,8 @@ struct MainView: View {
         modelContext.saveOrLog()
 
         if let rootURL = fileSystem.rootURL {
-            SidecarWriteService.deleteSpace(id: id, rootURL: rootURL)
+            SidecarWriteService.deleteSpace(id: id, from: modelContext, rootURL: rootURL)
+            retryPendingSpaceEdits(rootURL: rootURL)
             for item in itemsToUpdate {
                 SidecarWriteService.writeSpaceMembership(for: item, rootURL: rootURL)
             }

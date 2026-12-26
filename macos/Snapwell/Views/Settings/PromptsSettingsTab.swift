@@ -29,16 +29,20 @@ struct GuidanceSettingsTab: View {
             // MARK: - Default Guidance
 
             Section("Analysis Guidance") {
-                Toggle("Use custom guidance", isOn: $useAllSpaceGuidance)
-                    .onChange(of: useAllSpaceGuidance) { _, isOn in
+                // A custom binding, so a change that arrives from another device isn't saved again.
+                Toggle("Use custom guidance", isOn: Binding(
+                    get: { useAllSpaceGuidance },
+                    set: { isOn in
+                        useAllSpaceGuidance = isOn
                         if isOn && allSpaceGuidance.isEmpty {
                             allSpaceGuidance = AIAnalysisService.defaultGuidance
                         }
                         if !isOn {
                             allSpaceGuidance = ""
                         }
-                        persistToSpacesJson()
+                        persistDefaultGuidance()
                     }
+                ))
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(useAllSpaceGuidance ? allSpaceGuidance : AIAnalysisService.defaultGuidance)
@@ -89,7 +93,7 @@ struct GuidanceSettingsTab: View {
                                     space.useCustomPrompt = true
                                     if space.customPrompt == nil { space.customPrompt = "" }
                                     modelContext.saveOrLog()
-                                    persistToSpacesJson()
+                                    MetadataSidecarService.shared.upsertSpace(space, fields: [.guidance])
                                     selectedOverrideId = space.id
                                     editingTarget = .spaceGuidance(space.id, space.name, "")
                                 }
@@ -103,7 +107,7 @@ struct GuidanceSettingsTab: View {
                             space.customPrompt = ""
                             space.useCustomPrompt = false
                             modelContext.saveOrLog()
-                            persistToSpacesJson()
+                            MetadataSidecarService.shared.upsertSpace(space, fields: [.guidance])
                             selectedOverrideId = nil
                         }
                         .disabled(selectedSpace == nil)
@@ -136,19 +140,21 @@ struct GuidanceSettingsTab: View {
         case .defaultGuidance:
             allSpaceGuidance = text
             useAllSpaceGuidance = !text.isEmpty
-            persistToSpacesJson()
+            persistDefaultGuidance()
         case .spaceGuidance(let spaceId, _, _):
             guard let space = spaces.first(where: { $0.id == spaceId }) else { return }
             space.customPrompt = text
             space.useCustomPrompt = !text.isEmpty
             modelContext.saveOrLog()
-            persistToSpacesJson()
+            MetadataSidecarService.shared.upsertSpace(space, fields: [.guidance])
         }
     }
 
-    /// Write current spaces + all-space guidance to spaces.json so iOS picks up changes via iCloud.
-    private func persistToSpacesJson() {
-        MetadataSidecarService.shared.writeSpaces(Array(spaces))
+    /// Write the guidance to spaces.json so iOS picks up changes via iCloud.
+    private func persistDefaultGuidance() {
+        MetadataSidecarService.shared.writeAllSpaceGuidance(
+            allSpaceGuidance, isEnabled: useAllSpaceGuidance, from: modelContext
+        )
     }
 }
 

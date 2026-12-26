@@ -253,7 +253,9 @@ final class LibraryBridgeService {
         }
         if !changed.isEmpty {
             try saveOrRollback()
-            for item in changed { sidecars.writeSidecar(for: item) }
+            for (item, change) in zip(changed, changes) {
+                sidecars.writeSpaceMembership(for: item, previous: change.previousSpaceIds)
+            }
             NotificationCenter.default.post(name: .libraryBridgeChangedSpaces, object: changes)
         }
         return try json(SpacesUpdated(
@@ -276,7 +278,7 @@ final class LibraryBridgeService {
         let space = Space(name: name, order: (spaces.map(\.order).max() ?? -1) + 1)
         context.insert(space)
         try saveOrRollback()
-        MetadataSidecarService(storage: storage).writeSpaces(from: context)
+        MetadataSidecarService(storage: storage).upsertSpace(space)
         NotificationCenter.default.post(name: .libraryBridgeChangedSpaces, object: [LibraryBridgeSpaceChange]())
         return try json(SpaceCreated(status: "created", space: SpaceSummary(space)))
     }

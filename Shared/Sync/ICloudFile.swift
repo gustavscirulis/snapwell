@@ -29,6 +29,13 @@ enum ICloudFile {
         return [url, placeholderURL(for: url)].first { fileManager.fileExists(atPath: $0.path) }
     }
 
+    /// Read fresh from disk, because a URL from an earlier scan can hold cached values.
+    static func modificationDate(of url: URL) -> Date? {
+        var freshURL = url
+        freshURL.removeAllCachedResourceValues()
+        return try? freshURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    }
+
     static func downloadState(of url: URL, isUsingiCloud: Bool) -> DownloadState {
         let fileManager = FileManager.default
 
