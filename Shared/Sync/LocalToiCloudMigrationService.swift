@@ -194,7 +194,7 @@ enum LocalToiCloudMigrationService {
         let local = try JSONSerialization.jsonObject(with: localData) as! [String: Any]
         if hasNewerAnalysis {
             // Analysis timestamps do not establish ownership of remotely edited spaces/source fields.
-            for key in ["imageContext", "imageSummary", "patterns", "analyzedAt"] { remote[key] = local[key] }
+            for key in ["imageContext", "imageSummary", "patterns", "moments", "analyzedAt"] { remote[key] = local[key] }
         }
         if fillsMissingMetadata {
             remote["embeddedVideoMetadata"] = local["embeddedVideoMetadata"]

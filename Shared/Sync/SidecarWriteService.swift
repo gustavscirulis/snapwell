@@ -9,6 +9,7 @@ enum SidecarWriteService {
     private struct PendingAnalysis: Codable {
         let imageContext: String
         let imageSummary: String
+        let moments: [VideoMoment]?
         let patterns: [SidecarPattern]
         let analyzedAt: Date
     }
@@ -167,6 +168,7 @@ enum SidecarWriteService {
             id: item.id, type: item.mediaType.rawValue, width: item.width, height: item.height,
             createdAt: item.createdAt, duration: item.duration, spaceIds: item.orderedSpaceIDs,
             imageContext: item.analysisResult?.imageContext,
+            moments: item.analysisResult?.moments,
             imageSummary: item.analysisResult?.imageSummary,
             patterns: item.analysisResult?.patterns.map {
                 SidecarPattern(name: $0.name, confidence: $0.confidence)
@@ -204,6 +206,7 @@ enum SidecarWriteService {
         enqueueItem(item, rootURL: rootURL, isUsingiCloud: isUsingiCloud) { edit in
             edit.analysis = PendingAnalysis(
                 imageContext: result.imageContext, imageSummary: result.imageSummary,
+                moments: result.moments,
                 patterns: result.patterns.map { SidecarPattern(name: $0.name, confidence: $0.confidence) },
                 analyzedAt: result.analyzedAt
             )
@@ -404,9 +407,12 @@ enum SidecarWriteService {
         // Another device may have saved a later analysis while this one was waiting.
         let savedAnalysis = (json["analyzedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
         if let analysis = edit.analysis,
-           state == .notPresent || analysis.analyzedAt.timeIntervalSince(savedAnalysis ?? .distantPast) > -1 {
+           state == .notPresent || analysis.analyzedAt >= (savedAnalysis ?? .distantPast) {
             json["imageContext"] = analysis.imageContext
             json["imageSummary"] = analysis.imageSummary
+            json["moments"] = analysis.moments?.map {
+                ["seconds": $0.seconds, "title": $0.title, "detail": $0.detail, "keywords": $0.keywords] as [String: Any]
+            }
             json["patterns"] = analysis.patterns.map { ["name": $0.name, "confidence": $0.confidence] }
             json["analyzedAt"] = ISO8601DateFormatter().string(from: analysis.analyzedAt)
         }

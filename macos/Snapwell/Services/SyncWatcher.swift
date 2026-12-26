@@ -620,6 +620,7 @@ final class SyncWatcher {
                 imageContext: imageContext,
                 imageSummary: data.sidecar.imageSummary ?? "",
                 patterns: patterns,
+                moments: data.sidecar.moments,
                 analyzedAt: data.sidecar.analyzedAt ?? .now,
                 provider: "synced",
                 model: "icloud-sync"
@@ -703,6 +704,7 @@ final class SyncWatcher {
                     imageContext: imageContext,
                     imageSummary: update.imageSummary ?? "",
                     patterns: patterns,
+                    moments: update.moments,
                     analyzedAt: update.analyzedAt ?? .now,
                     provider: "synced",
                     model: "icloud-sync"

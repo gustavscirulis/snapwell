@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import AVFoundation
 
 enum DetailCoordinateSpace {
@@ -122,6 +123,7 @@ struct DetailItemView: View {
     /// Height of the toolbar covering the top of the viewer, which draws underneath it.
     @State private var toolbarInset: CGFloat = 0
     @State private var trackpadScroll = TrackpadScrollState()
+    @State private var overChapters = false
     @State private var scrollOffset: CGFloat = 0
     @State private var navigationFallbackTask: Task<Void, Never>?
     @State private var navigationGeneration = 0
@@ -228,7 +230,9 @@ struct DetailItemView: View {
                 if phase == .settled || (phase.isClosing && retainScrolledContent) {
                     // SETTLED PHASE: ScrollView with image + metadata, swipe navigation
                     let settledFrame = computeSettledImageFrame(windowSize: windowSize, item: currentItem)
-                    settledContent(imageFrame: settledFrame, heroFrame: finalFrame, windowSize: windowSize)
+                    ScrollViewReader { scroll in
+                        settledContent(imageFrame: settledFrame, heroFrame: finalFrame, windowSize: windowSize, scroll: scroll)
+                    }
                         .offset(x: swipeOffset)
                         .opacity(phase == .settled || heroAtDestination ? 1 : 0)
                         .animation(.easeOut(duration: reduceMotion ? 0.12 : 0.18), value: heroAtDestination)
@@ -328,7 +332,7 @@ struct DetailItemView: View {
         }
         // Trackpad scroll for swipe navigation
         .onChange(of: trackpadScroll.cumulativeOffset) { _, offset in
-            guard phase == .settled && !isNavigating && !isZoomed && items.count > 1 else { return }
+            guard !overChapters, phase == .settled && !isNavigating && !isZoomed && items.count > 1 else { return }
             var proposed = offset
             if (currentIndex == 0 && proposed > 0) ||
                (currentIndex == items.count - 1 && proposed < 0) {
@@ -432,7 +436,7 @@ struct DetailItemView: View {
 
     /// ScrollView layout with image + metadata. Used after the hero animation completes.
     @ViewBuilder
-    private func settledContent(imageFrame: CGRect, heroFrame: CGRect, windowSize: CGSize) -> some View {
+    private func settledContent(imageFrame: CGRect, heroFrame: CGRect, windowSize: CGSize, scroll: ScrollViewProxy) -> some View {
         // The first viewport belongs to the media, even for small images.
         // Metadata begins just below it and is reached by scrolling.
         let imageBottom = heroFrame.minY + imageFrame.height
@@ -442,6 +446,7 @@ struct DetailItemView: View {
             VStack(spacing: 0) {
                 Spacer()
                     .frame(height: heroFrame.minY)
+                    .id(VideoChapterList.playerAnchor)
 
                 Group {
                     if currentItem.isVideo {
@@ -473,7 +478,8 @@ struct DetailItemView: View {
 
                 DetailMetadataSection(
                     item: currentItem,
-                    compact: windowSize.width < 900
+                    compact: windowSize.width < 900,
+                    player: videoPlayer, scroll: scroll, overChapters: $overChapters
                 ) { pattern in
                     appState.searchText = pattern
                     Task { @MainActor in
@@ -601,7 +607,8 @@ struct DetailItemView: View {
                     .frame(width: frame.width, height: frame.height)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .overlay {
-                        VideoControlsOverlay(player: player)
+                        VideoControlsOverlay(player: player, moments: currentItem.videoMoments,
+                                             matches: Set(currentItem.matchingMoments(appState.searchText).map(\.seconds)))
                     }
             } else if let image {
                 Image(nsImage: image)
@@ -634,7 +641,7 @@ struct DetailItemView: View {
             player?.play()
         }
 
-        player.play()
+        player.playMoment(currentItem.matchingMoments(appState.searchText).first)
     }
 
     private func cleanupVideo() {
@@ -1042,6 +1049,15 @@ struct DetailItemView: View {
 struct DetailMetadataSection: View {
     let item: MediaItem
     let compact: Bool
+    let player: AVPlayer?
+    let scroll: ScrollViewProxy
+    @Binding var overChapters: Bool
+
+    private var chapters: [VideoMoment] {
+        guard item.isVideo, let player else { return [] }
+        return VideoMoment.chapters(item.videoMoments, duration: item.duration ?? player.currentItem?.duration.seconds ?? 0)
+    }
+
     var onSearchPattern: ((String) -> Void)?
 
     var body: some View {
@@ -1063,17 +1079,20 @@ struct DetailMetadataSection: View {
         .padding(compact ? 24 : 30)
         .background {
             RoundedRectangle(cornerRadius: 18)
-                .fill(Color.primary.opacity(0.045))
+                .fill(Color.primary.opacity(item.isVideo ? 0 : 0.045))
         }
         .overlay {
             RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(Color.primary.opacity(0.09))
+                .strokeBorder(Color.primary.opacity(item.isVideo ? 0 : 0.09))
         }
     }
+
+    @State private var showAllTags = false
 
     private var narrative: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
+                .lineLimit(item.isVideo ? 2 : nil)
                 .accessibilityIdentifier("detail-metadata-title")
                 .font(.system(size: compact ? 26 : 30, weight: .semibold))
                 .tracking(-0.7)
@@ -1087,11 +1106,20 @@ struct DetailMetadataSection: View {
                     .padding(.top, 18)
             } else if let description {
                 Text(description)
+                    .lineLimit(item.isVideo ? 3 : nil)
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)
                     .lineSpacing(4)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 18)
+            }
+
+            if let player, chapters.count > 1 {
+                VideoChapterList(chapters: chapters, player: player, scroll: scroll)
+                    .id(ObjectIdentifier(player))
+                    .onHover { overChapters = $0 }
+                    .onDisappear { overChapters = false }
                     .padding(.top, 18)
             }
 
@@ -1109,15 +1137,26 @@ struct DetailMetadataSection: View {
                     patternFlow(patterns)
                     #endif
                 }
-                .padding(.top, 26)
+                .padding(.top, item.isVideo ? 16 : 26)
             }
         }
     }
 
     private func patternFlow(_ patterns: [PatternTag]) -> some View {
         FlowLayout(spacing: 8) {
-            ForEach(patterns, id: \.name) { pattern in
+            let limit = item.isVideo && !showAllTags ? 4 : patterns.count
+            ForEach(patterns.prefix(limit), id: \.name) { pattern in
                 patternButton(pattern)
+            }
+            if item.isVideo && patterns.count > 4 {
+                Button { showAllTags.toggle() } label: {
+                    Text(showAllTags ? "Less" : "+\(patterns.count - 4) more")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(.secondary)
+                }
+                .videoMetadataAction()
             }
         }
     }
@@ -1173,6 +1212,10 @@ struct DetailMetadataSection: View {
     }
 
     private var title: String {
+        if item.isVideo, let opening = item.videoMoments.first, opening.detail.isEmpty,
+           item.analysisResult?.imageSummary == opening.title {
+            return "Video"
+        }
         if let summary = item.analysisResult?.imageSummary,
            !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return summary
@@ -1182,6 +1225,7 @@ struct DetailMetadataSection: View {
 
     private var description: String? {
         guard let result = item.analysisResult else { return nil }
+        if item.isVideo { return result.videoOverview }
         let context = result.imageContext.trimmingCharacters(in: .whitespacesAndNewlines)
         return context.isEmpty || context == result.imageSummary ? nil : context
     }

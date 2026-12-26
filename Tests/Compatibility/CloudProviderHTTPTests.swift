@@ -94,6 +94,24 @@ struct CloudProviderHTTPTests {
         #expect(try canonicalBody(fixture.requests.first) == canonicalBody(fixture.requests.last))
     }
 
+    @Test("Video transport and format retries spend the same four attempts")
+    func videoRetries() async throws {
+        let fixture = HTTPFixture(steps: [.failure(.timedOut), .response(200, Self.envelope(.gemini, text: "bad")),
+                                         .response(200, Self.envelope(.gemini)), .response(200, Self.envelope(.gemini))])
+        defer { fixture.close() }
+        let charge = VideoCharge(fingerprint: UUID().uuidString, mode: .balanced)
+        try await VideoCharge.$current.withValue(charge) {
+            let service = fixture.service()
+            _ = try await analyze(service, provider: .gemini)
+            _ = try await analyze(service, provider: .gemini)
+            do {
+                _ = try await analyze(service, provider: .gemini)
+                Issue.record("Fifth attempt was allowed")
+            } catch VideoCharge.Limit.exhausted {}
+        }
+        #expect(fixture.requests.count == 4)
+    }
+
     @Test("Timeout recovers without changing the model or image")
     func transportRetry() async throws {
         let fixture = HTTPFixture(steps: [.failure(.timedOut), .response(200, Self.envelope(.gemini))])
@@ -127,6 +145,46 @@ struct CloudProviderHTTPTests {
         defer { fixture.close() }
         await #expect(throws: AIAnalysisService.AnalysisError.self) { try await analyze(fixture.service()) }
         #expect(fixture.requests.count == 2)
+    }
+
+    @Test("OpenRouter retries incomplete Gemini JSON with bounded output", arguments: [
+        #"{"choices":[{"finish_reason":"length","message":{"content":""}}]}"#,
+        #"{"choices":[{"native_finish_reason":"MAX_TOKENS","message":{"content":null}}]}"#,
+        #"{"choices":[{"message":{"content":"{"}}]}"#
+    ])
+    func openRouterRecoversFromShortResponse(_ reply: String) async throws {
+        let fixture = HTTPFixture(steps: [.response(200, reply), .response(200, Self.envelope(.openrouter))])
+        defer { fixture.close() }
+        let model = "google/gemini-3.8-flash"
+        let result = try await fixture.service().analyzeEncodedImage(
+            base64Image: "aW1hZ2U=", provider: .openrouter, model: model,
+            apiKey: "fake-test-key", prompt: "Describe this interaction")
+        #expect(result.imageSummary == "Orange Screen")
+        let requests = fixture.requests
+        #expect(requests.count == 2)
+        var limits = [Int]()
+        for request in requests {
+            let data = try #require(request.httpBody)
+            let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            limits.append(try #require(body["max_tokens"] as? Int))
+            #expect(body["model"] as? String == model)
+            #expect((body["reasoning"] as? [String: String])?["effort"] == "minimal")
+            #expect(body["response_format"] != nil)
+        }
+        #expect(limits == [1200, 2400])
+    }
+
+    @Test("OpenRouter stops after one output-limit retry")
+    func openRouterOutputLimit() async throws {
+        let truncated = #"{"choices":[{"finish_reason":"length","message":{"content":""}}]}"#
+        let fixture = HTTPFixture(steps: Array(repeating: .response(200, truncated), count: 3))
+        defer { fixture.close() }
+        do {
+            _ = try await analyze(fixture.service(), provider: .openrouter)
+            Issue.record("Expected an output limit error")
+        } catch AIAnalysisService.AnalysisError.openRouterOutputLimit {
+            #expect(fixture.requests.count == 2)
+        }
     }
 
     @Test("Missing provider response content fails without inventing an analysis", arguments: providers)

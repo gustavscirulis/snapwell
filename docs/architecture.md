@@ -54,6 +54,34 @@ curves and the shrink/fade fallback for an offscreen return target remain in pla
 
 **Analysis coordination**: AI analysis logic lives in `AnalysisCoordinator` (iOS) and `ImportService` (Mac), NOT in views. Both run one item at a time and check `MediaItem.isRemoved` after every wait, because a deleted model can't be read. Mac imports return before analysis starts; `ImportService` works through one backlog, skips unreadable files and stops on failures that affect every item. `repeatIfBusy` repeats an analysis when guidance arrives during it.
 
+**Video moments** start with a local scan of up to 600 low-resolution frames.
+Isolated large visual changes mark cuts. Motion after a pause marks a new interaction.
+Continuous movement and still scenes have no periodic boundaries. Up to 48 sections get on-device text recognition on four-frame sheets.
+Near-identical sheets reuse recognized text. Local uses Apple Intelligence when available.
+Balanced selects the opening and strongest changes for up to four cloud attempts.
+Detailed runs locally until confirmed for an item and allows up to sixteen attempts total.
+Each device reserves a configurable estimate in US cents before each video request,
+including retries. The atomic Application Support ledger tracks lifetime attempts and
+estimated cost by file digest plus a UTC calendar month total across videos. These
+are request limits based on estimates, not a guarantee of provider billing.
+Cloud labels are cached per file digest, timing, provider, model and guidance.
+Redo Analysis reuses completed labels while available in the device cache.
+Sampling can miss subtle or brief events, especially in long recordings. Existing analysis
+is preserved until the user chooses Redo Analysis from the item menu.
+
+Both apps persist the optional `moments` array (seconds, title, detail, keywords) with its
+parent analysis, including in deferred sidecar edits. Whole-video search includes the
+moment text. Opening a result starts at the first interval containing every query term.
+Matches spanning intervals and semantic-only results open normally. The scrubber groups
+related action titles and keeps distinct scene cuts. It ignores raw OCR headings
+from older analyses and stores newly recognized text only as search terms.
+Chapter spacing limits clutter without creating periodic boundaries. Search markers
+retain exact interval times, including within a chapter. Tap a marker to jump to the
+match, select a segment to jump to its start or drag for continuous seeking.
+Video metadata displays one short opening sentence, a horizontally scrolling strip of chapter previews and four tags by default.
+Previews use local frames from the playing asset. Selecting a preview returns to the player at the same boundary used on the scrubber. Detailed mode confirms cloud requests through Redo Analysis. Full descriptions
+remain indexed.
+
 **Apple Intelligence analysis**: `AIProvider.appleIntelligence` persists as `apple_intelligence` with the fixed model identifier `system`. `SystemAppleIntelligenceAnalyzer` is an injectable boundary around Foundation Models availability and vision prompting. On SDK 27 it passes `CGImage` attachments to `LanguageModelSession` and maps a generated structured response into the existing `AnalysisResult`; older SDKs compile the unavailable adapter while deployment targets remain iOS 17 and macOS 15. The adapter bypasses Base64 encoding, API keys, model discovery, HTTP, and network retries.
 
 Provider initialization is versioned with `aiProviderDefaultInitialization_v1`. Resolve synced settings before calling `AIProvider.initializeDefaultIfNeeded`; an existing recognized provider always wins. A new configuration chooses Apple Intelligence when the OS 27 device is eligible even if Apple Intelligence is disabled or its model is downloading, and otherwise chooses OpenAI. Synced Apple Intelligence selections remain selected on unsupported devices. Coordinators leave work unanalyzed while readiness is unavailable, refresh readiness when the app becomes active, and never fall back to a cloud provider.
@@ -266,6 +294,9 @@ and merged spaces only; unrelated files, pending imports and trash remain local.
 `AnalysisRecovery` clears stale persisted analysis flags at load while preserving IDs owned by
 the iOS coordinator. Provider services accept isolated HTTP sessions and retry delays; production
 uses the normal URL session/backoff, and task cancellation propagates on both platforms.
+OpenRouter requests for Gemini 3 Flash use minimal reasoning and a 1,200-token output limit.
+Truncation and malformed analysis share a single format retry with a 2,400-token limit for
+the affected Gemini 3 Flash request. Video sections use concise default guidance and honor Space guidance.
 Apple Intelligence tests inject analyzer fixtures instead of invoking the system model. Its output
 uses the same confidence filtering, sidecar writes, search indexing, per-space guidance, and
 sampled video-frame merge paths as remote providers.

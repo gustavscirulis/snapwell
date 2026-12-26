@@ -1,9 +1,20 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
 struct DetailMetadataSection: View {
     let item: MediaItem
     let compact: Bool
+    let chapterInset: CGFloat
+    let player: AVPlayer?
+    let scroll: ScrollViewProxy
+    @Binding var chapterFrame: CGRect
+
+    private var chapters: [VideoMoment] {
+        guard item.isVideo, let player else { return [] }
+        return VideoMoment.chapters(item.videoMoments, duration: item.duration ?? player.currentItem?.duration.seconds ?? 0)
+    }
+
     let onRetryAnalysis: () -> Void
     var onSearchPattern: ((String) -> Void)?
 
@@ -28,6 +39,8 @@ struct DetailMetadataSection: View {
         }
     }
 
+    @State private var showAllTags = false
+
     private var narrative: some View {
         VStack(alignment: .leading, spacing: 0) {
             if item.isAnalyzing {
@@ -42,11 +55,24 @@ struct DetailMetadataSection: View {
                 AnalysisFailureView(onRetry: onRetryAnalysis)
             } else if let description {
                 Text(description)
+                    .lineLimit(item.isVideo ? 3 : nil)
                     .font(.subheadline)
                     .foregroundStyle(.primary)
                     .lineSpacing(4)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let player, chapters.count > 1 {
+                VideoChapterList(chapters: chapters, player: player, scroll: scroll)
+                    .id(ObjectIdentifier(player))
+                    // Keep the first preview aligned with the text, but let the
+                    // scrolling viewport and its swipe target reach both edges.
+                    .contentMargins(.horizontal, chapterInset, for: .scrollContent)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { chapterFrame = $0 }
+                    .onDisappear { chapterFrame = .zero }
+                    .padding(.horizontal, -chapterInset)
+                    .padding(.top, hasNarrativeLead ? 18 : 0)
             }
 
             if let patterns = item.analysisResult?.patterns, !patterns.isEmpty {
@@ -59,15 +85,26 @@ struct DetailMetadataSection: View {
                         patternFlow(patterns)
                     }
                 }
-                .padding(.top, hasNarrativeLead ? 24 : 0)
+                .padding(.top, chapters.count > 1 ? 16 : (hasNarrativeLead ? 24 : 0))
             }
         }
     }
 
     private func patternFlow(_ patterns: [PatternTag]) -> some View {
         FlowLayout(spacing: 8) {
-            ForEach(patterns, id: \.name) { pattern in
+            let limit = item.isVideo && !showAllTags ? 4 : patterns.count
+            ForEach(patterns.prefix(limit), id: \.name) { pattern in
                 patternButton(pattern)
+            }
+            if item.isVideo && patterns.count > 4 {
+                Button { showAllTags.toggle() } label: {
+                    Text(showAllTags ? "Less" : "+\(patterns.count - 4) more")
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .foregroundStyle(.secondary)
+                }
+                .videoMetadataAction()
             }
         }
     }
@@ -122,6 +159,7 @@ struct DetailMetadataSection: View {
 
     private var description: String? {
         guard let result = item.analysisResult else { return nil }
+        if item.isVideo { return result.videoOverview }
         let context = result.imageContext.trimmingCharacters(in: .whitespacesAndNewlines)
         return context.isEmpty || context == result.imageSummary ? nil : context
     }
@@ -131,7 +169,7 @@ struct DetailMetadataSection: View {
     }
 
     private var hasNarrative: Bool {
-        hasNarrativeLead || !(item.analysisResult?.patterns.isEmpty ?? true)
+        chapters.count > 1 || hasNarrativeLead || !(item.analysisResult?.patterns.isEmpty ?? true)
     }
 
     private func recordRow(_ label: String, _ value: String, monospacedValue: Bool = false) -> some View {

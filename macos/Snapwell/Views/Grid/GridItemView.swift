@@ -111,12 +111,18 @@ struct GridItemView: View, Equatable {
         width / itemAspectRatio
     }
 
+    private var firstMatch: VideoMoment? {
+        guard item.isVideo else { return nil }
+        return item.matchingMoments(appState.searchText).first
+    }
+
     private var accessibilityDescription: String {
         var parts: [String] = []
         if itemIsVideo { parts.append("Video") } else if item.isGIF { parts.append("GIF") } else { parts.append("Image") }
         if let summary = item.analysisResult?.imageSummary, !summary.isEmpty {
             parts.append(summary)
         }
+        if let match = firstMatch { parts.append("Plays at \(match.timestamp), \(match.title)") }
         parts.append("\(item.width) by \(item.height)")
         if item.isAnalyzing { parts.append("Analyzing") }
         if item.analysisError != nil { parts.append("Analysis failed") }
@@ -242,12 +248,17 @@ struct GridItemView: View, Equatable {
                         Spacer()
                         HStack {
                             Spacer()
-                            Image(systemName: "play.fill")
+                            HStack(spacing: 4) {
+                                Image(systemName: "play.fill")
+                                if let match = firstMatch {
+                                    Text(match.timestamp).monospacedDigit()
+                                }
+                            }
                                 .font(.caption2)
                                 .foregroundStyle(.white)
                                 .padding(6)
                                 .background(.black.opacity(0.5))
-                                .clipShape(Circle())
+                                .clipShape(Capsule())
                                 .padding(8)
                         }
                     }
@@ -410,6 +421,7 @@ struct GridItemView: View, Equatable {
                             itemId: item.id,
                             url: storage.mediaURL(filename: item.filename),
                             frame: globalFrame,
+                            moment: firstMatch,
                             patternNames: item.analysisResult?.patterns.prefix(5).map(\.name) ?? [],
                             isAnalyzing: item.isAnalyzing,
                             hasAnalysisError: !item.isAnalyzing && item.analysisError != nil

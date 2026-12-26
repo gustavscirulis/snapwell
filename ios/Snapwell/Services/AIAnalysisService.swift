@@ -362,12 +362,12 @@ final class AIAnalysisService: Sendable {
     /// Provider transport boundary, shared by image preparation and deterministic HTTP tests.
     func analyzeEncodedImage(base64Image: String, provider: AIProvider, model: String,
                              apiKey: String, prompt: String) async throws -> AnalysisResult {
-        return try await performWithAnalysisRetries {
+        return try await retryAnalysis { formatRetry in
             let req = buildProviderRequest(
                 provider: provider, apiKey: apiKey, model: model,
                 base64Image: base64Image, prompt: prompt
             )
-            let responseText = try await sendProviderRequest(req)
+            let responseText = try await sendProviderRequest(req, formatRetry: formatRetry)
             return try parseResponse(responseText, provider: provider.rawValue, model: model)
         }
     }
@@ -377,24 +377,30 @@ final class AIAnalysisService: Sendable {
     func performWithAnalysisRetries<T>(
         operation: () async throws -> T
     ) async throws -> T {
+        try await retryAnalysis { _ in try await operation() }
+    }
+
+    private func retryAnalysis<T>(operation: (Bool) async throws -> T) async throws -> T {
         var transientRetryCount = 0
         var formatRetryCount = 0
 
         while true {
             do {
                 try Task.checkCancellation()
-                return try await operation()
+                return try await operation(formatRetryCount > 0)
             } catch {
                 // A coordinator-owned task cancellation is control flow, not an analysis
                 // failure. Preserve it so callers can clean up without showing an error.
                 try Task.checkCancellation()
 
-                if let analysisError = error as? AnalysisError,
-                   case .invalidAnalysisFormat = analysisError,
-                   formatRetryCount < 1 {
-                    formatRetryCount += 1
-                    print("[Analysis] Retrying malformed provider response")
-                    continue
+                if let analysisError = error as? AnalysisError, formatRetryCount == 0 {
+                    switch analysisError {
+                    case .invalidAnalysisFormat, .openRouterOutputLimit:
+                        formatRetryCount += 1
+                        continue
+                    default:
+                        break
+                    }
                 }
 
                 guard isRetryable(error), transientRetryCount < maxRetries else {
@@ -405,34 +411,6 @@ final class AIAnalysisService: Sendable {
                 print("[Analysis] Retry attempt \(transientRetryCount)")
             }
         }
-    }
-
-    func analyzeVideo(frames: [UIImage], provider: AIProvider, model: String, apiKey: String, guidance: String? = nil, spaceContext: String? = nil) async throws -> AnalysisResult {
-        #if SNAPWELL_AUTOMATION
-        if AutomationEnvironment.usesFixtureProviders { return AutomationFixtures.analysis(provider: provider.rawValue, model: model) }
-        #endif
-        // Analyze each frame and merge results
-        var allPatterns: [String: [Double]] = [:]
-        var contexts: [String] = []
-        var summaries: [String] = []
-
-        for frame in frames {
-            let result = try await analyze(image: frame, provider: provider, model: model, apiKey: apiKey, guidance: guidance, spaceContext: spaceContext)
-            contexts.append(result.imageContext)
-            summaries.append(result.imageSummary)
-
-            for pattern in result.patterns {
-                allPatterns[pattern.name, default: []].append(pattern.confidence)
-            }
-        }
-
-        return Self.mergeFrameResults(
-            allPatterns: allPatterns,
-            contexts: contexts,
-            summaries: summaries,
-            provider: provider.rawValue,
-            model: model
-        )
     }
 
     /// Merge analysis results from multiple video frames. Averages confidence per pattern,
@@ -697,7 +675,7 @@ final class AIAnalysisService: Sendable {
         return text
     }
 
-    private func sendProviderRequest(_ req: ProviderRequest) async throws -> String {
+    private func sendProviderRequest(_ req: ProviderRequest, formatRetry: Bool) async throws -> String {
         var request = URLRequest(url: req.url)
         request.httpMethod = "POST"
         request.timeoutInterval = 120
@@ -705,13 +683,26 @@ final class AIAnalysisService: Sendable {
         for (key, value) in req.headers {
             request.setValue(value, forHTTPHeaderField: key)
         }
-        request.httpBody = try JSONSerialization.data(withJSONObject: req.body)
+        var body = req.body
+        if req.provider == .openrouter, let model = body["model"] as? String,
+           model.hasPrefix("google/gemini-3"), model.contains("-flash") {
+            // Reasoning and visible JSON share the same billable output budget.
+            body["reasoning"] = ["effort": "minimal"]
+            if formatRetry { body["max_tokens"] = 2400 }
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
+        try await VideoCharge.current?.reserve(provider: req.provider)
         let (data, response) = try await session.data(for: request)
         try validateHTTPResponse(response, data: data, provider: req.provider)
 
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AnalysisError.invalidResponse
+        }
+        if req.provider == .openrouter, let choices = json["choices"] as? [[String: Any]],
+           let choice = choices.first,
+           choice["finish_reason"] as? String == "length" || choice["native_finish_reason"] as? String == "MAX_TOKENS" {
+            throw AnalysisError.openRouterOutputLimit
         }
         return try req.extractText(json)
     }
@@ -817,6 +808,7 @@ final class AIAnalysisService: Sendable {
         case invalidResponse
         case apiError(statusCode: Int, message: String, provider: AIProvider)
         case parseFailed
+        case openRouterOutputLimit
         case invalidAnalysisFormat(provider: String, model: String)
         case unsupportedStructuredOutputs(model: String)
         case appleIntelligenceUnavailable(AppleIntelligenceAvailability)
@@ -846,6 +838,8 @@ final class AIAnalysisService: Sendable {
                     return "API request failed with HTTP \(code). Check your provider settings."
                 }
             case .parseFailed: return "Failed to parse AI response"
+            case .openRouterOutputLimit:
+                return "OpenRouter reached the response limit before finishing the analysis. Try shorter guidance or another model."
             case .invalidAnalysisFormat(let provider, let model):
                 let providerName = AIProvider(rawValue: provider)?.displayName ?? provider
                 return "\(providerName) returned an analysis that Snapwell couldn’t read for \(model). Try again or choose a different model."

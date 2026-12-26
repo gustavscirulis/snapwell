@@ -21,6 +21,8 @@ SOURCES = [
     'macos/Snapwell/Services/MediaStorageService.swift',
     'macos/Snapwell/Services/LibraryAvailability.swift',
     'Shared/SearchIndexService.swift',
+    'Shared/VideoMoment.swift',
+    'Shared/VideoAnalysis.swift',
     'macos/Snapwell/Services/LibraryBridge/LibraryBridgeProtocol.swift',
     'macos/Snapwell/Services/LibraryBridge/LibraryBridgeClient.swift',
     'macos/Snapwell/Services/LibraryBridge/LibraryBridgeServer.swift',

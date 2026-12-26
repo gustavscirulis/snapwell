@@ -11,6 +11,10 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
+- [macos-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
+- [macos-video-budget] Find scenes and visible text on device. Choose Local, Balanced or Detailed analysis, set estimated spending limits and reuse completed cloud labels when rebuilding moments.
+- [macos-openrouter-truncation] Reduce reasoning overhead for Gemini 3 Flash on OpenRouter and retry incomplete results once with a higher response limit.
+- [macos-video-moments] Search for a scene or interaction, open the video at the first matching moment and jump between chapters on the scrubber. Playback controls use Liquid Glass on version 26 and later. Video details show a short overview, a strip of chapter previews and expandable tags. Select a chapter to return to the player at that point. Chapters follow scene changes and interactions. Choose Redo Analysis to update previously analyzed videos.
 - [mac-grid-deleted-item] Fix a crash in the grid when an item is deleted while the grid is being drawn.
 - [space-canvas] Switch a Space from the grid to a canvas, where you can move and resize images freely. Tidy Up lines up the images in each group you've made, and layouts sync between your Macs.
 - [browser-full-page-capture] Save the full height of any web page to Snapwell with one click in Chrome or Dia, together with its link. Add it in Settings > Browser. (Hidden until the extension is in the Chrome Web Store.)
@@ -50,6 +54,11 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
+- [ios-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
+- [ios-video-budget] Find scenes and visible text on device. Choose Local, Balanced or Detailed analysis, set estimated spending limits and reuse completed cloud labels when rebuilding moments.
+- [ios-openrouter-truncation] Reduce reasoning overhead for Gemini 3 Flash on OpenRouter and retry incomplete results once with a higher response limit.
+- [ios-video-moments] Search for a scene or interaction, open the video at the first matching moment and jump between chapters on the scrubber. Playback controls use Liquid Glass on version 26 and later. Video details show a short overview, a strip of chapter previews and expandable tags. Select a chapter to return to the player at that point. Chapters follow scene changes and interactions. Choose Redo Analysis to update previously analyzed videos.
+- [ios-video-loop-sound] Loop full-screen videos, and choose whether they play with sound in Settings.
 - [ios-space-canvas] Arrange a Space on a canvas on your iPhone too. Hold an image to move it, resize the selected one from its corner, and pinch to zoom. Layouts are shared with your Mac.
 - [search-close-words-ios] Find items with singular and plural words, and rank items where your words appear together or match in meaning first.
 - [ios-delete-during-analysis] Delete an item during analysis without leaving its details behind.

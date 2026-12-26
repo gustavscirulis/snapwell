@@ -82,6 +82,30 @@ struct SidecarWriteServiceIntegrationTests {
 
     // MARK: - Analysis Merge
 
+    @Test("Video moments follow the newest analysis through a membership edit")
+    @MainActor func videoMomentsMerge() throws {
+        let item = MediaItem(id: "clip", mediaType: .video, filename: "clip.mp4", width: 128, height: 128, duration: 8)
+        let moment = VideoMoment(seconds: 4, title: "Menu", detail: "Expands", keywords: "tap")
+        item.analysisResult = AnalysisResult(imageContext: "UI", imageSummary: "Toolbar", patterns: [],
+                                             moments: [moment], provider: "test", model: "test")
+        context.insert(item)
+        let url = tempRoot.appendingPathComponent("metadata/clip.json")
+        try Data().write(to: tempRoot.appendingPathComponent("images/clip.mp4"))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        SidecarWriteService.writeAnalysis(for: item, rootURL: tempRoot)
+        SidecarWriteService.writeSpaceId(for: item, rootURL: tempRoot)
+        let saved = try decoder.decode(SidecarMetadata.self, from: Data(contentsOf: url))
+        #expect(saved.moments == [moment])
+        item.analysisResult?.moments = nil
+        item.analysisResult?.analyzedAt = try #require(saved.analyzedAt).addingTimeInterval(-0.1)
+        SidecarWriteService.writeAnalysis(for: item, rootURL: tempRoot)
+        #expect(try decoder.decode(SidecarMetadata.self, from: Data(contentsOf: url)).moments == [moment])
+        item.analysisResult?.analyzedAt = .now
+        SidecarWriteService.writeAnalysis(for: item, rootURL: tempRoot)
+        #expect(try decoder.decode(SidecarMetadata.self, from: Data(contentsOf: url)).moments == nil)
+    }
+
     @Test("writeAnalysis merges into existing sidecar without losing spaceIds")
     @MainActor func writeAnalysisMergesIntoExistingSidecar() throws {
         // Write a sidecar with canonical spaceIds

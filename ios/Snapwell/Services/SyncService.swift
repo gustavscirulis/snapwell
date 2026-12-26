@@ -12,6 +12,7 @@ struct SidecarMetadata: Codable, Sendable {
     let duration: Double?
     let spaceIds: [String]?
     let imageContext: String?
+    let moments: [VideoMoment]?
     let imageSummary: String?
     let patterns: [SidecarPattern]?
     let sourceURL: String?
@@ -28,6 +29,7 @@ struct SidecarMetadata: Codable, Sendable {
         spaceIds: [String]? = nil,
         spaceId: String? = nil,
         imageContext: String?,
+        moments: [VideoMoment]? = nil,
         imageSummary: String?,
         patterns: [SidecarPattern]?,
         sourceURL: String?,
@@ -48,6 +50,7 @@ struct SidecarMetadata: Codable, Sendable {
             self.spaceIds = nil
         }
         self.imageContext = imageContext
+        self.moments = moments
         self.imageSummary = imageSummary
         self.patterns = patterns
         self.sourceURL = sourceURL
@@ -65,6 +68,7 @@ struct SidecarMetadata: Codable, Sendable {
         case spaceIds
         case spaceId
         case imageContext
+        case moments
         case imageSummary
         case patterns
         case sourceURL
@@ -89,6 +93,7 @@ struct SidecarMetadata: Codable, Sendable {
             spaceIds = nil
         }
         imageContext = try container.decodeIfPresent(String.self, forKey: .imageContext)
+        moments = VideoMoment.validated(try? container.decode([VideoMoment].self, forKey: .moments), duration: duration)
         imageSummary = try container.decodeIfPresent(String.self, forKey: .imageSummary)
         patterns = try container.decodeIfPresent([SidecarPattern].self, forKey: .patterns)
         sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
@@ -106,6 +111,7 @@ struct SidecarMetadata: Codable, Sendable {
         try container.encodeIfPresent(duration, forKey: .duration)
         try container.encodeIfPresent(spaceIds, forKey: .spaceIds)
         try container.encodeIfPresent(imageContext, forKey: .imageContext)
+        try container.encodeIfPresent(moments, forKey: .moments)
         try container.encodeIfPresent(imageSummary, forKey: .imageSummary)
         try container.encodeIfPresent(patterns, forKey: .patterns)
         try container.encodeIfPresent(sourceURL, forKey: .sourceURL)
@@ -383,6 +389,7 @@ final class SyncService {
                             imageContext: imageContext,
                             imageSummary: sidecar.imageSummary ?? "",
                             patterns: patterns,
+                            moments: sidecar.moments,
                             analyzedAt: sidecar.analyzedAt ?? .now,
                             provider: "synced",
                             model: "icloud-sync"
@@ -609,6 +616,7 @@ final class SyncService {
                     imageContext: sidecar.imageContext!,
                     imageSummary: sidecar.imageSummary ?? "",
                     patterns: patterns,
+                    moments: sidecar.moments,
                     analyzedAt: sidecar.analyzedAt ?? .now,
                     provider: "synced",
                     model: "icloud-sync"
