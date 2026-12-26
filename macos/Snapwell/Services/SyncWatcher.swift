@@ -681,7 +681,8 @@ final class SyncWatcher {
         if update.hasAnalysis {
             if let result = AnalysisResult.reconciled(update.savedAnalysis, analyzedAt: update.analyzedAt, with: item.analysisResult) {
                 item.analysisResult = result
-                item.analysisError = nil
+                // Scenes without a description don't answer a failed attempt to get one.
+                if !result.imageContext.isEmpty { item.analysisError = nil }
                 searchContentChanged = true
                 print("[SyncWatcher] Synced analysis result for \(update.id)")
             }

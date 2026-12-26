@@ -419,13 +419,15 @@ struct SyncServiceIntegrationTests {
         #expect(item.analysisError == nil)
     }
 
-    @Test("Scenes without a description keep the error that says why")
-    @MainActor func syncKeepsErrorWithoutDescription() async throws {
+    @Test("Scenes without a description keep the error that says why", arguments: [true, false])
+    @MainActor func syncKeepsErrorWithoutDescription(alreadySynced: Bool) async throws {
         let analysisDate = Date()
         let moments = [VideoMoment(seconds: 0, title: "Scene 1", detail: "", keywords: "")]
         let item = MediaItem(id: "undescribed", mediaType: .video, filename: "undescribed.mov", width: 800, height: 600, duration: 20)
-        item.analysisResult = AnalysisResult(imageContext: "", imageSummary: "Scene 1", patterns: [], moments: moments,
-                                             analyzedAt: analysisDate, provider: "synced", model: "icloud-sync")
+        if alreadySynced {
+            item.analysisResult = AnalysisResult(imageContext: "", imageSummary: "Scene 1", patterns: [], moments: moments,
+                                                 analyzedAt: analysisDate, provider: "synced", model: "icloud-sync")
+        }
         item.analysisError = "You appear to be offline."
         context.insert(item)
         context.saveOrLog()
@@ -439,6 +441,8 @@ struct SyncServiceIntegrationTests {
         await SyncService().sync(rootURL: tempRoot, context: context)
 
         #expect(item.analysisError == "You appear to be offline.")
+        #expect(item.analysisResult?.moments == moments)
+        #expect(!item.awaitsDescription)
     }
 
     @Test("Keeps local analysis when it's newer than remote")

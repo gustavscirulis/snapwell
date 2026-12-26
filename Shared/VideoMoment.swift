@@ -181,10 +181,15 @@ extension AnalysisResult {
                               moments: merged.moments, analyzedAt: date, provider: provider, model: "icloud-sync")
     }
 
-    /// An on-device pass adds to what a provider described earlier. A new description replaces it.
-    func preserveVideoLabels(from previous: AnalysisResult?) {
-        guard provider == "local", let previous, let current = moments else { return }
-        moments = VideoMoment.merged(current, keeping: previous.moments ?? [])
+    /// An on-device pass adds to what a provider described earlier. A new description replaces it,
+    /// unless it comes from a stand-in for the chosen provider.
+    func preserveVideoLabels(from previous: AnalysisResult?, isStandIn: Bool = false) {
+        guard provider == "local" || isStandIn, let previous, let current = moments else { return }
+        if isStandIn, !previous.imageContext.isEmpty, let described = previous.moments {
+            moments = described
+        } else {
+            moments = VideoMoment.merged(current, keeping: previous.moments ?? [])
+        }
         if !previous.imageContext.isEmpty {
             imageSummary = previous.imageSummary
             imageContext = previous.imageContext
@@ -196,10 +201,11 @@ extension AnalysisResult {
     }
 
     /// Whether to save this result although `current` may have arrived while it was being made.
-    func canReplace(_ current: AnalysisResult?, readAt date: Date?) -> Bool {
+    func canReplace(_ current: AnalysisResult?, readAt date: Date?, described context: String?) -> Bool {
         if current?.analyzedAt == date { return true }
         // Another device's scenes are no reason to throw away a description.
-        return current?.imageContext.isEmpty == true && !imageContext.isEmpty
+        guard let current, !imageContext.isEmpty else { return false }
+        return current.imageContext.isEmpty || current.imageContext == context
     }
 
     /// The description of the whole video. Older analyses hold one paragraph per sample,
@@ -380,7 +386,11 @@ enum VideoSampler {
 }
 
 extension AIAnalysisService {
-    enum VideoReadError: Error { case unreadable }
+    enum VideoReadError: LocalizedError {
+        case unreadable
+        var errorDescription: String? { "Snapwell couldn’t read this video. Try downloading it again or choose another file." }
+    }
+
     typealias VideoDescription = (result: AnalysisResult, chapters: [VideoMoment])
 
     func analyzeVideo(url: URL, provider: AIProvider, model: String, apiKey: String = "", screens: Int = VideoScreens.limit,
@@ -400,25 +410,44 @@ extension AIAnalysisService {
 
         // Ask before reading text, so a provider that fails is reported right away.
         var description: VideoDescription?
+        var times = [Double]()
         if provider == .appleIntelligence {
             if appleIntelligenceAvailability == .ready {
                 let limit = screens > 0 ? screens : VideoScreens.standard
                 let frames = try await VideoSampler.keyFrames(asset: asset, sections: sections, duration: duration, limit: limit)
+                times = frames.map(\.seconds)
                 description = try await describeOnDevice(frames, guidance: guidance, spaceContext: spaceContext)
             }
         } else if screens > 0 {
             let frames = try await VideoSampler.keyFrames(asset: asset, sections: sections, duration: duration, limit: screens)
             guard !frames.isEmpty else { throw VideoReadError.unreadable }
-            description = try await describe(frames, duration: duration, provider: provider, model: model, apiKey: apiKey,
-                                             guidance: guidance, spaceContext: spaceContext)
+            times = frames.map(\.seconds)
+            do {
+                description = try await describe(frames, duration: duration, provider: provider, model: model, apiKey: apiKey,
+                                                 guidance: guidance, spaceContext: spaceContext)
+            } catch where frames.count > 1 && Self.acceptsOneImage(error) {
+                times = [times[times.count / 2]]
+                description = try await describe([frames[frames.count / 2]], duration: duration, provider: provider, model: model,
+                                                 apiKey: apiKey, guidance: guidance, spaceContext: spaceContext)
+            }
         }
 
         let lines = try await recognizedLines(asset: asset, sections: sections, duration: duration)
-        let moments = VideoSampler.moments(sections: sections, lines: lines, chapters: description?.chapters ?? [])
+        let moments = VideoSampler.moments(sections: sections, lines: lines, times: times, chapters: description?.chapters ?? [])
         let result = description?.result ?? AnalysisResult(imageContext: "", imageSummary: moments.first?.title ?? "Video",
                                                            patterns: [], provider: "local", model: "Vision")
         result.moments = moments
         return result
+    }
+
+    /// Some Ollama models, such as Llama 3.2 Vision, refuse more than one image.
+    private static func acceptsOneImage(_ error: Error) -> Bool {
+        #if os(macOS)
+        guard case .apiError(_, let message)? = error as? OllamaError else { return false }
+        return message.localizedCaseInsensitiveContains("one image") || message.localizedCaseInsensitiveContains("single image")
+        #else
+        return false
+        #endif
     }
 
     private func recognizedLines(asset: AVAsset, sections: [VideoSampler.Section], duration: Double) async throws -> [[String]] {
@@ -470,13 +499,14 @@ extension AIAnalysisService {
                        apiKey: String) async throws -> VideoDescription {
         try await send(request, provider: provider, model: model, apiKey: apiKey) { text in
             let result = try parseResponse(text, provider: provider.rawValue, model: model)
-            guard let chapters = try? VideoPrompt.chapters(in: text, times: times),
-                  !result.imageContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            guard !result.imageContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw AnalysisError.invalidAnalysisFormat(provider: provider.rawValue, model: model)
             }
             // Lines separate the samples of older analyses, see `videoOverview`.
             result.imageContext = result.imageContext.split(whereSeparator: \.isNewline).joined(separator: " ")
-            return (result, chapters)
+            let chapters = VideoPrompt.chapters(in: text, times: times)
+            let whole = VideoMoment(seconds: 0, title: result.imageSummary, detail: result.imageContext, keywords: "")
+            return (result, chapters.isEmpty ? [whole] : chapters)
         }
     }
 

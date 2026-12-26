@@ -255,10 +255,13 @@ final class ImportService {
 
         let priorDate = item.analysisResult?.analyzedAt
         let started = Date()
+        let priorContext = item.analysisResult?.imageContext
+        let screens = VideoScreens.limit
         var provider = providerOverride
             ?? AIProvider(rawValue: UserDefaults.standard.string(forKey: "aiProvider") ?? "openai")
             ?? .openai
-        if item.isVideo && (VideoScreens.limit == 0 || (provider.requiresAPIKey && !KeychainService.exists(service: provider.keychainService))) {
+        let chosenProvider = provider
+        if item.isVideo && (screens == 0 || (provider.requiresAPIKey && !KeychainService.exists(service: provider.keychainService))) {
             provider = .appleIntelligence
         }
         guard !provider.requiresAPIKey || KeychainService.exists(service: provider.keychainService) else {
@@ -320,7 +323,7 @@ final class ImportService {
             print("[Analysis] Guidance for \(item.id): \(guidance ?? "<default>")")
 
             do {
-                result = try await runAnalysis(item, storage: storage, provider: provider, model: model, guidance: guidance, spaceContext: spaceContext)
+                result = try await runAnalysis(item, storage: storage, screens: screens, provider: provider, model: model, guidance: guidance, spaceContext: spaceContext)
             } catch where isAutoResolved && Self.indicatesUnusableModel(error) {
                 // An auto-picked model the provider rejects outright is most likely retired,
                 // so drop it and re-resolve rather than surfacing a dead end to the user.
@@ -328,7 +331,7 @@ final class ImportService {
                 let fallback = await ModelDiscoveryService.shared.resolveAutoModel(for: provider, excluding: [model])
                 guard fallback != model else { throw error }
                 print("[Analysis] \(model) was rejected; retrying with \(fallback)")
-                result = try await runAnalysis(item, storage: storage, provider: provider, model: fallback, guidance: guidance, spaceContext: spaceContext)
+                result = try await runAnalysis(item, storage: storage, screens: screens, provider: provider, model: fallback, guidance: guidance, spaceContext: spaceContext)
             }
 
             guard !item.isRemoved else {
@@ -337,13 +340,13 @@ final class ImportService {
             }
             print("[Analysis] Success for \(itemID): \(result.patterns.count) patterns")
             if item.isVideo {
-                guard result.canReplace(item.analysisResult, readAt: priorDate) else {
+                guard result.canReplace(item.analysisResult, readAt: priorDate, described: priorContext) else {
                     item.isAnalyzing = false
                     context.saveOrLog()
                     return true
                 }
                 result.analyzedAt = max(started, item.analysisResult?.analyzedAt ?? started)
-                result.preserveVideoLabels(from: item.analysisResult)
+                result.preserveVideoLabels(from: item.analysisResult, isStandIn: provider != chosenProvider)
             }
             item.analysisResult = result
             item.isAnalyzing = false
@@ -384,6 +387,7 @@ final class ImportService {
     private func runAnalysis(
         _ item: MediaItem,
         storage: MediaStorageService,
+        screens: Int,
         provider: AIProvider,
         model: String,
         guidance: String?,
@@ -392,7 +396,7 @@ final class ImportService {
         guard !item.isRemoved else { throw CancellationError() }
         if item.isVideo {
             let url = storage.mediaURL(filename: item.filename)
-            return try await analysisService.analyzeVideo(url: url, provider: provider, model: model, guidance: guidance, spaceContext: spaceContext)
+            return try await analysisService.analyzeVideo(url: url, provider: provider, model: model, screens: screens, guidance: guidance, spaceContext: spaceContext)
         }
         guard let image = NSImage(contentsOf: storage.mediaURL(filename: item.filename)) else {
             throw ImportError.cannotReadDimensions

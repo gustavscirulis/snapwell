@@ -114,16 +114,33 @@ struct CloudProviderHTTPTests {
         for text in ["b25l", "dHdv", "dGhyZWU=", "Focus on maps", "image 2 at 0:07.5"] { #expect(body.contains(text)) }
     }
 
-    @Test("A video answer without usable chapters is asked for once more, then reported")
+    @Test("A description without usable chapters becomes one chapter")
+    func videoWithoutChapters() async throws {
+        let fixture = HTTPFixture(steps: [.response(200, Self.envelope(.openai))])
+        defer { fixture.close() }
+        let request = VideoPrompt.request(images: ["b25l"], times: [1], duration: 5, guidance: nil, spaceContext: nil)
+        let (_, chapters) = try await fixture.service().describeVideo(request, times: [1], provider: .openai, model: "test-model", apiKey: "fake-test-key")
+        #expect(chapters.map(\.title) == ["Orange Screen"])
+        #expect(chapters.map(\.seconds) == [0])
+        let loose = #"{"chapters":[{"image":"2","title":"Later"},{"image":0,"title":"Start","detail":"Opens"}]}"#
+        #expect(VideoPrompt.chapters(in: loose, times: [1, 4]).map(\.title) == ["Start", "Later"])
+    }
+
+    @Test("A video answer that was cut off is asked for once more with more room, then reported")
     func unusableVideoAnswer() async throws {
-        let fixture = HTTPFixture(steps: [.response(200, Self.envelope(.openai)), .response(200, Self.envelope(.openai))])
+        let cut = Self.envelope(.openai, text: #"{"imageContext":"A map"#)
+        let fixture = HTTPFixture(steps: [.response(200, cut), .response(200, cut)])
         defer { fixture.close() }
         let request = VideoPrompt.request(images: ["b25l"], times: [0], duration: 5, guidance: nil, spaceContext: nil)
         do {
             _ = try await fixture.service().describeVideo(request, times: [0], provider: .openai, model: "test-model", apiKey: "fake-test-key")
             Issue.record("Expected an unusable answer")
         } catch AIAnalysisService.AnalysisError.invalidAnalysisFormat {}
-        #expect(fixture.requests.count == 2)
+        let limits = try fixture.requests.map { request in
+            let body = try JSONSerialization.jsonObject(with: try #require(request.httpBody)) as? [String: Any]
+            return try #require(body?["max_completion_tokens"] as? Int)
+        }
+        #expect(limits == [2600, 5200])
     }
 
     @Test("Timeout recovers without changing the model or image")

@@ -114,10 +114,25 @@ struct EmbeddedVideoMetadataTests {
 
         let scenes = AnalysisResult(imageContext: "", imageSummary: "Scene 1", patterns: [], moments: [], analyzedAt: .now,
                                     provider: "synced", model: "icloud-sync")
-        #expect(redone.canReplace(scenes, readAt: nil))
-        #expect(!redone.canReplace(prior, readAt: .distantPast))
-        #expect(redone.canReplace(prior, readAt: prior.analyzedAt))
-        #expect(!scenes.canReplace(scenes, readAt: .distantPast))
+        #expect(redone.canReplace(scenes, readAt: nil, described: nil))
+        #expect(!redone.canReplace(prior, readAt: .distantPast, described: "Another description"))
+        #expect(redone.canReplace(prior, readAt: prior.analyzedAt, described: nil))
+        // Only another device's scenes were added to the description that was there from the start.
+        #expect(redone.canReplace(prior, readAt: .distantPast, described: prior.imageContext))
+        #expect(!scenes.canReplace(scenes, readAt: .distantPast, described: ""))
+    }
+
+    @Test("A stand-in for the chosen provider keeps the better description")
+    @MainActor func standInKeepsDescription() {
+        let map = VideoMoment(seconds: 0, title: "World map", detail: "A map turns", keywords: "")
+        let prior = AnalysisResult(imageContext: "A map turns", imageSummary: "World map", patterns: [], moments: [map],
+                                   provider: "openai", model: "test")
+        let onDevice = AnalysisResult(imageContext: "A picture", imageSummary: "Picture", patterns: [],
+                                      moments: [VideoMoment(seconds: 0, title: "Picture", detail: "A picture", keywords: "")],
+                                      provider: "apple_intelligence", model: "system")
+        onDevice.preserveVideoLabels(from: prior, isStandIn: true)
+        #expect(onDevice.imageContext == "A map turns")
+        #expect(onDevice.moments == [map])
     }
 
     @Test("Named chapters stand alone, without numbered ones between them")
@@ -166,10 +181,14 @@ struct EmbeddedVideoMetadataTests {
         let chapters = [VideoMoment(seconds: 0, title: "Browse", detail: "A grid", keywords: ""),
                         VideoMoment(seconds: 12, title: "Checkout", detail: "A form", keywords: ""),
                         VideoMoment(seconds: 14, title: "Receipt", detail: "A total", keywords: "")]
-        let moments = VideoSampler.moments(sections: sections, lines: [["Shoes"], ["Filters"], ["Card"]], chapters: chapters)
+        let moments = VideoSampler.moments(sections: sections, lines: [["Shoes"], ["Filters"], ["Card"]], times: [3, 12, 14], chapters: chapters)
         #expect(moments.map(\.seconds) == [0, 5, 10, 14])
         #expect(moments.map(\.title) == ["Browse", "Scene 2", "Checkout", "Receipt"])
         #expect(moments.map(\.keywords) == ["Shoes", "Filters", "Card", ""])
+        // A screen from before the chapter shows that the cut at 10 isn't where it starts.
+        let late = VideoSampler.moments(sections: sections, lines: [[], [], []], times: [3, 11, 12], chapters: Array(chapters.prefix(2)))
+        #expect(late.map(\.seconds) == [0, 5, 10, 12])
+        #expect(late.last?.title == "Checkout")
     }
 
     @Test("The overview shows the whole description, and the first sample of older analyses")

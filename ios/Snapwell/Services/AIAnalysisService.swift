@@ -379,6 +379,9 @@ final class AIAnalysisService: Sendable {
     func send<T>(_ analysis: AnalysisRequest, provider: AIProvider, model: String, apiKey: String,
                  parse: (String) throws -> T) async throws -> T {
         try await retryAnalysis { formatRetry in
+            var analysis = analysis
+            // The answer may have been cut off.
+            if formatRetry, let tokens = analysis.outputTokens { analysis.outputTokens = tokens * 2 }
             let request = buildProviderRequest(provider: provider, apiKey: apiKey, model: model, analysis: analysis)
             return try parse(try await sendProviderRequest(request, formatRetry: formatRetry))
         }
@@ -683,7 +686,7 @@ final class AIAnalysisService: Sendable {
            model.hasPrefix("google/gemini-3"), model.contains("-flash") {
             // Reasoning and visible JSON share the same billable output budget.
             body["reasoning"] = ["effort": "minimal"]
-            if formatRetry, let limit = body["max_tokens"] as? Int { body["max_tokens"] = limit * 2 }
+            if formatRetry, body["max_tokens"] as? Int == 1200 { body["max_tokens"] = 2400 }
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 

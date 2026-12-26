@@ -109,6 +109,9 @@ final class AnalysisCoordinator {
     private struct AnalysisJob {
         let item: MediaItem
         let configuration: AnalysisConfiguration
+        let screens: Int
+        /// Runs on this device because the chosen provider can't be used.
+        let isStandIn: Bool
     }
 
     enum MediaPreparationError: Error {
@@ -160,7 +163,8 @@ final class AnalysisCoordinator {
     /// Analyze specific items. New work is coalesced into the existing serial queue instead of
     /// cancelling an in-flight provider request.
     func analyzeItems(_ items: [MediaItem], allItems _: [MediaItem], userInitiated: Bool = false) {
-        let needsProvider = items.contains { !$0.isVideo || VideoScreens.limit > 0 }
+        let screens = VideoScreens.limit
+        let needsProvider = items.contains { !$0.isVideo || screens > 0 }
         let configured = needsProvider ? currentConfiguration() : nil
         let local = fileSystem?.rootURL.map {
             AnalysisConfiguration(rootURL: $0, provider: .appleIntelligence, apiKey: "",
@@ -190,8 +194,9 @@ final class AnalysisCoordinator {
         analysisAlert = nil
         var newlyScheduled = 0
         for item in items {
-            guard let configuration = item.isVideo ? (VideoScreens.limit == 0 ? local : configured ?? local) : configured else { continue }
-            let job = AnalysisJob(item: item, configuration: configuration)
+            guard let configuration = item.isVideo ? (screens == 0 ? local : configured ?? local) : configured else { continue }
+            let job = AnalysisJob(item: item, configuration: configuration, screens: screens,
+                                  isStandIn: configuration.provider.rawValue != keySyncService?.activeProvider)
             if workQueue.enqueue(id: item.id, value: job) {
                 newlyScheduled += 1
             }
@@ -300,6 +305,7 @@ final class AnalysisCoordinator {
             do {
                 try Task.checkCancellation()
                 let priorDate = item.analysisResult?.analyzedAt
+                let priorContext = item.analysisResult?.imageContext
                 let started = Date()
                 let result = try await performAnalysis(job)
                 guard !item.isRemoved else {
@@ -308,13 +314,13 @@ final class AnalysisCoordinator {
                 }
 
                 if item.isVideo {
-                    guard result.canReplace(item.analysisResult, readAt: priorDate) else {
+                    guard result.canReplace(item.analysisResult, readAt: priorDate, described: priorContext) else {
                         item.isAnalyzing = workQueue.finishActive(enqueueRerun: true)
                         modelContext.saveOrLog()
                         continue
                     }
                     result.analyzedAt = max(started, item.analysisResult?.analyzedAt ?? started)
-                    result.preserveVideoLabels(from: item.analysisResult)
+                    result.preserveVideoLabels(from: item.analysisResult, isStandIn: job.isStandIn)
                 }
                 item.analysisResult = result
                 item.analysisError = nil
@@ -404,6 +410,7 @@ final class AnalysisCoordinator {
             return try await runAnalysis(
                 item,
                 rootURL: configuration.rootURL,
+                screens: job.screens,
                 provider: configuration.provider,
                 model: resolvedModel,
                 apiKey: configuration.apiKey,
@@ -423,6 +430,7 @@ final class AnalysisCoordinator {
             return try await runAnalysis(
                 item,
                 rootURL: configuration.rootURL,
+                screens: job.screens,
                 provider: configuration.provider,
                 model: resolvedModel,
                 apiKey: configuration.apiKey,
@@ -498,6 +506,7 @@ final class AnalysisCoordinator {
     private func runAnalysis(
         _ item: MediaItem,
         rootURL: URL,
+        screens: Int,
         provider: AIProvider,
         model: String,
         apiKey: String,
@@ -518,7 +527,7 @@ final class AnalysisCoordinator {
         if mediaType == .video {
             do {
                 return try await AIAnalysisService.shared.analyzeVideo(
-                    url: fileURL, provider: provider, model: model, apiKey: apiKey,
+                    url: fileURL, provider: provider, model: model, apiKey: apiKey, screens: screens,
                     guidance: guidance, spaceContext: spaceContext
                 )
             } catch is AIAnalysisService.VideoReadError {

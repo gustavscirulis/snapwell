@@ -67,7 +67,8 @@ is a title, one description of the whole video and chapters, which start only wh
 `VideoSampler.moments` attaches chapters to the local sections they start in.
 With 0 screens or no API key, only scenes and text are found, plus Apple Intelligence when available,
 which sees one frame at a time. A provider that fails or answers unusably leaves an error to retry.
-Redo Analysis replaces earlier chapters. An on-device pass only adds to them.
+Redo Analysis replaces earlier chapters. When it runs on the device only because of the setting or a
+missing key, it adds scenes and text but keeps an earlier description.
 Sampling can miss subtle or brief events, especially in long recordings. Existing analysis
 is preserved until the user chooses Redo Analysis from the item menu or guidance changes.
 

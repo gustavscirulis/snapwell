@@ -45,13 +45,6 @@ struct AnalysisRequest {
 
 /// The question asked about a whole video, and how to read the answer.
 enum VideoPrompt {
-    struct Chapter: Decodable {
-        /// Position of the first screen that belongs to the chapter, from 1.
-        let image: Int
-        let title: String
-        let detail: String
-    }
-
     static func request(images: [String], times: [Double], duration: Double,
                         guidance: String?, spaceContext: String?) -> AnalysisRequest {
         let focus = guidance?.isEmpty == false ? guidance! : AIAnalysisService.defaultGuidance
@@ -94,7 +87,7 @@ enum VideoPrompt {
         let positions = times.enumerated().map { "image \($0.offset + 1) at \(clock($0.element))" }.joined(separator: ", ")
         return AnalysisRequest(prompt: prompt, images: images,
                                userText: "Describe this video. It lasts \(clock(duration)): \(positions).",
-                               outputTokens: 1600 + 150 * images.count, schema: schema)
+                               outputTokens: 2400 + 200 * images.count, schema: schema)
     }
 
     private static func clock(_ seconds: Double) -> String {
@@ -118,22 +111,25 @@ enum VideoPrompt {
         return schema
     }
 
-    /// Chapters in time order, with the first one at the opening. A missing or unusable list is an error.
-    static func chapters(in text: String, times: [Double]) throws -> [VideoMoment] {
-        struct Answer: Decodable { let chapters: [Chapter] }
-        let answer = try JSONDecoder().decode(Answer.self, from: AIAnalysisService.responseJSON(text))
-        var seen = Set<Int>()
-        let chapters = answer.chapters
-            .filter { times.indices.contains($0.image - 1) && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            .sorted { $0.image < $1.image }
-            .filter { seen.insert($0.image).inserted }
-        guard !chapters.isEmpty else { throw CocoaError(.coderValueNotFound) }
-        return chapters.enumerated().map { index, chapter in
-            let title = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let detail = chapter.detail.trimmingCharacters(in: .whitespacesAndNewlines)
-            return VideoMoment(seconds: index == 0 ? 0 : times[chapter.image - 1], title: title,
-                               detail: detail.isEmpty ? title : detail, keywords: "")
+    /// Chapters in time order, with the first one at the opening. Entries that make no sense are left out.
+    static func chapters(in text: String, times: [Double]) -> [VideoMoment] {
+        let answer = (try? JSONSerialization.jsonObject(with: AIAnalysisService.responseJSON(text))) as? [String: Any]
+        var starts = [Int: VideoMoment]()
+        for entry in answer?["chapters"] as? [[String: Any]] ?? [] {
+            // Not every provider enforces the schema.
+            let number = entry["image"] as? Int ?? (entry["image"] as? String).flatMap { Int($0) }
+            let title = (entry["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let detail = (entry["detail"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let number, !title.isEmpty, number <= times.count else { continue }
+            let index = max(0, number - 1)
+            guard times.indices.contains(index), starts[index] == nil else { continue }
+            starts[index] = VideoMoment(seconds: times[index], title: title, detail: detail.isEmpty ? title : detail, keywords: "")
         }
+        var chapters = starts.sorted { $0.key < $1.key }.map(\.value)
+        if let first = chapters.first {
+            chapters[0] = VideoMoment(seconds: 0, title: first.title, detail: first.detail, keywords: "")
+        }
+        return chapters
     }
 }
 
@@ -149,7 +145,8 @@ extension VideoSampler {
             starts.append(section.start)
             times.append(section.samples[2])
         }
-        var rest = sections.flatMap(\.samples)
+        // Samples follow changes. Even steps cover long shots without any.
+        var rest = sections.flatMap(\.samples) + (0..<32).map { (Double($0) + 0.5) * duration / 32 }
         while times.count < 4 * VideoScreens.range.upperBound {
             func distance(_ time: Double) -> Double { times.map { abs($0 - time) }.min() ?? .infinity }
             guard let next = rest.max(by: { distance($0) < distance($1) }), distance(next) >= 0.4 else { break }
@@ -167,7 +164,7 @@ extension VideoSampler {
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
         var frames: [(seconds: Double, image: CGImage, pixels: [UInt8])] = []
-        for seconds in keyTimes(sections, duration: duration) where frames.count < limit {
+        for seconds in keyTimes(sections, duration: duration).prefix(max(8, 4 * limit)) where frames.count < limit {
             let index = sections.lastIndex { $0.start <= seconds } ?? 0
             let end = index + 1 < sections.count ? sections[index + 1].start : duration
             guard let image = try await frame(generator, at: seconds, from: sections[index].start, to: end),
@@ -204,8 +201,9 @@ extension VideoSampler {
         return CGImageDestinationFinalize(destination) ? (data as Data).base64EncodedString() : nil
     }
 
-    /// Chapters name the part of the video they start in. Every part keeps its recognized text for search.
-    static func moments(sections: [Section], lines: [[String]], chapters: [VideoMoment]) -> [VideoMoment] {
+    /// Chapters start with the part of the video their first screen is from, unless AI saw an earlier
+    /// screen of that part. Every part keeps its recognized text for search.
+    static func moments(sections: [Section], lines: [[String]], times: [Double], chapters: [VideoMoment]) -> [VideoMoment] {
         var moments = sections.enumerated().map { index, section in
             VideoMoment(seconds: section.start,
                         title: "\(section.isCut || index == 0 ? "Scene" : "Interaction") \(index + 1)",
@@ -213,7 +211,8 @@ extension VideoSampler {
         }
         for chapter in chapters {
             let index = sections.lastIndex { $0.start <= chapter.seconds } ?? 0
-            if moments[index].detail.isEmpty {
+            let seen = times.contains { $0 >= sections[index].start && $0 < chapter.seconds }
+            if !seen, moments[index].detail.isEmpty {
                 moments[index] = VideoMoment(seconds: sections[index].start, title: chapter.title,
                                              detail: chapter.detail, keywords: moments[index].keywords)
             } else {
