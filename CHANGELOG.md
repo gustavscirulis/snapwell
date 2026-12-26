@@ -20,6 +20,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [mac-text-shortcuts] Use Undo, Redo and Cmd-Delete on the text you're editing, instead of on your library.
 - [mac-thumbnail-memory] Use less memory while loading thumbnails.
 - [mcp-server] Connect Claude, ChatGPT and other AI apps to your library with the built-in MCP server, so they can search it, view it, add images, GIFs and videos from web links, X posts or files on your Mac, and organise items into Spaces. Set it up in Settings > MCP. They can't delete anything.
+- [mcp-delete-spaces] Ask Claude, ChatGPT or another connected AI app to delete a Space. Its images and videos stay in your library, and you can undo it in Snapwell. AI apps still can't delete images or videos.
 - [mcp-chat-images] AI apps now know how to save an image you attach to a chat, when the app keeps it as a file on your Mac. ChatGPT may ask for permission first.
 - [import-queue] Drop images, GIFs or videos into the `queue` folder in your Snapwell storage folder, and Snapwell imports them automatically.
 - [animated-gifs] Hover over a downloaded GIF to preview it, or open it to play full screen. Existing GIFs work too.

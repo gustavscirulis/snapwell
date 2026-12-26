@@ -128,7 +128,14 @@ struct MCPMessageHandler: Sendable {
             tool(.createSpace, "Create space",
                  "Create an empty space. Use it only when the user asks for a new one. If the name is taken, "
                  + "returns the existing space.",
-                 ["name": property("string", "The new space's name.")], required: ["name"], effect: .adds)
+                 ["name": property("string", "The new space's name.")], required: ["name"], effect: .adds),
+            tool(.deleteSpace, "Delete space",
+                 "Delete one space. Its items stay in the library and in their other spaces. Use it only when the "
+                 + "user asks to delete that space, never as part of other organising. Deleting a space with "
+                 + "hidden_from_all_media makes its items show in All Media, so tell the user before you do that. "
+                 + "The user can undo it in Snapwell until they quit it. Items themselves can't be deleted here.",
+                 ["space": property("string", "The space to delete. Accepts a name or ID from list_spaces.")],
+                 required: ["space"], effect: .changes)
         ]
     }
 

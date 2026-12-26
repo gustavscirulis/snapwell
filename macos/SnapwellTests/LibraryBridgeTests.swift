@@ -178,6 +178,62 @@ struct LibraryBridgeTests {
         #expect(saved.last?.order == 5)
     }
 
+    @Test("Deleting a Space keeps its items, their other Spaces and the other Spaces")
+    func deleteSpace() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let context = fixture.container.mainContext
+        let inbox = Space(name: "Inbox", order: 0), buttons = Space(name: "Buttons", order: 1)
+        context.insert(inbox)
+        context.insert(buttons)
+        let item = fixture.add("item", summary: "Forest", space: inbox)
+        item.addSpace(buttons)
+        let sidecars = MetadataSidecarService(storage: fixture.storage)
+        sidecars.writeSidecar(for: item)
+        sidecars.writeSpaces(from: context)
+        let buttonsId = buttons.id
+        func delete(_ space: String?) async -> LibraryBridgeResponse {
+            await fixture.service.respond(to: .init(tool: .deleteSpace, arguments: .init(space: space)))
+        }
+
+        for name in [nil, "", "missing"] { #expect(await delete(name).isError) }
+        #expect(sidecars.readSpaces().count == 2)
+
+        let response = await delete("inbox")
+        #expect(!response.isError && response.text.contains("\"items_kept\":1"))
+        #expect(try context.fetch(FetchDescriptor<Space>()).map(\.id) == [buttonsId])
+        #expect(try context.fetch(FetchDescriptor<MediaItem>()).map(\.orderedSpaceIDs) == [[buttonsId]])
+        #expect(sidecars.readSpaces().map(\.id) == [buttonsId])
+        #expect(sidecars.readSidecar(id: "item")?.spaceIds == [buttonsId])
+        #expect(await delete("inbox").isError)
+    }
+
+    @Test("A Space isn't deleted without a window, or before iCloud's Spaces list has arrived and been read")
+    func deleteSpaceNeedsSync() async throws {
+        func refuses(isUsingiCloud: Bool = false, hasWindow: Bool = true, prepare: (Fixture) throws -> Void = { _ in }) async throws {
+            let fixture = try Fixture(isUsingiCloud: isUsingiCloud, syncWait: .milliseconds(100), hasWindow: hasWindow)
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            fixture.container.mainContext.insert(Space(name: "Inbox", order: 0))
+            try prepare(fixture)
+            #expect(await fixture.service.respond(to: .init(tool: .deleteSpace, arguments: .init(space: "Inbox"))).isError)
+            #expect(try fixture.container.mainContext.fetchCount(FetchDescriptor<Space>()) == 1)
+        }
+
+        try await refuses(hasWindow: false)
+        try await refuses(isUsingiCloud: true)
+        try await refuses(isUsingiCloud: true) {
+            try Data().write(to: ICloudFile.placeholderURL(for: $0.root.appendingPathComponent("spaces.json")))
+        }
+        // The iPhone renamed the Space and this Mac hasn't read that yet.
+        try await refuses {
+            let sidecars = MetadataSidecarService(storage: $0.storage)
+            sidecars.writeSpaces(from: $0.container.mainContext)
+            sidecars.writeSpaceSidecars(sidecars.readSpaces().map {
+                SidecarSpace(id: $0.id, name: "Renamed", order: 0, createdAt: $0.createdAt, customPrompt: nil, useCustomPrompt: false)
+            })
+        }
+    }
+
     @Test("Nothing is overwritten while a sidecar is only in iCloud")
     func onlineOnlySidecar() async throws {
         let fixture = try Fixture(isUsingiCloud: true, syncWait: .milliseconds(300))
@@ -451,7 +507,7 @@ struct LibraryBridgeTests {
         for tool in tools {
             let annotations = try #require(tool["annotations"] as? [String: Any])
             #expect(annotations["readOnlyHint"] as? Bool == !["add_media", "create_space", "update_spaces"].contains(tool["name"] as? String))
-            #expect(annotations["destructiveHint"] as? Bool == (tool["name"] as? String == "update_spaces"))
+            #expect(annotations["destructiveHint"] as? Bool == ["update_spaces", "delete_space"].contains(tool["name"] as? String))
         }
     }
 
