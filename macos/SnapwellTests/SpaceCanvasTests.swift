@@ -170,6 +170,9 @@ struct SpaceCanvasGeometryTests {
         #expect(hovered(20, 20) == "back")
         #expect(hovered(75, 75, current: "back") == "front")
         #expect(hovered(160, 160) == "front")
+        // The corner of a covered picture can still be reached from that picture.
+        #expect(hovered(105, 105, current: "back") == "back")
+        #expect(hovered(105, 105) == "front")
         #expect(hovered(110, 40) == "front")
         #expect(hovered(110, 40, current: "back") == "back")
         #expect(hovered(200, 200, current: "front") == nil)

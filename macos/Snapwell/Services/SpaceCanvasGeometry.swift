@@ -202,7 +202,7 @@ enum CanvasGeometry {
     // MARK: - Hovering
 
     /// The picture under the pointer. Just outside a picture still counts, because its corner
-    /// grabbers reach past the edge, and there `current` stays the one.
+    /// grabbers reach past the edge. At its corners `current` stays the one, also over a neighbour.
     static func hovered(
         at point: CGPoint, rects: [String: CGRect], order: [String: Int], current: String?, margin: CGFloat
     ) -> String? {
@@ -210,6 +210,9 @@ enum CanvasGeometry {
             rects.filter { $0.value.insetBy(dx: -margin, dy: -margin).contains(point) }
                 .max { (order[$0.key] ?? 0, $0.key) < (order[$1.key] ?? 0, $1.key) }?.key
         }
+        if let current, let rect = rects[current], rect.insetBy(dx: -margin, dy: -margin).contains(point),
+           min(abs(point.x - rect.minX), abs(point.x - rect.maxX)) <= margin,
+           min(abs(point.y - rect.minY), abs(point.y - rect.maxY)) <= margin { return current }
         if let inside = top(0) { return inside }
         if let current, rects[current]?.insetBy(dx: -margin, dy: -margin).contains(point) == true { return current }
         return top(margin)

@@ -208,14 +208,12 @@ struct SpaceCanvasView: View {
                                 rect: rect,
                                 lean: gridRects == nil && !selectedIds.contains(id) ? leans[id] ?? 0 : 0,
                                 isSelected: selectedIds.contains(id),
-                                canResize: gridRects == nil,
                                 isHidden: appState.detailHidesSource && appState.detailItem == id,
                                 isDeleting: appState.deleteStage(for: id) > 0,
                                 camera: camera,
                                 interaction: interaction,
                                 onOpen: { open(id) },
-                                onResize: { factor in resize(id, by: factor) },
-                                resizeGesture: { corner in resizeGesture(id, corner: corner) }
+                                onResize: { factor in resize(id, by: factor) }
                             )
                             .gesture(moveGesture(id))
                             .simultaneousGesture(TapGesture(count: 2).onEnded { open(id) })
@@ -228,6 +226,13 @@ struct SpaceCanvasView: View {
                                     + (heldIds.contains(id) ? 2_000_000 : selectedIds.contains(id) ? 1_000_000 : 0)
                             )
                         }
+                    }
+                    if gridRects == nil, appState.detailItem == nil {
+                        CanvasGrabberLayer(
+                            rects: rects, leans: leans.filter { !selectedIds.contains($0.key) },
+                            camera: camera, interaction: interaction, resizeGesture: resizeGesture
+                        )
+                        .zIndex(3_000_000)
                     }
                 }
                 .modifier(CanvasCameraEffect(camera: camera))
@@ -684,21 +689,18 @@ private struct CanvasItemView: View {
     let rect: CGRect
     let lean: Double
     let isSelected: Bool
-    let canResize: Bool
     let isHidden: Bool
     let isDeleting: Bool
     let camera: CanvasCamera
     let interaction: CanvasInteraction
     let onOpen: () -> Void
     let onResize: (CGFloat) -> Void
-    let resizeGesture: (CanvasCorner) -> AnyGesture<Void>
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let isHeld = interaction.heldIds.contains(item.id)
         let isResizing = interaction.resizingId == item.id
-        let showsGrabbers = canResize && !isHeld && !isHidden && (isResizing || interaction.hoveredId == item.id)
         let rect = isResizing ? interaction.resizedRect : rect
         let translation: CGSize = !isHeld ? .zero
             : interaction.anchorId == item.id ? interaction.translation : interaction.trailingTranslation
@@ -707,26 +709,47 @@ private struct CanvasItemView: View {
             item: item, size: rect.size, isSelected: isSelected, isHeld: isHeld, isHidden: isHidden,
             camera: camera, frame: rect, onOpen: onOpen, onResize: onResize
         )
-        .overlay {
-            ZStack {
-                if showsGrabbers {
+        .rotationEffect(.degrees(isHeld ? interaction.swing : reduceMotion ? 0 : lean))
+        .scaleEffect(isDeleting ? DeleteAnim.targetScale : 1)
+        .opacity(isDeleting ? 0 : 1)
+        .offset(x: rect.minX + translation.width, y: rect.minY + translation.height)
+    }
+}
+
+/// The corner grabbers of one picture. They're in front of all pictures, because they reach past
+/// the edge and a neighbour would cover them.
+private struct CanvasGrabberLayer: View {
+    let rects: [String: CGRect]
+    let leans: [String: Double]
+    let camera: CanvasCamera
+    let interaction: CanvasInteraction
+    let resizeGesture: (String, CanvasCorner) -> AnyGesture<Void>
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let isResizing = interaction.resizingId != nil
+        let id = interaction.heldIds.isEmpty ? interaction.resizingId ?? interaction.hoveredId : nil
+        ZStack(alignment: .topLeading) {
+            if let id, let rect = isResizing ? interaction.resizedRect : rects[id] {
+                ZStack {
                     ForEach(CanvasCorner.allCases, id: \.self) { corner in
                         CanvasCornerGrabber(
                             corner: corner, cornerRadius: CanvasCardView.cornerRadius(width: rect.width),
                             camera: camera, isResizing: isResizing
                         )
                         .position(x: corner.isLeading ? 0 : rect.width, y: corner.isTop ? 0 : rect.height)
-                        .highPriorityGesture(resizeGesture(corner))
+                        .highPriorityGesture(resizeGesture(id, corner))
                     }
-                    .transition(.opacity)
                 }
+                .frame(width: rect.width, height: rect.height)
+                .rotationEffect(.degrees(reduceMotion ? 0 : leans[id] ?? 0))
+                .offset(x: rect.minX, y: rect.minY)
+                .id(id)
+                .transition(.opacity)
             }
-            .animation(.easeOut(duration: 0.15), value: showsGrabbers)
         }
-        .rotationEffect(.degrees(isHeld ? interaction.swing : reduceMotion ? 0 : lean))
-        .scaleEffect(isDeleting ? DeleteAnim.targetScale : 1)
-        .opacity(isDeleting ? 0 : 1)
-        .offset(x: rect.minX + translation.width, y: rect.minY + translation.height)
+        .animation(.easeOut(duration: 0.15), value: id)
     }
 }
 
