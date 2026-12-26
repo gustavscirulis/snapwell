@@ -70,6 +70,9 @@ without taking custody of the collection.
   2–8 on Mac; library shuffle randomizes All Media and Space browsing.
 - Content-based search across AI-detected descriptions.
 - Spaces: collections with drag-and-drop and per-space export.
+- Built-in MCP server on Mac, off by default: the Claude and ChatGPT desktop apps
+  and other local MCP clients can search, view, add to and organize the library,
+  but not delete. Not available to Claude on the web or mobile.
 - iCloud sync between Mac and iOS; storage is a plain folder in
   `~/Documents/Snapwell/` with sidecar JSON — inspectable, not a black box.
 - Free, open source (GitHub), distributed on the App Store for Mac and iOS.

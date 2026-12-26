@@ -1,0 +1,141 @@
+name: Tests
+
+# Every pull request runs the logic tests for the platforms it changes. The `full-tests` label
+# runs the complete Mac suite once, including UI tests, for a release candidate. See docs/testing.md.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push replaces the previous quick run, but never a full run.
+  group: tests-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && github.event.label.name || 'push' }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    if: github.event.action != 'labeled' || github.event.label.name == 'full-tests'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
+      suite: ${{ steps.scope.outputs.suite }}
+      release-client: ${{ steps.scope.outputs.release-client }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan for private content
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 scripts/check_public_content.py --all
+          python3 scripts/check_public_content.py --history "$BASE_SHA..HEAD"
+      - name: Choose what to test
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci_scope.py "$BASE_SHA" ${{ github.event.action == 'labeled' && '--full' || '' }} | tee -a "$GITHUB_OUTPUT"
+      - name: Test the Python tooling
+        if: steps.scope.outputs.tooling == 'true'
+        run: python3 -m unittest discover -s scripts/tests
+
+  native:
+    name: ${{ matrix.platform == 'macos' && 'Mac' || 'iPhone' }}
+    needs: checks
+    if: needs.checks.outputs.native != '[]'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.checks.outputs.native) }}
+    env:
+      SNAPWELL_COMPILATION_CACHE: .context/compilation-cache
+      # iPhone UI tests are too slow for these machines: different ones time out in every run.
+      SUITE: ${{ matrix.platform == 'macos' && needs.checks.outputs.suite || 'logic' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        if: matrix.platform == 'macos'
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+      # GitHub's Macs start with Reduce Motion on, which rightly stops GIFs from playing on hover.
+      - name: Allow motion
+        if: matrix.platform == 'macos'
+        run: defaults write com.apple.universalaccess reduceMotion -bool false
+      # Unchanged files are not compiled again. Merges to main refresh what new branches start from.
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .context/compilation-cache
+          key: compilation-${{ matrix.platform }}-${{ github.sha }}
+          restore-keys: compilation-${{ matrix.platform }}-
+      # A booting iPhone simulator takes most of this machine, so compile before it starts.
+      - name: Compile
+        if: matrix.platform == 'ios'
+        run: ./dev.sh test --platform ios --suite "$SUITE" --native-only --build-only
+      # The logic tests make macOS ask for local network access. The dialog stays over the app and
+      # takes the clicks that UI tests send, so answer it on this throwaway machine.
+      - name: Answer the local network dialog
+        if: matrix.platform == 'macos' && env.SUITE == 'all'
+        run: |
+          cat > "$RUNNER_TEMP/answer.applescript" <<'SCRIPT'
+          tell application "System Events" to tell process "UserNotificationCenter"
+              repeat with dialog in windows
+                  if (value of static texts of dialog as text) contains "local networks" then click button "Don’t Allow" of dialog
+              end repeat
+          end tell
+          SCRIPT
+          nohup bash -c 'while sleep 3; do osascript "$RUNNER_TEMP/answer.applescript"; done' > /dev/null 2>&1 &
+      - name: Test
+        run: ./dev.sh test --platform ${{ matrix.platform }} --suite "$SUITE" --native-only ${{ matrix.platform == 'ios' && '--prebuilt' || '' }}
+      - name: Stop the simulator
+        if: always() && matrix.platform == 'ios'
+        run: xcrun simctl shutdown all
+      - name: Test the release client and core suite
+        if: matrix.platform == 'macos' && needs.checks.outputs.release-client == 'true'
+        run: |
+          swift test --disable-sandbox --package-path tools/ReleaseTools
+          python3 scripts/test_core.py
+      - name: List failures
+        if: failure()
+        run: python3 scripts/ci_validation_summary.py --failures
+      - name: Record the full result
+        id: evidence
+        if: env.SUITE == 'all'
+        run: python3 scripts/ci_validation_summary.py --github-output "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: env.SUITE == 'all'
+        with:
+          name: native-evidence-${{ matrix.platform }}-${{ steps.evidence.outputs.fingerprint }}
+          path: .context/public-validation.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
+
+  # The one check to require on main: skipped platforms count as fine, failures don't.
+  result:
+    name: Tests passed
+    needs: [checks, native]
+    if: always() && needs.checks.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the needed jobs
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          NATIVE: ${{ needs.native.result }}
+          NATIVE_NEEDED: ${{ needs.checks.outputs.native != '[]' }}
+        run: |
+          echo "Checks: $CHECKS. Mac and iPhone: $NATIVE."
+          [[ "$CHECKS" == success ]]
+          # GitHub reports a job that never got a machine as abandoned, so accept only success.
+          [[ "$NATIVE" == success || ( "$NATIVE_NEEDED" == false && "$NATIVE" == skipped ) ]]
