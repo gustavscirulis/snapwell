@@ -289,6 +289,16 @@ can come from outside the open Space or search. On Mac, hovering uses the librar
 and video playback, without its delete button. Videos play inside the tile, because the grid's floating preview sits
 under the open item.
 
+## Image colors
+
+`ImagePalette` finds up to six main colors in a thumbnail. It groups pixels in Oklab, where hue separates colors more
+than shading does, and each color is one that really occurs in the image, so flat designs keep their exact hex codes.
+Small vivid accents are kept. `ImagePalettes` measures downloaded thumbnails in the background after launch,
+including those of items without analysis, and keeps the results in Caches. It never writes to sidecars.
+
+Two palettes are similar only when each has the other's main colors, so a white background alone isn't a match.
+`SimilarItems.find(withColorsOf:)` also finds items that have one given color, and hides the same items as Related.
+
 ## Search and thumbnail loading
 
 Each query word must match, as the same word in singular or plural or as the start of a word. All its
