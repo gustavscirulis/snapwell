@@ -66,7 +66,7 @@ final class SearchIndexService {
     /// Only use embeddings when BM25 returns fewer than this many results
     private let embeddingFallbackThreshold = 3
     /// Below this, items share a few common words but not a subject. Chosen by comparing real analyses.
-    private let relatedItemThreshold = 0.22
+    private let relatedItemThreshold = 0.19
 
     // MARK: - Field Weights
 

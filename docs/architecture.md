@@ -270,7 +270,8 @@ compares the words and whole names in each item's patterns and summary, and weig
 the device without new analysis. Items without analysis have no matches, and the section is hidden when nothing
 passes the threshold. Items hidden from All Media only appear beside items that share a Space with them. Opening a match
 places it after the current item in the viewer's own list, so going back returns to where the user was. It
-can come from outside the open Space or search.
+can come from outside the open Space or search. On Mac, hovering uses the library grid's lift, pattern pills and GIF
+playback, without its delete button or video preview.
 
 ## Search and thumbnail loading
 

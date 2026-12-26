@@ -42,7 +42,10 @@ struct SimilarItemsSection: View {
         let label: String
         let isPlayable: Bool
         let aspectRatio: CGFloat
-        #if !os(macOS)
+        #if os(macOS)
+        let isGIF: Bool
+        let patternNames: [String]
+        #else
         let thumbnailURL: URL?
         let mediaURL: URL?
         #endif
@@ -56,7 +59,10 @@ struct SimilarItemsSection: View {
             label = summary.isEmpty ? kind : "\(kind), \(summary)"
             isPlayable = item.isVideo || item.isGIF
             aspectRatio = max(item.gridAspectRatio, 0.01)
-            #if !os(macOS)
+            #if os(macOS)
+            isGIF = item.isGIF
+            patternNames = item.analysisResult?.patterns.prefix(5).map(\.name) ?? []
+            #else
             thumbnailURL = item.thumbnailURL
             mediaURL = item.mediaURL
             #endif
@@ -134,8 +140,28 @@ private struct SimilarItemTile: View {
     let onSelect: (SimilarItemThumbnail?) -> Void
 
     @State private var thumbnail: SimilarItemThumbnail?
+    #if os(macOS)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+    #endif
 
     var body: some View {
+        #if os(macOS)
+        // Track the pointer outside the lift, as the library grid does, so the edge doesn't flicker.
+        ZStack {
+            button.modifier(MediaHoverEffect(isActive: isHovered))
+        }
+        .frame(width: width, height: width / match.aspectRatio)
+        .contentShape(.interaction, RoundedRectangle(cornerRadius: 12))
+        .onHover { hovering in
+            withAnimation(MediaHover.spring(reduced: reduceMotion)) { isHovered = hovering }
+        }
+        #else
+        button
+        #endif
+    }
+
+    private var button: some View {
         Button { onSelect(thumbnail) } label: {
             Color.primary.opacity(0.08)
                 .frame(width: width, height: width / match.aspectRatio)
@@ -144,10 +170,17 @@ private struct SimilarItemTile: View {
                         image(thumbnail)
                             .resizable()
                             .scaledToFill()
+                            #if os(macOS)
+                            .gifPlayback(
+                                match.isGIF && isHovered
+                                    ? MediaStorageService.shared.mediaURL(filename: match.filename) : nil,
+                                preview: true
+                            )
+                            #endif
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if match.isPlayable {
+                    if showsPlayBadge {
                         Image(systemName: "play.fill")
                             .font(.caption2)
                             .foregroundStyle(.white)
@@ -156,6 +189,9 @@ private struct SimilarItemTile: View {
                             .padding(8)
                     }
                 }
+                #if os(macOS)
+                .overlay { hoverPills }
+                #endif
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .contentShape(RoundedRectangle(cornerRadius: 12))
         }
@@ -167,6 +203,32 @@ private struct SimilarItemTile: View {
     }
 
     #if os(macOS)
+    private var showsPlayBadge: Bool { match.isPlayable && !(match.isGIF && isHovered) }
+
+    /// The library grid's hover treatment. The pills stay mounted so that reversing hover keeps their motion.
+    @ViewBuilder
+    private var hoverPills: some View {
+        if !match.patternNames.isEmpty {
+            ZStack(alignment: .bottomLeading) {
+                LinearGradient(
+                    colors: [.black.opacity(0.35), .black.opacity(0.1), .clear],
+                    startPoint: .bottom,
+                    endPoint: .init(x: 0.5, y: 0.55)
+                )
+                .opacity(isHovered ? 1 : 0)
+                .animation(MediaHover.spring(reduced: reduceMotion), value: isHovered)
+
+                HStack {
+                    HoverPatternPills(names: match.patternNames, isVisible: isHovered)
+                    Spacer()
+                }
+                .padding(8)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
     private func image(_ thumbnail: NSImage) -> Image { Image(nsImage: thumbnail) }
 
     private func loadThumbnail() async {
@@ -181,6 +243,8 @@ private struct SimilarItemTile: View {
         if case .loaded(let loaded) = state, !Task.isCancelled { thumbnail = loaded }
     }
     #else
+    private var showsPlayBadge: Bool { match.isPlayable }
+
     private func image(_ thumbnail: UIImage) -> Image { Image(uiImage: thumbnail) }
 
     private func loadThumbnail() async {
