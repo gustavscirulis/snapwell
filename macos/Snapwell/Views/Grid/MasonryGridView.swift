@@ -71,7 +71,7 @@ struct MasonryGridView: View {
                 columnWidth: columnWidth,
                 spacing: spacing
             )
-            let fingerprint = MasonryLayout.fingerprint(items.lazy.map(\.id))
+            let fingerprint = MasonryLayout.fingerprint(items.lazy.filter { !$0.isRemoved }.map(\.id))
 
             ScrollView {
                 // The lazy stacks must be the scroll view's only sizing child. Putting them in a
@@ -87,7 +87,7 @@ struct MasonryGridView: View {
                                 // makes deep scroll offsets require evaluating the entire column.
                                 // Items can still be deleted between distribution and rendering.
                                 VStack(spacing: 0) {
-                                    if !item.isDeleted {
+                                    if !item.isRemoved {
                                         GridItemView(
                                             item: item,
                                             width: columnWidth,

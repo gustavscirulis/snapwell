@@ -71,7 +71,7 @@ enum MasonryLayout {
         columnWidth: CGFloat,
         spacing: CGFloat
     ) -> [MasonryColumn] {
-        let live = items.filter { !$0.isDeleted }
+        let live = items.filter { !$0.isRemoved }
         let assignments = columnAssignments(
             itemHeights: live.map { columnWidth / $0.gridAspectRatio },
             columns: columns,
