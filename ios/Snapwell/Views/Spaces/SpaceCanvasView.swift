@@ -297,6 +297,7 @@ struct SpaceCanvasView: View {
     private var touchActions: CanvasTouchActions {
         CanvasTouchActions(
             picture: picture(at:),
+            isSelected: { $0 == appState.canvasSelection },
             resizeHandle: resizeHandle(at:),
             tap: { point in
                 let id = picture(at: point)

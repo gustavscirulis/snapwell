@@ -781,11 +781,23 @@ final class SnapwellUITests: XCTestCase {
 
         let card = media("fixture-orange")
         waitForStillFrame(card)
-        let start = card.frame
         captureGridScreenshot("Canvas")
 
+        // One finger moves the canvas, also when it starts on a picture.
+        let other = media("fixture-blue")
+        let distance = card.frame.minY - other.frame.minY
+        let beforePanning = card.frame
         let center = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: -20, dy: 110)),
+        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -60)),
+                     withVelocity: .slow, thenHoldForDuration: 0.3)
+        waitForStillFrame(card)
+        XCTAssertLessThan(card.frame.minY, beforePanning.minY - 40)
+        XCTAssertEqual(card.frame.minY - other.frame.minY, distance, accuracy: 1)
+        XCTAssertFalse(app.buttons["Undo"].exists)
+
+        // Held first, the picture moves.
+        let start = card.frame
+        center.press(forDuration: 1.2, thenDragTo: center.withOffset(CGVector(dx: -20, dy: 110)),
                      withVelocity: .slow, thenHoldForDuration: 0.3)
         waitForStillFrame(card)
         let moved = card.frame
@@ -810,9 +822,24 @@ final class SnapwellUITests: XCTestCase {
         waitForStillFrame(card)
         XCTAssertEqual(card.frame.minY, moved.minY, accuracy: 3)
 
+        // A selected picture moves without holding it.
+        let beforeDragging = card.frame, otherBeforeDragging = other.frame
+        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -50)),
+                     withVelocity: .slow, thenHoldForDuration: 0.3)
+        waitForStillFrame(card)
+        XCTAssertLessThan(card.frame.minY, beforeDragging.minY - 30)
+        XCTAssertEqual(other.frame.minY, otherBeforeDragging.minY, accuracy: 1)
+
         app.buttons["Tidy Up"].tap()
         waitForStillFrame(card)
         captureGridScreenshot("Canvas after Tidy Up")
+
+        // Held without moving, the picture shows its menu.
+        card.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Redo Analysis"].waitForExistence(timeout: 10))
+        captureGridScreenshot("Canvas with a menu")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(app.buttons["Redo Analysis"].waitForNonExistence(timeout: 10))
 
         // The first tap selects, and the second opens.
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()

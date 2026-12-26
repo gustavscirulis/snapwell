@@ -9,6 +9,7 @@ struct CanvasTouchActions {
     }
 
     var picture: @MainActor (CGPoint) -> String?
+    var isSelected: @MainActor (String) -> Bool
     var resizeHandle: @MainActor (CGPoint) -> String?
     var tap: @MainActor (CGPoint) -> Void
     var beginDrag: @MainActor (Drag, CGPoint) -> Void
@@ -24,9 +25,9 @@ struct CanvasTouchActions {
     var preview: @MainActor (String) -> (image: UIImage?, frame: CGRect, cornerRadius: CGFloat)?
 }
 
-/// Reads touches for the whole canvas. One finger moves the picture under it, or the canvas where
-/// there is none. Two fingers always move and zoom the canvas, also over a picture. SwiftUI
-/// gestures can't tell those apart.
+/// Reads touches for the whole canvas. One finger moves the canvas, also from a picture. It moves a
+/// picture that is selected, or that was held first. Two fingers always move and zoom the canvas.
+/// SwiftUI gestures can't tell those apart.
 struct CanvasTouchReader: UIViewRepresentable {
     let isEnabled: Bool
     let actions: CanvasTouchActions
@@ -41,7 +42,8 @@ struct CanvasTouchReader: UIViewRepresentable {
     static func dismantleUIView(_ view: CanvasTouchView, coordinator: ()) { view.stopMotion() }
 }
 
-final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuInteractionDelegate {
+final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuInteractionDelegate,
+    UIDragInteractionDelegate, UIDropInteractionDelegate {
     var actions: CanvasTouchActions
 
     private enum OneFinger: Equatable {
@@ -56,6 +58,11 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
 
     private weak var navigationController: UINavigationController?
     private var drag: OneFinger?
+    /// The picture that was held until it can be dragged. The system decides when, as on the Home
+    /// Screen, so holding still opens the menu, and dragging closes it.
+    private var heldId: String?
+    private var isDraggingHeld = false
+    private var heldLocations: [(point: CGPoint, time: CFTimeInterval)] = []
     private var dragBegan: CFTimeInterval = 0
     /// Where the finger landed. A drag is recognized later, and its translation can start from there.
     private var landing: CGPoint = .zero
@@ -81,6 +88,11 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
             addGestureRecognizer(recognizer)
         }
         addInteraction(UIContextMenuInteraction(delegate: self))
+        let hold = UIDragInteraction(delegate: self)
+        // Off by default on iPhone.
+        hold.isEnabled = true
+        addInteraction(hold)
+        addInteraction(UIDropInteraction(delegate: self))
     }
 
     @available(*, unavailable)
@@ -132,16 +144,19 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
         glide = .zero
         hadTwoFingers = (event?.touches(for: self)?.count ?? 1) > 1
         if !hadTwoFingers, let touch = touches.first { landing = touch.location(in: self) }
+        if !isDraggingHeld { heldId = nil }
     }
 
     // MARK: - Recognizers
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         if recognizer === oneFinger {
-            // The finger that stays down after a pinch must not take a picture along.
-            return !hadTwoFingers
+            // The finger that stays down after a pinch must not take a picture along, and one that
+            // holds a picture must not move the canvas.
+            return !hadTwoFingers && heldId == nil
         }
         if recognizer === twoFingers || recognizer === pinch {
+            guard !isDraggingHeld else { return false }
             guard case .picture = drag else {
                 cancelOneFinger()
                 return true
@@ -186,7 +201,7 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
             lastLocation = landing
             if let id = actions.resizeHandle(landing) {
                 drag = .picture(.resize(id))
-            } else if let id = actions.picture(landing) {
+            } else if let id = actions.picture(landing), actions.isSelected(id) {
                 drag = .picture(.move(id))
             } else {
                 drag = .pan
@@ -272,15 +287,15 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
         let now = CACurrentMediaTime()
         let elapsed = min(0.05, now - lastTick)
         lastTick = now
-        if case .picture(let picture) = drag, case .move = picture {
-            let push = edgePush(oneFinger.location(in: self))
+        if let (picture, location) = movingPicture {
+            let push = edgePush(location)
             guard push != .zero else {
                 pushesAtEdges = true
                 return
             }
             guard pushesAtEdges else { return }
             actions.pan(CGSize(width: push.x * elapsed, height: push.y * elapsed))
-            actions.drag(picture, oneFinger.location(in: self), .zero)
+            actions.drag(picture, location, .zero)
         } else if glide != .zero, !actions.isFitted() {
             actions.pan(CGSize(width: glide.x * elapsed, height: glide.y * elapsed))
             // The normal deceleration of a scroll view.
@@ -290,6 +305,13 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
         } else {
             stopMotion()
         }
+    }
+
+    /// The picture that a finger moves, and where that finger is.
+    private var movingPicture: (CanvasTouchActions.Drag, CGPoint)? {
+        if isDraggingHeld, let heldId, let last = heldLocations.last { return (.move(heldId), last.point) }
+        if case .picture(let picture) = drag, case .move = picture { return (picture, oneFinger.location(in: self)) }
+        return nil
     }
 
     /// Holding a picture near an edge brings more of the canvas into view, in points per second.
@@ -304,6 +326,86 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
         return CGPoint(
             x: push(location.x, start: safe.minX, end: safe.maxX), y: push(location.y, start: safe.minY, end: safe.maxY)
         )
+    }
+
+    // MARK: - Holding a picture to move it
+
+    // The system's drag and drop recognizes the hold. The picture itself moves on the canvas, so what
+    // the system drags is invisible, and nothing leaves the app.
+
+    func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
+        let location = session.location(in: self)
+        guard drag == nil, !hadTwoFingers, actions.resizeHandle(location) == nil,
+              let id = actions.picture(location) else { return [] }
+        heldId = id
+        let item = UIDragItem(itemProvider: NSItemProvider())
+        item.localObject = id
+        return [item]
+    }
+
+    func dragInteraction(
+        _ interaction: UIDragInteraction, previewForLifting item: UIDragItem, session: any UIDragSession
+    ) -> UITargetedDragPreview? {
+        guard window != nil else { return nil }
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        view.backgroundColor = .clear
+        let parameters = UIDragPreviewParameters()
+        parameters.backgroundColor = .clear
+        parameters.shadowPath = UIBezierPath()
+        return UITargetedDragPreview(
+            view: view, parameters: parameters,
+            target: UIDragPreviewTarget(container: self, center: session.location(in: self))
+        )
+    }
+
+    func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: any UIDragSession) {
+        guard let heldId else { return }
+        cancelOneFinger()
+        isDraggingHeld = true
+        pushesAtEdges = false
+        let location = session.location(in: self)
+        heldLocations = [(location, CACurrentMediaTime())]
+        actions.beginDrag(.move(heldId), landing)
+        actions.drag(.move(heldId), location, .zero)
+        startLink()
+    }
+
+    func dragInteraction(_ interaction: UIDragInteraction, sessionDidMove session: any UIDragSession) {
+        guard isDraggingHeld, let heldId else { return }
+        let now = CACurrentMediaTime()
+        heldLocations = heldLocations.filter { now - $0.time < 0.1 } + [(session.location(in: self), now)]
+        actions.drag(.move(heldId), session.location(in: self), heldVelocity)
+    }
+
+    func dragInteraction(
+        _ interaction: UIDragInteraction, session: any UIDragSession, willEndWith operation: UIDropOperation
+    ) {
+        guard isDraggingHeld, let heldId else { return }
+        // A finger that rested before it was lifted doesn't throw the picture.
+        let rested = CACurrentMediaTime() - (heldLocations.last?.time ?? 0) > 0.06
+        let velocity = rested ? .zero : heldVelocity
+        isDraggingHeld = false
+        self.heldId = nil
+        actions.endDrag(.move(heldId), velocity)
+    }
+
+    func dragInteraction(_ interaction: UIDragInteraction, sessionIsRestrictedToDraggingApplication session: any UIDragSession) -> Bool {
+        true
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
+        isDraggingHeld && session.localDragSession != nil
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal {
+        UIDropProposal(operation: .move)
+    }
+
+    /// In points per second.
+    private var heldVelocity: CGSize {
+        guard let first = heldLocations.first, let last = heldLocations.last, last.time - first.time > 0.01 else { return .zero }
+        let elapsed = last.time - first.time
+        return CGSize(width: (last.point.x - first.point.x) / elapsed, height: (last.point.y - first.point.y) / elapsed)
     }
 
     // MARK: - Menu
@@ -325,7 +427,7 @@ final class CanvasTouchView: UIView, UIGestureRecognizerDelegate, UIContextMenuI
     func contextMenuInteraction(
         _ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
         dismissalPreviewForItemWithIdentifier identifier: any NSCopying
-    ) -> UITargetedPreview? { targetedPreview(identifier) }
+    ) -> UITargetedPreview? { isDraggingHeld ? nil : targetedPreview(identifier) }
 
     private func targetedPreview(_ identifier: any NSCopying) -> UITargetedPreview? {
         guard window != nil, let id = identifier as? String, let (preview, frame, cornerRadius) = actions.preview(id),
