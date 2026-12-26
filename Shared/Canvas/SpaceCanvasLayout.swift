@@ -17,7 +17,7 @@ typealias CanvasPlacements = [String: CanvasPlacement]
 enum CanvasFileState: Equatable, Sendable {
     /// Nobody has arranged this Space yet.
     case missing
-    /// The file exists, but iCloud hasn't downloaded it to this Mac.
+    /// The file exists, but iCloud hasn't downloaded it to this device.
     case waiting
     case unreadable
     case placements(CanvasPlacements)
@@ -77,25 +77,48 @@ enum CanvasFile {
     }
 }
 
-extension MetadataSidecarService {
-    private func canvasURL(spaceId: String) -> URL? {
-        guard !spaceId.isEmpty, !spaceId.contains("/"), !spaceId.hasPrefix(".") else { return nil }
-        return storage.baseURL.appendingPathComponent("canvas/\(spaceId).json")
+/// The canvas files of one library. Reached through `MetadataSidecarService` on the Mac and
+/// `SidecarWriteService` on iOS, like every other sidecar.
+@MainActor
+struct CanvasFiles {
+    let root: URL
+    let isUsingiCloud: Bool
+    var downloadRequester: any DownloadRequesting = DownloadRequester.shared
+
+    /// Changes when the file does, or when iCloud has a newer one.
+    struct Stamp: Equatable {
+        let state: DownloadState
+        let modified: Date?
+        /// Another device's version can arrive without changing the file.
+        let hasConflicts: Bool
     }
 
-    /// Asks iCloud for the file when it isn't on this Mac.
-    func readCanvas(
-        spaceId: String, downloadRequester: any DownloadRequesting = DownloadRequester.shared
-    ) -> CanvasFileState {
+    func stamp(spaceId: String) -> Stamp? {
+        guard let url = canvasURL(spaceId: spaceId) else { return nil }
+        return Stamp(
+            state: ICloudFile.downloadState(of: url, isUsingiCloud: isUsingiCloud),
+            modified: ICloudFile.modificationDate(of: url),
+            hasConflicts: isUsingiCloud
+                && NSFileVersion.unresolvedConflictVersionsOfItem(at: url)?.isEmpty == false
+        )
+    }
+
+    private func canvasURL(spaceId: String) -> URL? {
+        guard !spaceId.isEmpty, !spaceId.contains("/"), !spaceId.hasPrefix(".") else { return nil }
+        return root.appendingPathComponent("canvas/\(spaceId).json")
+    }
+
+    /// Asks iCloud for the file when it isn't on this device.
+    func read(spaceId: String) -> CanvasFileState {
         guard let url = canvasURL(spaceId: spaceId) else { return .unreadable }
-        switch ICloudFile.downloadState(of: url, isUsingiCloud: storage.isUsingiCloud) {
+        switch ICloudFile.downloadState(of: url, isUsingiCloud: isUsingiCloud) {
         case .notPresent:
             return .missing
         case .downloading:
             downloadRequester.requestDownload(for: url)
             return .waiting
         case .downloaded:
-            if storage.isUsingiCloud { mergeCanvasConflicts(at: url) }
+            if isUsingiCloud { mergeCanvasConflicts(at: url) }
             guard let data = try? Data(contentsOf: url), let placements = CanvasFile.decode(data) else {
                 return .unreadable
             }
@@ -105,18 +128,17 @@ extension MetadataSidecarService {
 
     /// Merges into the file, so positions from another device are kept. Returns false when the
     /// file can't be merged yet. The caller keeps the edit and tries again.
-    func writeCanvas(
-        _ placements: CanvasPlacements, spaceId: String, queuedAt: Date = .distantPast, now: Date = .now,
-        downloadRequester: any DownloadRequesting = DownloadRequester.shared
+    func write(
+        _ placements: CanvasPlacements, spaceId: String, queuedAt: Date = .distantPast, now: Date = .now
     ) -> Bool {
         guard let url = canvasURL(spaceId: spaceId) else { return false }
-        let state = ICloudFile.downloadState(of: url, isUsingiCloud: storage.isUsingiCloud)
+        let state = ICloudFile.downloadState(of: url, isUsingiCloud: isUsingiCloud)
         guard state != .downloading else {
             downloadRequester.requestDownload(for: url)
             return false
         }
         // On a new device iCloud may not have listed the file yet. Writing a new one would replace it.
-        if state == .notPresent, storage.isUsingiCloud,
+        if state == .notPresent, isUsingiCloud,
            now.timeIntervalSince(queuedAt) < CanvasFile.unlistedGracePeriod { return false }
         do {
             let existing = state == .downloaded ? try Data(contentsOf: url) : nil
@@ -147,9 +169,9 @@ extension MetadataSidecarService {
     }
 
     /// Layouts in another library folder, such as the one used while iCloud was unavailable.
-    func localCanvases(in root: URL) -> [(file: URL, placements: CanvasPlacements)] {
-        let folder = root.appendingPathComponent("canvas", isDirectory: true)
-        guard root.standardizedFileURL != storage.baseURL.standardizedFileURL,
+    func localLayouts(in localRoot: URL) -> [(file: URL, placements: CanvasPlacements)] {
+        let folder = localRoot.appendingPathComponent("canvas", isDirectory: true)
+        guard localRoot.standardizedFileURL != root.standardizedFileURL,
               let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         else { return [] }
         return files.filter { $0.pathExtension == "json" }.compactMap { file in

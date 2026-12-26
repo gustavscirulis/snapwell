@@ -33,6 +33,27 @@ struct UndoableDeletion: Equatable {
     let filename: String
 }
 
+/// The layouts of a Space's canvas before and after recent changes.
+struct CanvasHistory {
+    private(set) var undoSteps: [CanvasPlacements] = []
+    private(set) var redoSteps: [CanvasPlacements] = []
+
+    mutating func add(_ replaced: CanvasPlacements) {
+        guard !replaced.isEmpty else { return }
+        undoSteps = (undoSteps + [replaced]).suffix(20)
+        redoSteps = []
+    }
+
+    /// `apply` puts positions back and returns the ones they replace.
+    mutating func undo(_ apply: (CanvasPlacements) -> CanvasPlacements) {
+        if let last = undoSteps.popLast() { redoSteps.append(apply(last)) }
+    }
+
+    mutating func redo(_ apply: (CanvasPlacements) -> CanvasPlacements) {
+        if let last = redoSteps.popLast() { undoSteps.append(apply(last)) }
+    }
+}
+
 @Observable
 @MainActor
 final class AppState {
@@ -58,6 +79,9 @@ final class AppState {
     var pendingSearchPattern: String?
     var pendingGlobalSearch = false
     var activeSpaceId: String? = nil
+    /// The selected picture on the open canvas.
+    var canvasSelection: String?
+    var canvasHistory: [String: CanvasHistory] = [:]
     var searchSpaceId: String? = nil
     var searchText = ""
     var searchScores: [String: Double] = [:]

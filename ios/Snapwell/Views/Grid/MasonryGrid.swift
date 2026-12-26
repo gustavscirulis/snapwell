@@ -13,11 +13,12 @@ struct MasonryGrid: View {
     var onAssignToSpace: ((String, String?) -> Void)?
 
     @Environment(AppState.self) private var appState
-    private let spacing: CGFloat = 8
+    static let spacing: CGFloat = 8
+    private var spacing: CGFloat { Self.spacing }
 
     var body: some View {
         let columnCount = appState.gridColumns.columns(availableWidth: availableWidth, spacing: spacing)
-        let columnWidth = max(1, (availableWidth - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount))
+        let columnWidth = MasonryLayout.columnWidth(columns: columnCount, width: availableWidth, spacing: spacing)
         let columns = MasonryLayout.distribute(
             items,
             columns: columnCount,
@@ -34,7 +35,7 @@ struct MasonryGrid: View {
                         // The delete path keeps the model alive across the removal animation, so
                         // a cell can be re-evaluated against invalidated backing data.
                         VStack(spacing: 0) {
-                            if !item.isDeleted {
+                            if !item.isRemoved {
                                 GridItemView(
                                     item: item,
                                     width: columnWidth,

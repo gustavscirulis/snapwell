@@ -9,6 +9,27 @@ struct MasonryColumn: Identifiable {
 
 @MainActor
 enum MasonryLayout {
+    /// Where `MasonryGrid` shows each item, measured from the grid's corner.
+    static func frames(of items: [MediaItem], columns: Int, width: CGFloat, spacing: CGFloat) -> [String: CGRect] {
+        let columnWidth = columnWidth(columns: columns, width: width, spacing: spacing)
+        var frames: [String: CGRect] = [:]
+        for column in distribute(items, columns: columns, columnWidth: columnWidth, spacing: spacing) {
+            var y: CGFloat = 0
+            for item in column.items {
+                let height = columnWidth / item.gridAspectRatio
+                frames[item.id] = CGRect(
+                    x: CGFloat(column.id) * (columnWidth + spacing), y: y, width: columnWidth, height: height
+                )
+                y += height + spacing
+            }
+        }
+        return frames
+    }
+
+    static func columnWidth(columns: Int, width: CGFloat, spacing: CGFloat) -> CGFloat {
+        max(1, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+    }
+
     /// Shortest-column-first packing. Heights are in points, matching `GridItemView.height`.
     static func columnAssignments(itemHeights: [CGFloat], columns: Int, spacing: CGFloat) -> [Int] {
         let count = max(1, columns)
@@ -36,7 +57,7 @@ enum MasonryLayout {
         columnWidth: CGFloat,
         spacing: CGFloat
     ) -> [MasonryColumn] {
-        let live = items.filter { !$0.isDeleted }
+        let live = items.filter { !$0.isRemoved }
         let assignments = columnAssignments(
             itemHeights: live.map { columnWidth / $0.gridAspectRatio },
             columns: columns,

@@ -74,10 +74,17 @@ class ThumbnailCache {
         cache.object(forKey: url.absoluteString as NSString)
     }
 
+    /// A preview that is already in memory at this width.
+    func cachedImage(for url: URL, targetPixelWidth: CGFloat) -> UIImage? {
+        cache.object(forKey: cacheKey(for: url, targetPixelWidth: targetPixelWidth))
+    }
+
     /// Try to load image immediately, downsampled to targetPixelWidth.
     /// Returns nil image if file needs iCloud download.
     /// `wasCached` is true if the image came from memory or disk cache (no generation needed).
-    func loadImage(for url: URL, targetPixelWidth: CGFloat = 0) async -> (image: UIImage?, wasCached: Bool) {
+    func loadImage(
+        for url: URL, targetPixelWidth: CGFloat = 0, keepsOnDisk: Bool = true
+    ) async -> (image: UIImage?, wasCached: Bool) {
         let key = cacheKey(for: url, targetPixelWidth: targetPixelWidth)
 
         if let cached = cache.object(forKey: key) {
@@ -85,7 +92,7 @@ class ThumbnailCache {
         }
 
         // Check disk cache
-        let diskURL = targetPixelWidth > 0 ? diskCacheURL(for: key) : nil
+        let diskURL = targetPixelWidth > 0 && keepsOnDisk ? diskCacheURL(for: key) : nil
         if let diskURL, let diskImage = UIImage(contentsOfFile: diskURL.path) {
             let cost = Int(diskImage.size.width * diskImage.size.height * 4)
             cache.setObject(diskImage, forKey: key, cost: cost)
