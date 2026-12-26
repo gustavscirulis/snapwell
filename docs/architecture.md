@@ -89,7 +89,8 @@ latest edit wins. Deleting an item leaves its comments in place, so that Undo br
 are removed just before its original leaves the trash for good. `SearchIndexService.commentTexts` adds them to
 the search index, and connected AI apps see them in item summaries. `ImageCommentSession` holds what the
 viewer is doing. Leaving a comment that is being written saves it, also when the app goes to the background on iOS or
-quits on the Mac, and only Escape discards it. If it can't be saved, it is tried again while the app is open.
+quits on the Mac, and only Escape discards it. If it can't be saved, it is tried again while the app is open,
+as a separate comment when another device changed the same one meanwhile.
 
 **Space canvas**: both apps can show a Space as a board (`SpaceCanvasView`) where items are moved and
 resized. `Shared/Canvas` holds the layout rules, storage and camera, and each app has its own views and
