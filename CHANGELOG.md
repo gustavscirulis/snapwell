@@ -5,6 +5,10 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ## Unreleased
 
+### Website
+
+- [site-examples] Refresh the website examples with a static illustration, a monochrome focus timer and a matte black slatted TV wall.
+
 ### macOS
 
 - [mac-library-unavailable] Show a message with Try Again when iCloud Drive or the library folder isn't available, instead of an empty library.

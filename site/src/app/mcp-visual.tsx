@@ -113,10 +113,10 @@ export function McpVisual() {
 
       <Chat mark={<ChatGPTMark className="h-6 w-6" />} app="ChatGPT">
         <Image
-          src="/mcp/recorder.webp"
-          alt="Round dark buttons around a glowing red record button"
-          width={1308}
-          height={818}
+          src="/mcp/loops.webp"
+          alt="White wire loops forming a three-lobed knot on cobalt blue"
+          width={1152}
+          height={720}
           quality={90}
           sizes="560px"
           className="mt-6 ml-auto w-[280px] max-w-[88%] rounded-xl"
