@@ -83,6 +83,7 @@ struct DataCleanupSafetyTests {
         let sidecars = MetadataSidecarService(storage: storage)
         let context = ModelContext(try TestContainer.create())
         context.insert(MediaItem(id: "old", mediaType: .image, filename: "old.png", width: 1, height: 1))
+        context.insert(Space(id: "space", name: "Space", order: 0))
         context.saveOrLog()
         let original = old.appendingPathComponent("media/old.png")
         try FileManager.default.createDirectory(
@@ -95,9 +96,14 @@ struct DataCleanupSafetyTests {
         #expect(FileManager.default.fileExists(atPath: original.path))
         #expect(sidecars.readSidecar(id: "old") != nil)
 
+        // Another device deletes the Space before the next try.
+        #expect(sidecars.readSpaces().map(\.id) == ["space"])
+        try IntegrationTestSupport.writeSpacesJSON(
+            SidecarSpacesFile(spaces: [], allSpaceGuidance: nil, useAllSpaceGuidance: false), to: root)
         try FileManager.default.createDirectory(at: storage.mediaDir, withIntermediateDirectories: true)
         #expect(MigrationService.migrateFromAppSupport(
-            oldBase: old, context: context, storage: storage, sidecarService: sidecars))
+            oldBase: old, context: context, storage: storage, sidecarService: sidecars, isRetry: true))
+        #expect(sidecars.readSpaces().isEmpty)
         #expect(FileManager.default.fileExists(atPath: storage.mediaDir.appendingPathComponent("old.png").path))
         #expect(!FileManager.default.fileExists(atPath: original.path))
     }

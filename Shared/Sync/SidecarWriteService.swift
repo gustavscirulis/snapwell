@@ -322,7 +322,7 @@ enum SidecarWriteService {
         journal[key(for: rootURL)]?.hasSpaceEdits == true
     }
 
-    static func flushPending(rootURL: URL, isUsingiCloud: Bool? = nil) {
+    static func flushPending(rootURL: URL, isUsingiCloud: Bool? = nil, now: Date = .now) {
         let rootKey = key(for: rootURL)
         guard var root = journal[rootKey] else { return }
         let isUsingiCloud = isUsingiCloud ?? usesICloud(rootURL)
@@ -334,7 +334,7 @@ enum SidecarWriteService {
                 changed = true
             }
         }
-        if root.hasSpaceEdits, flushSpaces(root, rootURL: rootURL, isUsingiCloud: isUsingiCloud) {
+        if root.hasSpaceEdits, flushSpaces(root, rootURL: rootURL, isUsingiCloud: isUsingiCloud, now: now) {
             root.spaces = [:]
             root.guidance = nil
             root.spacesQueuedAt = nil
@@ -402,7 +402,9 @@ enum SidecarWriteService {
         }
     }
 
-    private static func flushSpaces(_ root: PendingRoot, rootURL: URL, isUsingiCloud: Bool) -> Bool {
+    private static func flushSpaces(
+        _ root: PendingRoot, rootURL: URL, isUsingiCloud: Bool, now: Date = .now
+    ) -> Bool {
         let url = rootURL.appendingPathComponent("spaces.json")
         let state = state(of: url, isUsingiCloud: isUsingiCloud)
         if state == .downloading {
@@ -411,7 +413,7 @@ enum SidecarWriteService {
         }
         // On a new device iCloud may not have listed the file yet. Writing a new one would replace it.
         if state == .notPresent, isUsingiCloud,
-           Date.now.timeIntervalSince(root.spacesQueuedAt ?? .now) < unlistedSpacesGracePeriod {
+           now.timeIntervalSince(root.spacesQueuedAt ?? now) < unlistedSpacesGracePeriod {
             return false
         }
         var json: [String: Any] = [
