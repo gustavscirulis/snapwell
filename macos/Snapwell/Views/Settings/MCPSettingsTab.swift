@@ -3,8 +3,8 @@ import SwiftUI
 struct MCPSettingsTab: View {
     @Environment(LibraryBridgeServer.self) private var server
     @AppStorage(LibraryBridgeServer.enabledKey) private var isEnabled = false
-    @State private var claudeStatus: String?
-    @State private var chatGPTStatus: String?
+    @State private var claude = Connection(app: .claude)
+    @State private var chatGPT = Connection(app: .chatGPT)
     @State private var isShowingOtherApps = false
     @State private var claudeIcon = AIAppSetup.appIcon(AIAppSetup.claudeBundleIDs)
     @State private var chatGPTIcon = AIAppSetup.appIcon(AIAppSetup.chatGPTBundleIDs)
@@ -25,13 +25,11 @@ struct MCPSettingsTab: View {
             }
 
             Section("Apps") {
-                row("Claude", icon: claudeIcon, status: claudeStatus) {
-                    Button("Connect") { addToClaude() }
-                        .accessibilityLabel("Connect Claude")
+                row("Claude", icon: claudeIcon, status: claude.status) {
+                    connectControl("Claude", claude, connect: addToClaude)
                 }
-                row("ChatGPT", icon: chatGPTIcon, status: chatGPTStatus) {
-                    Button("Connect") { addToChatGPT() }
-                        .accessibilityLabel("Connect ChatGPT")
+                row("ChatGPT", icon: chatGPTIcon, status: chatGPT.status) {
+                    connectControl("ChatGPT", chatGPT, connect: addToChatGPT)
                 }
                 row("Other apps", icon: nil, status: nil) {
                     Button("Connect…") { isShowingOtherApps = true }
@@ -43,6 +41,42 @@ struct MCPSettingsTab: View {
         .formStyle(.grouped)
         .sheet(isPresented: $isShowingOtherApps) { OtherAppsSetup() }
         .onChange(of: isEnabled) { _, enabled in server.setEnabled(enabled) }
+        .task {
+            // The helper runs outside Snapwell, so look for its files while this tab is open.
+            while !Task.isCancelled {
+                let (newClaude, newChatGPT) = (claude.refreshed(), chatGPT.refreshed())
+                if newClaude != claude { claude = newClaude }
+                if newChatGPT != chatGPT { chatGPT = newChatGPT }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func connectControl(
+        _ name: String, _ connection: Connection, connect: @escaping () -> Void
+    ) -> some View {
+        if connection.isConnected {
+            HStack(spacing: 8) {
+                Label {
+                    Text("Connected")
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                Menu {
+                    Button("Set Up Again", action: connect)
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("\(name) options")
+            }
+        } else {
+            Button("Connect", action: connect)
+                .accessibilityLabel("Connect \(name)")
+        }
     }
 
     private func row(
@@ -79,11 +113,12 @@ struct MCPSettingsTab: View {
 
     private func addToClaude() {
         Task {
+            let started = Date.now
             do {
                 try await AIAppSetup.addToClaude()
-                claudeStatus = "Click Install in Claude to finish."
+                claude.waitToConnect(since: started, hint: "Click Install in Claude to finish.")
             } catch {
-                claudeStatus = error.localizedDescription
+                claude.message = error.localizedDescription
             }
         }
     }
@@ -92,11 +127,58 @@ struct MCPSettingsTab: View {
         Task {
             do {
                 guard try await AIAppSetup.addToChatGPT() else { return }
-                chatGPTStatus = "Quit and reopen ChatGPT to finish."
+                chatGPT.waitToConnect(since: .now, hint: "Reopen ChatGPT and start a chat to finish.")
             } catch {
-                chatGPTStatus = error.localizedDescription
+                chatGPT.message = error.localizedDescription
             }
         }
+    }
+}
+
+/// What the MCP tab shows for one app.
+private struct Connection: Equatable {
+    let app: AIAppActivity.App
+    /// A setup hint or an error, shown in place of the last use.
+    var message: String?
+    private var connected: Date?
+    private var used: Date?
+    /// Set during setup, so that only a new connection counts.
+    private var waitingSince: Date?
+
+    init(app: AIAppActivity.App) {
+        self.app = app
+        self = refreshed()
+    }
+
+    var isConnected: Bool { connected != nil && waitingSince == nil }
+
+    var status: String? {
+        if let message { return message }
+        guard isConnected, let used else { return nil }
+        let calendar = Calendar.current
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: used), to: calendar.startOfDay(for: .now)).day ?? 0
+        let formatter = RelativeDateTimeFormatter()
+        formatter.dateTimeStyle = .named
+        return "Last used \(formatter.localizedString(from: DateComponents(day: -max(days, 0))))"
+    }
+
+    mutating func waitToConnect(since date: Date, hint: String) {
+        waitingSince = date
+        message = hint
+        self = refreshed()
+    }
+
+    func refreshed() -> Connection {
+        guard !AutomationEnvironment.isEnabled, let activity = LibraryBridge.activity else { return self }
+        var updated = self
+        updated.connected = activity.date(of: .connected, by: app)
+        updated.used = activity.date(of: .used, by: app)
+        if let waitingSince, let connected = updated.connected, connected >= waitingSince {
+            updated.waitingSince = nil
+            updated.message = nil
+        }
+        return updated
     }
 }
 

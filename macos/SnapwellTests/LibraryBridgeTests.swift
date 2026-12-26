@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import SwiftData
+import Synchronization
 import Testing
 import UniformTypeIdentifiers
 @testable import Snapwell
@@ -525,6 +526,38 @@ struct LibraryBridgeTests {
         let discover = try reply(#"{"jsonrpc":"2.0","id":4,"method":"server/discover"}"#)
         #expect((discover?["error"] as? [String: Any])?["code"] as? Int == -32601)
         #expect((try reply("{")?["error"] as? [String: Any])?["code"] as? Int == -32700)
+    }
+
+    @Test("Connecting tells the helper which app it is")
+    func clientName() {
+        let names = Mutex<[String]>([])
+        let handler = MCPMessageHandler(
+            version: "1.0", onConnect: { name in names.withLock { $0.append(name) } },
+            callTool: { _ in .failure("") })
+        for client in [#","clientInfo":{"name":"claude-ai","version":"1"}"#, ""] {
+            let message = #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"\#(client)}}"#
+            #expect(handler.response(to: Data(message.utf8)) != nil)
+        }
+        #expect(names.withLock { $0 } == ["claude-ai"])
+        #expect(AIAppActivity.App(clientName: "claude-ai") == .claude)
+        #expect(AIAppActivity.App(clientName: "codex-mcp-client") == .chatGPT)
+        #expect(AIAppActivity.App(clientName: "claude-code") == nil)
+    }
+
+    @Test("Each app's connection and last use are remembered separately")
+    func appActivity() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let activity = AIAppActivity(folder: folder)
+        #expect(activity.date(of: .connected, by: .claude) == nil)
+
+        activity.record(.connected, by: .claude)
+        let first = try #require(activity.date(of: .connected, by: .claude))
+        #expect(activity.date(of: .used, by: .claude) == nil)
+        #expect(activity.date(of: .connected, by: .chatGPT) == nil)
+
+        activity.record(.connected, by: .claude)
+        #expect(try #require(activity.date(of: .connected, by: .claude)) >= first)
     }
 
     // MARK: - Setup
