@@ -124,6 +124,12 @@ struct SidecarMetadata: Codable, Sendable {
         imageContext?.isEmpty == false || moments != nil
     }
 
+    var savedAnalysis: SavedAnalysis {
+        SavedAnalysis(context: imageContext ?? "", summary: imageSummary ?? "",
+                      patterns: (patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) },
+                      moments: moments)
+    }
+
     var normalizedSpaceIDs: [String] {
         spaceIds ?? []
     }

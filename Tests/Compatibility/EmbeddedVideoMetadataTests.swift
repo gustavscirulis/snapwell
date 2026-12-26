@@ -49,6 +49,67 @@ struct EmbeddedVideoMetadataTests {
         #expect(local.imageSummary == "Open")
     }
 
+    @Test("An on-device pass on another device never replaces a description", arguments: [true, false])
+    @MainActor func reconcileDescriptions(localIsNewer: Bool) throws {
+        let now = Date.now
+        let described = AnalysisResult(imageContext: "Menu", imageSummary: "Open", patterns: [PatternTag(name: "Drawer", confidence: 0.9)],
+                                       moments: [VideoMoment(seconds: 0, title: "Open", detail: "Menu slides in", keywords: "drawer")],
+                                       analyzedAt: now, provider: "openai", model: "test")
+        let scenes = AnalysisResult(imageContext: "", imageSummary: "Scene 1", patterns: [],
+                                    moments: [VideoMoment(seconds: 9, title: "Scene 2", detail: "", keywords: "card")],
+                                    analyzedAt: now.addingTimeInterval(10), provider: "local", model: "Vision")
+        let (local, remote) = localIsNewer ? (scenes, described) : (described, scenes)
+        let result = try #require(AnalysisResult.reconciled(SavedAnalysis(remote), analyzedAt: remote.analyzedAt, with: local))
+        #expect(result.imageContext == "Menu")
+        #expect(result.patterns.map(\.name) == ["Drawer"])
+        #expect(result.moments?.map(\.seconds) == [0, 9])
+        #expect(result.analyzedAt == scenes.analyzedAt)
+        #expect(AnalysisResult.reconciled(SavedAnalysis(remote), analyzedAt: remote.analyzedAt, with: result) == nil)
+    }
+
+    @Test("A newer sidecar from a version without moments keeps the local ones")
+    @MainActor func reconcileOlderVersion() throws {
+        let moment = VideoMoment(seconds: 2, title: "Open", detail: "Slides", keywords: "")
+        let local = AnalysisResult(imageContext: "Old", imageSummary: "Old", patterns: [], moments: [moment],
+                                   analyzedAt: .distantPast, provider: "openai", model: "test")
+        let remote = SavedAnalysis(context: "New", summary: "New", patterns: [], moments: nil)
+        let result = try #require(AnalysisResult.reconciled(remote, analyzedAt: .now, with: local))
+        #expect(result.imageContext == "New")
+        #expect(result.moments == [moment])
+    }
+
+    @Test("A synced video without a description is described once")
+    @MainActor func awaitsDescription() throws {
+        let item = MediaItem(id: "clip", mediaType: .video, filename: "clip.mp4", width: 100, height: 100, duration: 9)
+        let scenes = SavedAnalysis(context: "", summary: "Scene 1", patterns: [],
+                                   moments: [VideoMoment(seconds: 0, title: "Scene 1", detail: "", keywords: "")])
+        item.analysisResult = AnalysisResult.reconciled(scenes, analyzedAt: .now, with: nil)
+        #expect(item.awaitsDescription)
+        let attempt = AnalysisResult(imageContext: "", imageSummary: "Scene 1", patterns: [], moments: scenes.moments,
+                                     analyzedAt: .now, provider: "local", model: "Vision")
+        attempt.preserveVideoLabels(from: item.analysisResult)
+        item.analysisResult = attempt
+        #expect(!item.awaitsDescription)
+        // The other device's own failed attempt must not start another one here.
+        item.analysisResult = AnalysisResult.reconciled(scenes, analyzedAt: .distantFuture, with: attempt)
+        #expect(!item.awaitsDescription)
+    }
+
+    @Test("An attempt that never reached the provider can be used again")
+    func releasedAttempt() {
+        let limits = VideoAllowance(estimate: 2, video: 2, monthly: 2)
+        let charge = VideoCharge(fingerprint: "a", mode: .balanced)
+        var ledger = VideoCharge.Ledger()
+        for _ in 0..<5 {
+            let allowed = ledger.reserve(charge, month: "2026-01", allowance: limits)
+            #expect(allowed)
+            ledger.release(charge, month: "2026-01", allowance: limits)
+        }
+        let first = ledger.reserve(charge, month: "2026-01", allowance: limits)
+        let second = ledger.reserve(charge, month: "2026-01", allowance: limits)
+        #expect(first && !second)
+    }
+
     @Test("Attempts survive relaunch and monthly rollover preserves the per-video limit")
     func videoAllowance() throws {
         let limits = VideoAllowance(estimate: 3, video: 9, monthly: 7)

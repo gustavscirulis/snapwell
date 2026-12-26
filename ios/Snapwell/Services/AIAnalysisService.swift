@@ -692,8 +692,15 @@ final class AIAnalysisService: Sendable {
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        try await VideoCharge.current?.reserve(provider: req.provider)
-        let (data, response) = try await session.data(for: request)
+        try await VideoCharge.current?.reserve()
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            await VideoCharge.current?.release(after: error)
+            throw error
+        }
         try validateHTTPResponse(response, data: data, provider: req.provider)
 
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {

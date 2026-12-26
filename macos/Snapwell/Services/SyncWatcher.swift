@@ -595,7 +595,7 @@ final class SyncWatcher {
             return ImportResult(
                 inserted: false,
                 needsAnalysis: data.mediaState == .downloaded
-                    && existingItem.analysisResult == nil && existingItem.analysisError == nil
+                    && (existingItem.analysisResult == nil || existingItem.awaitsDescription) && existingItem.analysisError == nil
             )
         }
 
@@ -615,16 +615,7 @@ final class SyncWatcher {
         item.setMembership(spaces(for: data.sidecar.normalizedSpaceIDs, in: spacesByID))
 
         if data.sidecar.hasAnalysis {
-            let patterns = (data.sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
-            item.analysisResult = AnalysisResult(
-                imageContext: data.sidecar.imageContext ?? "",
-                imageSummary: data.sidecar.imageSummary ?? "",
-                patterns: patterns,
-                moments: data.sidecar.moments,
-                analyzedAt: data.sidecar.analyzedAt ?? .now,
-                provider: "synced",
-                model: "icloud-sync"
-            )
+            item.analysisResult = AnalysisResult.reconciled(data.sidecar.savedAnalysis, analyzedAt: data.sidecar.analyzedAt, with: nil)
         }
 
         context.insert(item)
@@ -635,7 +626,7 @@ final class SyncWatcher {
 
         return ImportResult(
             inserted: true,
-            needsAnalysis: data.mediaState == .downloaded && item.analysisResult == nil
+            needsAnalysis: data.mediaState == .downloaded && (item.analysisResult == nil || item.awaitsDescription)
         )
     }
 
@@ -687,28 +678,8 @@ final class SyncWatcher {
 
         // Sync analysis results if the remote sidecar has newer or missing-locally analysis
         if update.hasAnalysis {
-            let shouldSync: Bool
-            if item.analysisResult == nil {
-                shouldSync = true
-            } else if let remoteDate = update.analyzedAt,
-                      let localDate = item.analysisResult?.analyzedAt,
-                      remoteDate > localDate {
-                shouldSync = true
-            } else {
-                shouldSync = false
-            }
-
-            if shouldSync {
-                let patterns = (update.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
-                item.analysisResult = AnalysisResult(
-                    imageContext: update.imageContext ?? "",
-                    imageSummary: update.imageSummary ?? "",
-                    patterns: patterns,
-                    moments: update.moments,
-                    analyzedAt: update.analyzedAt ?? .now,
-                    provider: "synced",
-                    model: "icloud-sync"
-                )
+            if let result = AnalysisResult.reconciled(update.savedAnalysis, analyzedAt: update.analyzedAt, with: item.analysisResult) {
+                item.analysisResult = result
                 item.analysisError = nil
                 searchContentChanged = true
                 print("[SyncWatcher] Synced analysis result for \(update.id)")

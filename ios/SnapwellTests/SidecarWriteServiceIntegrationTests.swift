@@ -106,6 +106,31 @@ struct SidecarWriteServiceIntegrationTests {
         #expect(try decoder.decode(SidecarMetadata.self, from: Data(contentsOf: url)).moments == nil)
     }
 
+    @Test("A description survives an on-device pass in either writing order", arguments: [true, false])
+    @MainActor func descriptionSurvivesLocalPass(describedFirst: Bool) throws {
+        let item = MediaItem(id: "race", mediaType: .video, filename: "race.mp4", width: 128, height: 128, duration: 20)
+        context.insert(item)
+        try Data().write(to: tempRoot.appendingPathComponent("images/race.mp4"))
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        func write(described: Bool) {
+            let moment = described ? VideoMoment(seconds: 0, title: "Open", detail: "Slides in", keywords: "")
+                : VideoMoment(seconds: 9, title: "Scene 2", detail: "", keywords: "card")
+            item.analysisResult = AnalysisResult(imageContext: described ? "Menu" : "", imageSummary: described ? "Open" : "Scene 1",
+                                                 patterns: [], moments: [moment], analyzedAt: described ? start : start + 10,
+                                                 provider: "test", model: "test")
+            SidecarWriteService.writeAnalysis(for: item, rootURL: tempRoot)
+        }
+        write(described: describedFirst)
+        write(described: !describedFirst)
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let saved = try decoder.decode(SidecarMetadata.self, from: Data(contentsOf: tempRoot.appendingPathComponent("metadata/race.json")))
+        #expect(saved.imageContext == "Menu")
+        #expect(saved.moments?.map(\.seconds) == [0, 9])
+        #expect(saved.analyzedAt == start + 10)
+    }
+
     @Test("writeAnalysis merges into existing sidecar without losing spaceIds")
     @MainActor func writeAnalysisMergesIntoExistingSidecar() throws {
         // Write a sidecar with canonical spaceIds

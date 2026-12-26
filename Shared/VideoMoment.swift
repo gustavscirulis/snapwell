@@ -94,12 +94,10 @@ extension VideoMoment {
     }
 }
 
-extension AnalysisResult {
-    // When a cache is evicted or guidance changes, a budget-limited rebuild
-    // must not erase richer chapters already saved by either device.
-    func preserveVideoLabels(from previous: AnalysisResult?) {
-        guard let previous, var updated = moments else { return }
-        let existing = previous.moments ?? []
+extension VideoMoment {
+    /// Described moments survive a pass that only found scenes and text.
+    static func merged(_ moments: [Self], keeping existing: [Self]) -> [Self] {
+        var updated = moments
         for prior in existing where !prior.detail.isEmpty {
             if let index = updated.firstIndex(where: { abs($0.seconds - prior.seconds) < 0.1 }) {
                 if updated[index].detail.isEmpty { updated[index] = prior }
@@ -107,10 +105,95 @@ extension AnalysisResult {
                 updated.append(prior)
             }
         }
-        let retained = updated.count > (moments?.count ?? 0) || updated != moments || provider == "local"
-        guard retained else { return }
-        moments = updated.sorted { $0.seconds < $1.seconds }
-        if provider == "local" {
+        return updated.sorted { $0.seconds < $1.seconds }
+    }
+}
+
+/// The analysis fields two devices can both write. Used by every place that merges them.
+struct SavedAnalysis: Equatable {
+    var context: String
+    var summary: String
+    var patterns: [PatternTag]
+    var moments: [VideoMoment]?
+
+    /// A newer analysis wins, unless it is an on-device video pass that would erase a description.
+    func keepingDescription(of older: Self) -> Self {
+        guard moments != nil, context.isEmpty, !older.context.isEmpty else { return self }
+        var merged = older
+        merged.moments = VideoMoment.merged(moments ?? [], keeping: older.moments ?? [])
+        let names = Set(older.patterns.map(\.name))
+        merged.patterns += patterns.filter { !names.contains($0.name) }
+        return merged
+    }
+
+    init(context: String, summary: String, patterns: [PatternTag], moments: [VideoMoment]?) {
+        self.context = context
+        self.summary = summary
+        self.patterns = patterns
+        self.moments = moments
+    }
+
+    init(_ result: AnalysisResult) {
+        self.init(context: result.imageContext, summary: result.imageSummary,
+                  patterns: result.patterns, moments: result.moments)
+    }
+
+    init(json: [String: Any]) {
+        context = json["imageContext"] as? String ?? ""
+        summary = json["imageSummary"] as? String ?? ""
+        patterns = (json["patterns"] as? [[String: Any]] ?? []).compactMap {
+            guard let name = $0["name"] as? String, let confidence = $0["confidence"] as? Double else { return nil }
+            return PatternTag(name: name, confidence: confidence)
+        }
+        moments = (json["moments"] as? [[String: Any]])?.compactMap {
+            guard let seconds = $0["seconds"] as? Double, let title = $0["title"] as? String,
+                  let detail = $0["detail"] as? String, let keywords = $0["keywords"] as? String else { return nil }
+            return VideoMoment(seconds: seconds, title: title, detail: detail, keywords: keywords)
+        }
+    }
+
+    func write(to json: inout [String: Any]) {
+        json["imageContext"] = context
+        json["imageSummary"] = summary
+        json["patterns"] = patterns.map { ["name": $0.name, "confidence": $0.confidence] as [String: Any] }
+        json["moments"] = moments?.map {
+            ["seconds": $0.seconds, "title": $0.title, "detail": $0.detail, "keywords": $0.keywords] as [String: Any]
+        }
+    }
+}
+
+extension AnalysisResult {
+    /// The result to store after reading another device's sidecar, or nil when nothing changes.
+    static func reconciled(_ remote: SavedAnalysis, analyzedAt: Date?, with local: AnalysisResult?) -> AnalysisResult? {
+        var merged = remote
+        var date = analyzedAt ?? .now
+        var provider = "synced"
+        if let local {
+            let current = SavedAnalysis(local)
+            if let analyzedAt, analyzedAt > local.analyzedAt {
+                merged = remote.keepingDescription(of: current)
+                // Versions without moments drop them when they analyze a video again.
+                if merged.moments == nil { merged.moments = current.moments }
+            } else {
+                merged = current.keepingDescription(of: remote)
+                guard merged != current else { return nil }
+                date = local.analyzedAt
+            }
+            // This device already tried. Two devices must not keep asking each other for a description.
+            if local.provider == "local", merged.context.isEmpty { provider = "local" }
+        }
+        return AnalysisResult(imageContext: merged.context, imageSummary: merged.summary, patterns: merged.patterns,
+                              moments: merged.moments, analyzedAt: date, provider: provider, model: "icloud-sync")
+    }
+
+    // When a cache is evicted or guidance changes, a budget-limited rebuild
+    // must not erase richer chapters already saved by either device.
+    func preserveVideoLabels(from previous: AnalysisResult?) {
+        guard let previous, let current = moments else { return }
+        let updated = VideoMoment.merged(current, keeping: previous.moments ?? [])
+        guard updated != current || provider == "local" else { return }
+        moments = updated
+        if provider == "local", !previous.imageContext.isEmpty {
             imageSummary = previous.imageSummary
             imageContext = previous.imageContext
             provider = previous.provider
@@ -138,6 +221,12 @@ extension AnalysisResult {
 }
 
 extension MediaItem {
+    /// Another device found chapters but couldn't describe them. A device with a provider still can.
+    var awaitsDescription: Bool {
+        guard isVideo, analysisError == nil, let result = analysisResult else { return false }
+        return result.provider == "synced" && result.imageContext.isEmpty && result.moments != nil
+    }
+
     var videoMoments: [VideoMoment] {
         guard isVideo else { return [] }
         return VideoMoment.validated(analysisResult?.moments, duration: duration) ?? []
@@ -381,6 +470,7 @@ extension AIAnalysisService {
         if mode == .local && provider != .appleIntelligence { canLabel = false }
         let limit = cloud ? mode.requestLimit : 16
         var labeled = false
+        var failure: Error?
         // Preserve the fine sampling grid for OCR and cached results. Distribute
         // new label requests among distinct transitions, strongest first.
         var targets = [Double]()
@@ -435,8 +525,8 @@ extension AIAnalysisService {
                        retryRejectedModel, !labeled, status == 400 || status == 404 {
                         throw failure
                     }
-                    if cloud && (error is AnalysisError || error is URLError) {
-                        await VideoCharge.pause(provider)
+                    if provider != .appleIntelligence && (error is AnalysisError || error is URLError) {
+                        failure = error
                     }
                     // Stop sending this recording. Keep reading successful checkpoints and local text.
                     canLabel = false
@@ -455,6 +545,8 @@ extension AIAnalysisService {
             VideoSampler.append(moment, isCut: section.isCut, to: &moments)
         }
         guard !moments.isEmpty else { throw VideoReadError.unreadable }
+        // Report a provider that never answered, so the video can be retried instead of looking finished.
+        if !labeled, let failure { throw failure }
         let result = Self.mergeFrameResults(allPatterns: patterns, contexts: moments.compactMap { $0.detail.isEmpty ? nil : $0.detail },
                                             summaries: moments.map(\.title), provider: labeled ? provider.rawValue : "local",
                                             model: labeled ? model : "Vision")

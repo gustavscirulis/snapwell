@@ -406,15 +406,23 @@ enum SidecarWriteService {
         }
         // Another device may have saved a later analysis while this one was waiting.
         let savedAnalysis = (json["analyzedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
-        if let analysis = edit.analysis,
-           state == .notPresent || analysis.analyzedAt >= (savedAnalysis ?? .distantPast) {
-            json["imageContext"] = analysis.imageContext
-            json["imageSummary"] = analysis.imageSummary
-            json["moments"] = analysis.moments?.map {
-                ["seconds": $0.seconds, "title": $0.title, "detail": $0.detail, "keywords": $0.keywords] as [String: Any]
+        if let analysis = edit.analysis {
+            let pending = SavedAnalysis(
+                context: analysis.imageContext, summary: analysis.imageSummary,
+                patterns: analysis.patterns.map { PatternTag(name: $0.name, confidence: $0.confidence) },
+                moments: analysis.moments
+            )
+            let saved = SavedAnalysis(json: json)
+            if state == .notPresent {
+                pending.write(to: &json)
+                json["analyzedAt"] = ISO8601DateFormatter().string(from: analysis.analyzedAt)
+            } else if analysis.analyzedAt >= (savedAnalysis ?? .distantPast) {
+                pending.keepingDescription(of: saved).write(to: &json)
+                json["analyzedAt"] = ISO8601DateFormatter().string(from: analysis.analyzedAt)
+            } else {
+                let merged = saved.keepingDescription(of: pending)
+                if merged != saved { merged.write(to: &json) }
             }
-            json["patterns"] = analysis.patterns.map { ["name": $0.name, "confidence": $0.confidence] }
-            json["analyzedAt"] = ISO8601DateFormatter().string(from: analysis.analyzedAt)
         }
         do {
             let output = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])

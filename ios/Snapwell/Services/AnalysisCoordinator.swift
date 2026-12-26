@@ -214,9 +214,11 @@ final class AnalysisCoordinator {
         }
         let descriptor = FetchDescriptor<MediaItem>()
         let allCurrentItems = (try? modelContext.fetch(descriptor)) ?? []
+        let awaiting = allCurrentItems.filter { $0.awaitsDescription && VideoMode.effective(for: $0.id) != .local }
+        let describes = !awaiting.isEmpty && currentConfiguration()?.provider.requiresAPIKey == true
         let unanalyzed = allCurrentItems.filter {
             $0.analysisResult == nil && !$0.isAnalyzing && $0.analysisError == nil
-        }
+        } + (describes ? awaiting.filter { !$0.isAnalyzing } : [])
 
         analyzeItems(unanalyzed, allItems: allItems)
     }

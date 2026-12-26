@@ -124,6 +124,12 @@ struct SidecarMetadata: Codable, Sendable {
         imageContext?.isEmpty == false || moments != nil
     }
 
+    var savedAnalysis: SavedAnalysis {
+        SavedAnalysis(context: imageContext ?? "", summary: imageSummary ?? "",
+                      patterns: (patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) },
+                      moments: moments)
+    }
+
     var normalizedSpaceIDs: [String] {
         spaceIds ?? []
     }
@@ -389,16 +395,7 @@ final class SyncService {
 
                     // Assign analysis result
                     if sidecar.hasAnalysis {
-                        let patterns = (sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
-                        item.analysisResult = AnalysisResult(
-                            imageContext: sidecar.imageContext ?? "",
-                            imageSummary: sidecar.imageSummary ?? "",
-                            patterns: patterns,
-                            moments: sidecar.moments,
-                            analyzedAt: sidecar.analyzedAt ?? .now,
-                            provider: "synced",
-                            model: "icloud-sync"
-                        )
+                        item.analysisResult = AnalysisResult.reconciled(sidecar.savedAnalysis, analyzedAt: sidecar.analyzedAt, with: nil)
                     }
 
                     context.insert(item)
@@ -602,29 +599,9 @@ final class SyncService {
 
         // Update analysis if the remote sidecar has newer or missing-locally analysis
         if sidecar.hasAnalysis {
-            let shouldSync: Bool
-            if item.analysisResult == nil {
-                shouldSync = true
-            } else if let remoteDate = sidecar.analyzedAt,
-                      let localDate = item.analysisResult?.analyzedAt,
-                      remoteDate > localDate {
-                shouldSync = true
-            } else {
-                shouldSync = false
-            }
-
-            if shouldSync {
+            if let result = AnalysisResult.reconciled(sidecar.savedAnalysis, analyzedAt: sidecar.analyzedAt, with: item.analysisResult) {
                 searchContentChanged = true
-                let patterns = (sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
-                item.analysisResult = AnalysisResult(
-                    imageContext: sidecar.imageContext ?? "",
-                    imageSummary: sidecar.imageSummary ?? "",
-                    patterns: patterns,
-                    moments: sidecar.moments,
-                    analyzedAt: sidecar.analyzedAt ?? .now,
-                    provider: "synced",
-                    model: "icloud-sync"
-                )
+                item.analysisResult = result
             }
 
             if item.analysisError != nil { item.analysisError = nil }

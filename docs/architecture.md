@@ -67,7 +67,15 @@ are request limits based on estimates, not a guarantee of provider billing.
 Cloud labels are cached per file digest, timing, provider, model and guidance.
 Redo Analysis reuses completed labels while available in the device cache.
 Sampling can miss subtle or brief events, especially in long recordings. Existing analysis
-is preserved until the user chooses Redo Analysis from the item menu.
+is preserved until the user chooses Redo Analysis from the item menu or guidance changes.
+If the provider fails before labeling any scene, the video shows an error and can be retried.
+Attempts that never reached the provider are not counted.
+
+An on-device pass can save moments with an empty description. `SavedAnalysis` and
+`AnalysisResult.reconciled` hold the merge rule for sidecar writes, sync and migration: the newer
+analysis wins, but such a pass never erases a description, and a newer sidecar without `moments`
+(written by an older version) doesn't remove local ones. A device with a cloud provider describes a video
+that arrived without a description once. Mac 1.1.4 and earlier rewrite sidecars without `moments`.
 
 Both apps persist the optional `moments` array (seconds, title, detail, keywords) with its
 parent analysis, including in deferred sidecar edits. Whole-video search includes the

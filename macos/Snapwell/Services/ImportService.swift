@@ -56,7 +56,7 @@ final class ImportService {
         }
 
         let unanalyzed = (try? context.fetch(FetchDescriptor<MediaItem>()))?.filter {
-            $0.analysisResult == nil && $0.analysisError == nil && !$0.isAnalyzing
+            needsAnalysis($0)
         } ?? []
         // The import is finished. Analysis can take much longer, and nothing should wait for it.
         Task { await analyzeUnanalyzedItems(from: unanalyzed, context: context) }
@@ -414,9 +414,19 @@ final class ImportService {
         return code == 400 || code == 404
     }
 
+    private func needsAnalysis(_ item: MediaItem) -> Bool {
+        guard item.analysisError == nil, !item.isAnalyzing else { return false }
+        if item.analysisResult == nil { return true }
+        guard item.awaitsDescription, VideoMode.effective(for: item.id) != .local else { return false }
+        let provider = providerOverride
+            ?? AIProvider(rawValue: UserDefaults.standard.string(forKey: "aiProvider") ?? "openai")
+            ?? .openai
+        return provider.requiresAPIKey && KeychainService.exists(service: provider.keychainService)
+    }
+
     func analyzeUnanalyzedItems(from items: [MediaItem], context: ModelContext) async {
         let unanalyzed = items.filter {
-            $0.analysisResult == nil && $0.analysisError == nil && !$0.isAnalyzing
+            needsAnalysis($0)
                 && (!storage.isUsingiCloud || storage.mediaDownloadState(filename: $0.filename) == .downloaded)
         }
         let waiting = Set(backlog.map(\.id))
@@ -437,7 +447,7 @@ final class ImportService {
         while let item = backlog.first {
             backlog.removeFirst()
             // It may have been deleted, or analysed on another device, while it waited.
-            guard !item.isRemoved, item.analysisResult == nil, item.analysisError == nil else { continue }
+            guard !item.isRemoved, needsAnalysis(item) else { continue }
             guard await analyzeItem(item, context: context) else {
                 backlog = []
                 return

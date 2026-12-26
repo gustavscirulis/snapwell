@@ -42,11 +42,6 @@ struct VideoCharge: Sendable {
     @TaskLocal static var current: Self?
     let fingerprint: String
     let mode: VideoMode
-    @MainActor private static var pausedUntil = [String: Date]()
-
-    @MainActor static func pause(_ provider: AIProvider) {
-        pausedUntil[provider.rawValue] = Date.now.addingTimeInterval(60)
-    }
 
     struct Ledger: Codable {
         var month = ""
@@ -68,15 +63,37 @@ struct VideoCharge: Sendable {
             spent += allowance.estimate
             return true
         }
+
+        mutating func release(_ charge: VideoCharge, month: String, allowance: VideoAllowance) {
+            let key = charge.fingerprint
+            attempts[key] = max(0, attempts[key, default: 0] - 1)
+            costs[key] = max(0, costs[key, default: 0] - allowance.estimate)
+            if self.month == month { spent = max(0, spent - allowance.estimate) }
+        }
     }
 
     enum Limit: Error { case exhausted }
 
     // Persist before dispatch. Timeouts and malformed responses may still be billed.
-    @MainActor func reserve(provider: AIProvider) throws {
+    @MainActor func reserve() throws {
         try Task.checkCancellation()
         let selected = VideoMode(rawValue: UserDefaults.standard.string(forKey: "videoMode") ?? "") ?? .balanced
-        guard selected == mode, Self.pausedUntil[provider.rawValue, default: .distantPast] < .now else { throw Limit.exhausted }
+        guard selected == mode else { throw Limit.exhausted }
+        try Self.updateLedger { ledger, month in
+            guard ledger.reserve(self, month: month, allowance: .current) else { throw Limit.exhausted }
+        }
+    }
+
+    /// Give back an attempt that never reached the provider.
+    @MainActor func release(after error: Error) {
+        let neverSent: Set<URLError.Code> = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed]
+        guard let code = (error as? URLError)?.code, neverSent.contains(code) else { return }
+        try? Self.updateLedger { ledger, month in
+            ledger.release(self, month: month, allowance: .current)
+        }
+    }
+
+    @MainActor private static func updateLedger(_ change: (inout Ledger, String) throws -> Void) throws {
         let root = AutomationEnvironment.isEnabled ? AutomationEnvironment.rootURL : URL.applicationSupportDirectory
         let folder = root.appendingPathComponent("Snapwell/VideoBudget")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -87,8 +104,7 @@ struct VideoCharge: Sendable {
         } catch CocoaError.fileReadNoSuchFile {
             ledger = Ledger()
         }
-        let month = String(Date.now.ISO8601Format().prefix(7))
-        guard ledger.reserve(self, month: month, allowance: .current) else { throw Limit.exhausted }
+        try change(&ledger, String(Date.now.ISO8601Format().prefix(7)))
         try JSONEncoder().encode(ledger).write(to: url, options: .atomic)
     }
 }
