@@ -119,6 +119,8 @@ struct DetailItemView: View {
     @State private var lastWindowWidth: CGFloat = 800
     @State private var lastWindowSize: CGSize = .zero
     @State private var detailColumnLeadingInset: CGFloat = 0
+    /// Height of the toolbar covering the top of the viewer, which draws underneath it.
+    @State private var toolbarInset: CGFloat = 0
     @State private var trackpadScroll = TrackpadScrollState()
     @State private var scrollOffset: CGFloat = 0
     @State private var navigationFallbackTask: Task<Void, Never>?
@@ -271,6 +273,11 @@ struct DetailItemView: View {
         } // GeometryReader
         .ignoresSafeArea(edges: .top)
         } // ZStack (backdrop + content)
+        .onGeometryChange(for: CGFloat.self) { geo in
+            geo.safeAreaInsets.top
+        } action: { inset in
+            toolbarInset = inset
+        }
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()
@@ -786,12 +793,12 @@ struct DetailItemView: View {
         if let adjImage {
             TopCroppedImage(image: adjImage, size: frame.size)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
-                .position(x: windowSize.width / 2, y: windowSize.height / 2)
+                .position(x: frame.midX, y: frame.midY)
         } else {
             RoundedRectangle(cornerRadius: 16)
                 .fill(Color.primary.opacity(0.05))
                 .frame(width: frame.width, height: frame.height)
-                .position(x: windowSize.width / 2, y: windowSize.height / 2)
+                .position(x: frame.midX, y: frame.midY)
         }
     }
 
@@ -906,14 +913,17 @@ struct DetailItemView: View {
         }
     }
 
+    /// Tall images start just below the toolbar, so their top edge and rounded corners show.
+    private var tallImageTop: CGFloat { max(40, toolbarInset + 16) }
+
     private func computeImageFrame(windowSize: CGSize, item: MediaItem) -> CGRect {
         let maxW = windowSize.width * 0.95
         let maxH = (windowSize.height * 0.95) - 80
 
         if !item.isVideo && item.aspectRatio < 0.5 {
             let w = min(CGFloat(item.width), maxW)
-            let h = min(w / item.aspectRatio, windowSize.height - 80)
-            return CGRect(x: (windowSize.width - w) / 2, y: 40, width: w, height: h)
+            let h = min(w / item.aspectRatio, max(windowSize.height - tallImageTop - 40, 1))
+            return CGRect(x: (windowSize.width - w) / 2, y: tallImageTop, width: w, height: h)
         }
 
         let widthScale = maxW / CGFloat(item.width)
@@ -936,7 +946,7 @@ struct DetailItemView: View {
         let maxW = windowSize.width * 0.95
         let w = min(CGFloat(item.width), maxW)
         let h = w / item.aspectRatio
-        return CGRect(x: (windowSize.width - w) / 2, y: 40, width: w, height: h)
+        return CGRect(x: (windowSize.width - w) / 2, y: tallImageTop, width: w, height: h)
     }
 
     // MARK: - Zoom Reset

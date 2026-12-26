@@ -26,21 +26,21 @@ const steps = [
 const library = [
   {
     src: "/library/ui.webp",
-    alt: "A product interface with a sidebar, a conversation panel and a structured procedure editor",
+    alt: "A dark focus timer with a white dial and 18 minutes, 36 seconds remaining",
     title: "UI design",
     body: "Patterns, flows, states, animations.",
-  },
-  {
-    src: "/library/interior.webp",
-    alt: "A living room with a slatted walnut feature wall, concealed lighting and a low black console",
-    title: "Home projects",
-    body: "Interiors, furniture, paint, layouts.",
   },
   {
     src: "/library/creative.webp",
     alt: "An abstract 3D composition of a sphere, slab and disc in warm and cool gradients",
     title: "Creative reference",
     body: "Art, typography, photography, film.",
+  },
+  {
+    src: "/library/interior.webp",
+    alt: "A living room with a matte black slatted TV wall, concealed lighting and a low black console",
+    title: "Home projects",
+    body: "Interiors, furniture, paint, layouts.",
   },
 ];
 

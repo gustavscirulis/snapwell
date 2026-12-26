@@ -23,6 +23,13 @@ struct SettingsView: View {
                     Label("MCP", systemImage: "point.3.connected.trianglepath.dotted")
                 }
 
+            if PageCapture.isAvailable {
+                BrowserSettingsTab()
+                    .tabItem {
+                        Label("Browser", systemImage: "globe")
+                    }
+            }
+
             #if DEBUG
             DeveloperSettingsTab()
                 .tabItem {
