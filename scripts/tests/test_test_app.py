@@ -83,6 +83,13 @@ class TestAppTests(unittest.TestCase):
         self.assertIn('PR 7', output.getvalue())
         self.assertFalse(self.destination.parent.exists())
 
+    def test_the_delete_command_does_not_count_as_using_the_folder(self):
+        listing = ('    1     0 /sbin/launchd\n   20     1 /bin/zsh -c du /old/; ./dev.sh test-app --delete-build /old\n'
+                   '   30    20 python3 scripts/automation.py test-app --delete-build /old/\n'
+                   '   40     1 /old/Build/Products/Snapwell.app/Contents/MacOS/Snapwell\n')
+        self.assertEqual(test_app.other_commands(listing, 30),
+                         '/old/Build/Products/Snapwell.app/Contents/MacOS/Snapwell')
+
     def test_builds_in_use_or_not_listed_are_never_deleted(self):
         home = self.root.resolve() / 'home'
         checkouts = home / 'Claude'

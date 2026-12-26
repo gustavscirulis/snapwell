@@ -148,8 +148,17 @@ def usage_text(home):
     settings = [home / '.codex/config.toml', *(home / 'Library/Application Support/Claude').glob('*.json'),
                 *(home / 'Library/Application Support/Claude/Claude Extensions').glob('*/manifest.json')]
     text = [path.read_text(errors='replace') for path in settings if path.is_file()]
-    processes = subprocess.run(['ps', '-axww', '-o', 'command='], stdout=subprocess.PIPE, text=True, check=True)
-    return '\n'.join(text), processes.stdout
+    processes = subprocess.run(['ps', '-axww', '-o', 'pid=,ppid=,command='], stdout=subprocess.PIPE, text=True, check=True)
+    return '\n'.join(text), other_commands(processes.stdout, os.getpid())
+
+
+def other_commands(listing, own_pid):
+    """Leave out this command and the shells that started it: they name the folder being deleted."""
+    processes = {int(pid): (int(parent), command) for pid, parent, command in
+                 (line.split(None, 2) for line in listing.splitlines() if len(line.split(None, 2)) == 3)}
+    while own_pid in processes:
+        own_pid = processes.pop(own_pid)[0]
+    return '\n'.join(command for _, command in processes.values())
 
 
 def old_builds(root, home=None):
