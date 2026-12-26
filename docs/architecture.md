@@ -285,8 +285,9 @@ items and half the library are measured, or where Vision isn't available, the de
 
 Items hidden from All Media only appear beside items that share a Space with them. Opening a match
 places it after the current item in the viewer's own list, so going back returns to where the user was. It
-can come from outside the open Space or search. On Mac, hovering uses the library grid's lift, pattern pills and GIF
-playback, without its delete button or video preview.
+can come from outside the open Space or search. On Mac, hovering uses the library grid's lift, pattern pills, and GIF
+and video playback, without its delete button. Videos play inside the tile, because the grid's floating preview sits
+under the open item.
 
 ## Search and thumbnail loading
 

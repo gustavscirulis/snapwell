@@ -1,3 +1,6 @@
+#if os(macOS)
+import AVFoundation
+#endif
 import SwiftData
 import SwiftUI
 
@@ -178,6 +181,12 @@ private struct SimilarItemTile: View {
                     }
                 }
                 #if os(macOS)
+                .overlay { hoverScrim }
+                .overlay {
+                    if match.isPlayable, !match.isGIF {
+                        HoverVideoPreview(filename: match.filename, isHovered: isHovered)
+                    }
+                }
                 .overlay { hoverPills }
                 #endif
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -193,28 +202,28 @@ private struct SimilarItemTile: View {
     #if os(macOS)
     private var showsPlayBadge: Bool { match.isPlayable && !(match.isGIF && isHovered) }
 
-    /// The library grid's hover treatment. The pills stay mounted so that reversing hover keeps their motion.
+    // The library grid's hover treatment. A playing video covers the scrim and draws the same one itself.
     @ViewBuilder
-    private var hoverPills: some View {
+    private var hoverScrim: some View {
         if !match.patternNames.isEmpty {
-            ZStack(alignment: .bottomLeading) {
-                LinearGradient(
-                    colors: [.black.opacity(0.35), .black.opacity(0.1), .clear],
-                    startPoint: .bottom,
-                    endPoint: .init(x: 0.5, y: 0.55)
-                )
-                .opacity(isHovered ? 1 : 0)
-                .animation(MediaHover.spring(reduced: reduceMotion), value: isHovered)
+            LinearGradient(
+                colors: [.black.opacity(0.35), .black.opacity(0.1), .clear],
+                startPoint: .bottom,
+                endPoint: .init(x: 0.5, y: 0.55)
+            )
+            .opacity(isHovered ? 1 : 0)
+            .animation(MediaHover.spring(reduced: reduceMotion), value: isHovered)
+            .allowsHitTesting(false)
+        }
+    }
 
-                HStack {
-                    HoverPatternPills(names: match.patternNames, isVisible: isHovered)
-                    Spacer()
-                }
-                .padding(8)
-            }
+    /// Stay mounted, so that reversing hover keeps their motion.
+    private var hoverPills: some View {
+        HoverPatternPills(names: match.patternNames, isVisible: isHovered)
+            .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-        }
     }
 
     private func image(_ thumbnail: NSImage) -> Image { Image(nsImage: thumbnail) }
@@ -244,3 +253,62 @@ private struct SimilarItemTile: View {
     }
     #endif
 }
+
+#if os(macOS)
+/// Plays a muted, looping video while hovered, with the library grid's timing. The grid's own preview floats above
+/// the library, under the open item, so it can't be used here.
+private struct HoverVideoPreview: View {
+    let filename: String
+    let isHovered: Bool
+
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        ZStack {
+            Color.clear
+            if let player {
+                VideoPlayerNSView(player: player, showGradient: true)
+                    .opacity(isHovered ? 1 : 0)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.12), value: isHovered)
+        .animation(.easeInOut(duration: 0.12), value: player == nil)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task(id: isHovered) {
+            if isHovered {
+                await play()
+            } else if let player {
+                player.pause()
+                // Hovering again before the fade ends continues where it was.
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { self.player = nil }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
+            guard let player, let item = player.currentItem, notification.object as? AVPlayerItem === item else { return }
+            player.seek(to: .zero)
+            if isHovered { player.play() }
+        }
+        .onDisappear {
+            player?.pause()
+            player = nil
+        }
+    }
+
+    private func play() async {
+        if let player {
+            player.play()
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        let storage = MediaStorageService.shared
+        guard !Task.isCancelled, storage.mediaDownloadState(filename: filename) == .downloaded else { return }
+        let newPlayer = AVPlayer(url: storage.mediaURL(filename: filename))
+        newPlayer.isMuted = true
+        player = newPlayer
+        newPlayer.play()
+    }
+}
+#endif
