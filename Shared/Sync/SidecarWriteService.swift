@@ -22,6 +22,8 @@ enum SidecarWriteService {
         var addedSpaceIds: [String]?
         var removedSpaceIds: [String]?
         var analysis: PendingAnalysis?
+        /// Empty to remove the link.
+        var sourceURL: String?
     }
 
     /// The parts of a Space that can be edited on their own.
@@ -208,6 +210,11 @@ enum SidecarWriteService {
                 analyzedAt: result.analyzedAt
             )
         }
+    }
+
+    /// Writes the link that was added to an item, or removes it when the item has none.
+    static func writeSourceURL(for item: MediaItem, rootURL: URL, isUsingiCloud: Bool? = nil) {
+        enqueueItem(item, rootURL: rootURL, isUsingiCloud: isUsingiCloud) { $0.sourceURL = item.sourceURL ?? "" }
     }
 
     /// Writes the edit straight away when the file is here, and journals it otherwise.
@@ -400,6 +407,9 @@ enum SidecarWriteService {
             json.removeValue(forKey: "spaceId")
             if ids.isEmpty { json.removeValue(forKey: "spaceIds") }
             else { json["spaceIds"] = ids }
+        }
+        if let sourceURL = edit.sourceURL {
+            json["sourceURL"] = sourceURL.isEmpty ? nil : sourceURL
         }
         // Another device may have saved a later analysis while this one was waiting.
         let savedAnalysis = (json["analyzedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
