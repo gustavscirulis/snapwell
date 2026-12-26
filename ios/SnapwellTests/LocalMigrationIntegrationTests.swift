@@ -76,18 +76,17 @@ struct LocalMigrationIntegrationTests {
     @Test("Spaces migrate even when the local media library is empty")
     func spacesOnly() async throws {
         try await withRoots { local, cloud, defaults in
-            let data = spaces(name: "Local", guidance: "Local guidance")
-            try data.write(to: local.appendingPathComponent("spaces.json"))
-            let start = Date.now
-            await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults, now: start)
-            // iCloud may not have listed an existing file yet.
-            #expect(!FileManager.default.fileExists(atPath: cloud.appendingPathComponent("spaces.json").path))
-            #expect(!defaults.bool(forKey: migrationKey))
-            await LocalToiCloudMigrationService.migrate(
-                from: local, to: cloud, defaults: defaults, now: start.addingTimeInterval(61))
-            #expect(try Data(contentsOf: cloud.appendingPathComponent("spaces.json")) == data)
+            try spaces(name: "Local", guidance: "Local guidance").write(to: local.appendingPathComponent("spaces.json"))
+            await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
             #expect(!FileManager.default.fileExists(atPath: local.appendingPathComponent("spaces.json").path))
             #expect(defaults.bool(forKey: migrationKey))
+
+            // iCloud may not have listed an existing file yet, so a new one waits a minute.
+            let file = cloud.appendingPathComponent("spaces.json")
+            await SidecarWriteService.flushPending(rootURL: cloud, isUsingiCloud: true)
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+            await SidecarWriteService.flushPending(rootURL: cloud, isUsingiCloud: true, now: .now.addingTimeInterval(61))
+            #expect(try String(contentsOf: file, encoding: .utf8).contains("Local"))
         }
     }
 
@@ -122,16 +121,25 @@ struct LocalMigrationIntegrationTests {
         }
     }
 
-    @Test("A Spaces list that iCloud lists later is merged, not replaced")
+    @Test("A Spaces list that iCloud lists later is merged, without Spaces deleted meanwhile")
     func unlistedSpaces() async throws {
         try await withRoots { local, cloud, defaults in
-            try spaces(name: "Local", guidance: "Local guidance", extra: true).write(to: local.appendingPathComponent("spaces.json"))
+            var file = try JSONSerialization.jsonObject(
+                with: spaces(name: "Local", guidance: "Local guidance", extra: true)) as! [String: Any]
+            var entries = file["spaces"] as! [[String: Any]]
+            entries.append(["id": "deleted", "name": "Deleted", "order": 2, "createdAt": "2026-10-23T00:00:00Z"])
+            file["spaces"] = entries
+            try JSONSerialization.data(withJSONObject: file).write(to: local.appendingPathComponent("spaces.json"))
             await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
-            try spaces(name: "Cloud", guidance: "Cloud guidance").write(to: cloud.appendingPathComponent("spaces.json"))
-            await LocalToiCloudMigrationService.migrate(from: local, to: cloud, defaults: defaults)
-            let saved = try String(contentsOf: cloud.appendingPathComponent("spaces.json"), encoding: .utf8)
-            #expect(saved.contains("Cloud guidance") && saved.contains("local-only"))
-            #expect(!LocalToiCloudMigrationService.hasWaitingSpaces(defaults: defaults))
+            await SidecarWriteService.deleteSpace(id: "deleted", from: nil, rootURL: cloud, isUsingiCloud: true)
+
+            let url = cloud.appendingPathComponent("spaces.json")
+            try spaces(name: "Cloud", guidance: "Cloud guidance").write(to: url)
+            await SidecarWriteService.flushPending(rootURL: cloud, isUsingiCloud: true)
+            let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+            let names = (saved["spaces"] as! [[String: Any]]).compactMap { $0["name"] as? String }
+            #expect(names == ["Cloud", "Local only"])
+            #expect(saved["allSpaceGuidance"] as? String == "Cloud guidance")
         }
     }
 

@@ -46,13 +46,7 @@ enum MigrationService {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let local = appSupport.appendingPathComponent("Snapwell", isDirectory: true)
         guard LocalToiCloudMigrationService.hasLibrary(at: local) else { return }
-        let library = storage.baseURL
-        await LocalToiCloudMigrationService.migrate(from: local, to: library)
-        guard LocalToiCloudMigrationService.hasWaitingSpaces() else { return }
-        Task {
-            try? await Task.sleep(for: .seconds(LocalToiCloudMigrationService.unlistedSpacesGracePeriod + 1))
-            await LocalToiCloudMigrationService.migrate(from: local, to: library)
-        }
+        await LocalToiCloudMigrationService.migrate(from: local, to: storage.baseURL)
     }
 
     // MARK: - Migrate from Application Support

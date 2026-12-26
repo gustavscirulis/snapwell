@@ -2,13 +2,10 @@ import Foundation
 
 /// Silently migrates local media files to iCloud when iCloud becomes available.
 /// Uses ID-based dedup (UUIDs) so the operation is idempotent and safe to retry.
-/// Each item is copied first and then removed here, so an interruption loses nothing.
+/// Items are copied first and then removed here, so an interruption loses nothing.
 enum LocalToiCloudMigrationService {
 
     private static let migrationKey = "localToiCloudMigrationComplete_v1"
-    private static let spacesWaitKey = "localSpacesMigrationWaitingSince"
-    /// How long iCloud gets to list an existing spaces.json before a new one is written.
-    static let unlistedSpacesGracePeriod: TimeInterval = 60
 
     private static let decoder: JSONDecoder = {
         let d = JSONDecoder()
@@ -21,7 +18,7 @@ enum LocalToiCloudMigrationService {
     /// Items that can't move stay on this device and don't hold back the rest.
     /// Returns false when nothing could move and there is something to retry.
     @discardableResult
-    static func migrate(from localRoot: URL, to iCloudRoot: URL, defaults: UserDefaults = .standard, now: Date = .now) async -> Bool {
+    static func migrate(from localRoot: URL, to iCloudRoot: URL, defaults: UserDefaults = .standard) async -> Bool {
         // A device can go back to local storage after an earlier migration, so the flag isn't enough.
         guard !defaults.bool(forKey: migrationKey) || hasLibrary(at: localRoot) else { return true }
 
@@ -47,6 +44,7 @@ enum LocalToiCloudMigrationService {
         guard let localMedia = localJsons.isEmpty
                 ? [:] : ContainerScanner.scanMedia(localImages, isUsingiCloud: false) else { return false }
 
+        var copied: [URL] = []
         var moved = 0
         var missing = 0
         var failed = 0
@@ -85,24 +83,21 @@ enum LocalToiCloudMigrationService {
                 failed += 1
                 continue
             }
-            // Remove each item as soon as it's copied. A later retry would otherwise bring it back
-            // after someone deleted it from the iCloud library.
-            for url in [jsonURL, media, localThumbnails.appendingPathComponent("\(id).jpg")] {
-                try? fm.removeItem(at: url)
-            }
+            copied += [jsonURL, media, localThumbnails.appendingPathComponent("\(id).jpg")]
             moved += 1
 
             // Yield periodically to avoid blocking
             if moved % 10 == 0 { await Task.yield() }
         }
 
+        // Even when something else failed: a retry would otherwise bring back copied items that
+        // someone has deleted from the iCloud library since. Waiting until here keeps the open
+        // library whole while a running app moves it.
+        for url in copied { try? fm.removeItem(at: url) }
+
         do {
-            if try mergeSpaces(from: localRoot, to: iCloudRoot, defaults: defaults, now: now) {
-                try? fm.removeItem(at: localRoot.appendingPathComponent("spaces.json"))
-                defaults.removeObject(forKey: spacesWaitKey)
-            } else {
-                missing += 1
-            }
+            try await mergeSpaces(from: localRoot, to: iCloudRoot)
+            try? fm.removeItem(at: localRoot.appendingPathComponent("spaces.json"))
         } catch {
             print("[Migration] Kept the Spaces list on this device: \(error)")
             failed += 1
@@ -122,11 +117,6 @@ enum LocalToiCloudMigrationService {
         ), !sidecars.isEmpty else { return false }
         let media = ContainerScanner.scanMedia(localRoot.appendingPathComponent("images"), isUsingiCloud: false) ?? [:]
         return sidecars.keys.contains { media[$0] != nil }
-    }
-
-    /// Whether Spaces are waiting to be written to an iCloud library without a Spaces list.
-    static func hasWaitingSpaces(defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: spacesWaitKey) != nil
     }
 
     // MARK: - Copy
@@ -214,14 +204,11 @@ enum LocalToiCloudMigrationService {
 
     // MARK: - Merge Spaces
 
-    /// Returns false while iCloud may still have a Spaces list that it hasn't listed on this device.
-    private static func mergeSpaces(
-        from localRoot: URL, to iCloudRoot: URL, defaults: UserDefaults, now: Date
-    ) throws -> Bool {
+    private static func mergeSpaces(from localRoot: URL, to iCloudRoot: URL) async throws {
         let localSpaces = localRoot.appendingPathComponent("spaces.json")
         let iCloudSpaces = iCloudRoot.appendingPathComponent("spaces.json")
 
-        guard FileManager.default.fileExists(atPath: localSpaces.path) else { return true }
+        guard FileManager.default.fileExists(atPath: localSpaces.path) else { return }
         let localData = try Data(contentsOf: localSpaces)
 
         let localFile: SidecarSpacesFile?
@@ -235,17 +222,12 @@ enum LocalToiCloudMigrationService {
 
         guard let localFile else { throw CocoaError(.fileReadCorruptFile) }
 
-        // If no iCloud spaces file, just copy local
-        guard !FileManager.default.fileExists(atPath: iCloudRoot.appendingPathComponent(".spaces.json.icloud").path) else {
-            throw CocoaError(.fileReadNoSuchFile)
-        }
-        guard FileManager.default.fileExists(atPath: iCloudSpaces.path) else {
-            // Writing a new list right away could replace the one another device made.
-            let waitingSince = defaults.object(forKey: spacesWaitKey) as? Date ?? now
-            defaults.set(waitingSince, forKey: spacesWaitKey)
-            guard now.timeIntervalSince(waitingSince) >= unlistedSpacesGracePeriod else { return false }
-            try localData.write(to: iCloudSpaces, options: .atomic)
-            return true
+        // iCloud may still have a list from another device. These wait with other Space edits.
+        guard ICloudFile.downloadState(of: iCloudSpaces, isUsingiCloud: true) == .downloaded else {
+            guard await SidecarWriteService.addMigratedSpaces(localFile.spaces, rootURL: iCloudRoot) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            return
         }
         let iCloudData = try Data(contentsOf: iCloudSpaces)
 
@@ -282,6 +264,5 @@ enum LocalToiCloudMigrationService {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(merged).write(to: iCloudSpaces, options: .atomic)
-        return true
     }
 }
