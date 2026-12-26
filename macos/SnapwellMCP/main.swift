@@ -21,6 +21,8 @@ private final class Caller: @unchecked Sendable {
 
     func connected(_ clientName: String) {
         let app = AIAppActivity.App(clientName: clientName)
+        // Clients keep stderr in their MCP logs. It shows the name if an app changes it.
+        FileHandle.standardError.write(Data("Connected by \(clientName)\n".utf8))
         lock.withLock { self.app = app }
         if let app { activity?.record(.connected, by: app) }
     }
