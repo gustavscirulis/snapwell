@@ -18,17 +18,17 @@ final class LibraryAvailability {
     private let storedItemCount: () -> Int
     private let defaults: UserDefaults
     private let location: () -> LibraryLocation
-    private let hasLocalFiles: () -> Bool
+    private let localFileCount: () -> Int
 
     init(
         defaults: UserDefaults = .standard,
         location: @escaping () -> LibraryLocation = LibraryLocation.current,
-        hasLocalFiles: @escaping () -> Bool = { LibraryLocation.local.hasMedia },
+        localFileCount: @escaping () -> Int = { LibraryLocation.local.mediaCount },
         storedItemCount: @escaping () -> Int
     ) {
         self.defaults = defaults
         self.location = location
-        self.hasLocalFiles = hasLocalFiles
+        self.localFileCount = localFileCount
         self.storedItemCount = storedItemCount
         check()
     }
@@ -39,10 +39,12 @@ final class LibraryAvailability {
     }
 
     func update(for location: LibraryLocation) {
+        let itemCount = storedItemCount()
         state = Self.state(
             of: location, usedICloud: defaults.object(forKey: Self.usesICloudKey) as? Bool,
-            hasStoredItems: storedItemCount() > 0,
-            hasLocalFiles: location.isICloud && hasLocalFiles()
+            hasStoredItems: itemCount > 0,
+            // A few leftover files don't mean that the library is still local.
+            hasLocalFiles: location.isICloud && itemCount > 0 && localFileCount() >= itemCount
         )
         if state == .available { defaults.set(location.isICloud, forKey: Self.usesICloudKey) }
     }
@@ -93,13 +95,13 @@ struct LibraryLocation: Equatable, Sendable {
         return LibraryLocation(url: appSupport.appendingPathComponent("Snapwell", isDirectory: true), isICloud: false)
     }
 
-    /// Whether originals are here, in the current folder or the one used before iCloud support.
-    var hasMedia: Bool {
-        ["images", "media"].contains { folder in
+    /// How many originals are here, in the current folder or the one used before iCloud support.
+    var mediaCount: Int {
+        ["images", "media"].reduce(0) { count, folder in
             let files = try? FileManager.default.contentsOfDirectory(
                 at: url.appendingPathComponent(folder, isDirectory: true),
                 includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-            return files?.isEmpty == false
+            return count + (files?.count ?? 0)
         }
     }
 }

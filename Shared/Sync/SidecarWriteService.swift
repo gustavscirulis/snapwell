@@ -47,10 +47,12 @@ enum SidecarWriteService {
         var fields: Set<SpaceField>?
         /// An unedited Space that a new file has to list. Ignored when a file already exists.
         var isForNewFile: Bool?
+        /// A Space from a local library. One with the same ID in the file is newer.
+        var isMigrated: Bool?
 
         /// Both edits may still be waiting, so parts changed by the earlier one are kept.
         func following(_ earlier: PendingSpaceEdit?) -> PendingSpaceEdit {
-            guard value != nil, let earlier, earlier.isForNewFile != true else { return self }
+            guard value != nil, let earlier, earlier.isForNewFile != true, earlier.isMigrated != true else { return self }
             var combined = self
             if let fields, earlier.value != nil, let earlierFields = earlier.fields {
                 combined.fields = fields.union(earlierFields)
@@ -78,7 +80,7 @@ enum SidecarWriteService {
     }
 
     /// How long iCloud gets to list an existing spaces.json before a new one is written.
-    static let unlistedSpacesGracePeriod = LocalToiCloudMigrationService.unlistedSpacesGracePeriod
+    static let unlistedSpacesGracePeriod: TimeInterval = 60
 
     private nonisolated static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -115,14 +117,17 @@ enum SidecarWriteService {
 
     private static func key(for rootURL: URL) -> String { rootURL.standardizedFileURL.path }
 
-    private static func persist() {
+    @discardableResult
+    private static func persist() -> Bool {
         do {
             try FileManager.default.createDirectory(
                 at: journalURL.deletingLastPathComponent(), withIntermediateDirectories: true
             )
             try encoder.encode(journal).write(to: journalURL, options: .atomic)
+            return true
         } catch {
             print("[SidecarWrite] Failed to save pending edit journal: \(error)")
+            return false
         }
     }
 
@@ -264,6 +269,20 @@ enum SidecarWriteService {
         )
     }
 
+    /// Queues Spaces from a local library until iCloud's list can be read or a new one written.
+    /// Returns whether they are safely stored.
+    static func addMigratedSpaces(_ spaces: [SidecarSpace], rootURL: URL) -> Bool {
+        let rootKey = key(for: rootURL)
+        var root = journal[rootKey] ?? PendingRoot()
+        // Edits that are already waiting are newer.
+        for space in spaces where root.spaces[space.id] == nil {
+            root.spaces[space.id] = PendingSpaceEdit(id: space.id, value: space, isMigrated: true)
+        }
+        if root.spacesQueuedAt == nil { root.spacesQueuedAt = .now }
+        journal[rootKey] = root.isEmpty ? nil : root
+        return persist()
+    }
+
     private static func sidecar(for space: Space) -> SidecarSpace {
         SidecarSpace(
             id: space.id, name: space.name, order: space.order, createdAt: space.createdAt,
@@ -322,7 +341,7 @@ enum SidecarWriteService {
         journal[key(for: rootURL)]?.hasSpaceEdits == true
     }
 
-    static func flushPending(rootURL: URL, isUsingiCloud: Bool? = nil) {
+    static func flushPending(rootURL: URL, isUsingiCloud: Bool? = nil, now: Date = .now) {
         let rootKey = key(for: rootURL)
         guard var root = journal[rootKey] else { return }
         let isUsingiCloud = isUsingiCloud ?? usesICloud(rootURL)
@@ -334,7 +353,7 @@ enum SidecarWriteService {
                 changed = true
             }
         }
-        if root.hasSpaceEdits, flushSpaces(root, rootURL: rootURL, isUsingiCloud: isUsingiCloud) {
+        if root.hasSpaceEdits, flushSpaces(root, rootURL: rootURL, isUsingiCloud: isUsingiCloud, now: now) {
             root.spaces = [:]
             root.guidance = nil
             root.spacesQueuedAt = nil
@@ -402,7 +421,9 @@ enum SidecarWriteService {
         }
     }
 
-    private static func flushSpaces(_ root: PendingRoot, rootURL: URL, isUsingiCloud: Bool) -> Bool {
+    private static func flushSpaces(
+        _ root: PendingRoot, rootURL: URL, isUsingiCloud: Bool, now: Date = .now
+    ) -> Bool {
         let url = rootURL.appendingPathComponent("spaces.json")
         let state = state(of: url, isUsingiCloud: isUsingiCloud)
         if state == .downloading {
@@ -411,7 +432,7 @@ enum SidecarWriteService {
         }
         // On a new device iCloud may not have listed the file yet. Writing a new one would replace it.
         if state == .notPresent, isUsingiCloud,
-           Date.now.timeIntervalSince(root.spacesQueuedAt ?? .now) < unlistedSpacesGracePeriod {
+           now.timeIntervalSince(root.spacesQueuedAt ?? now) < unlistedSpacesGracePeriod {
             return false
         }
         var json: [String: Any] = [
@@ -436,7 +457,7 @@ enum SidecarWriteService {
             for edit in root.spaces.values {
                 let previous = spaces.first { $0["id"] as? String == edit.id }
                 if state == .downloaded {
-                    if edit.isForNewFile == true { continue }
+                    if edit.isForNewFile == true || (edit.isMigrated == true && previous != nil) { continue }
                     // Reordering names every Space, including one that another device just deleted.
                     if previous == nil, edit.fields == [.order] { continue }
                 }
