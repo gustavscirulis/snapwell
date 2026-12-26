@@ -25,19 +25,15 @@ require a separate, coordinated remediation that also considers cached copies.
 already exists. Integrate both hooks if preserving a custom setup:
 
 - Pre-commit scans the complete staged snapshot and configured author/committer identities,
-  then runs/reuses headless tooling and core checks. Staged content is read from Git blobs;
+  and stops there; GitHub runs the tests. Staged content is read from Git blobs;
   a safe unstaged copy cannot hide a private staged file, and symlinks are not followed.
 - Pre-push scans every outgoing commit, including a secret added and removed in separate
   commits. The hook receives the destination remote and excludes only refs already known
   on that remote when pushing a new branch. It checks commit messages without treating existing author emails as leaked credentials.
 
-All testing and privacy checks run locally; there are no GitHub validation workflows.
-Choose risk-based validation before opening a native PR, following `CLAUDE.md`. Reserve
-`./dev.sh test --platform changed --suite all` for changes that warrant the complete native
-gate. A skipped or unavailable service is not a pass when that service is part of the
-required validation.
-GitHub review requirements and CODEOWNERS still apply; local test results are not a
-GitHub status check.
+GitHub repeats the scan on every pull request, because cloud sessions don't install these hooks.
+A skipped or unavailable service is not a pass when that service is part of the required
+validation. GitHub review requirements and CODEOWNERS still apply.
 
 Run `python3 scripts/check_public_content.py --all` before preparing a public diff and
 `--history origin/main..HEAD` before publishing a branch. Diagnostics identify rules and
@@ -48,15 +44,11 @@ check or put real credentials in a test to prove the scanner works.
 
 ## Validation logs and artifacts
 
-Local logs, screenshots and xcresult bundles stay under `.context/`; GitHub does not run
-validation or upload new artifacts. Verified native evidence is saved privately outside
-the repository for release reuse. Do not publish raw artifacts in commits or PRs.
-
-The historical CI evidence exporter/importer remains available for old successful Quality
-runs while their artifacts are retained. Those allowlisted summaries contain only the
-source commit, suite pass states, native fingerprints and test counts; raw logs and result
-bundles were not uploaded. Historical artifacts expire after 14 days. See
-[release automation](release-automation.md#validation-reuse) for optional import.
+Local logs, screenshots and xcresult bundles stay under `.context/`. On GitHub, test names,
+failures and compiler errors appear in public logs, so tests must use synthetic data only. A
+full run uploads just the source commit, native fingerprints and test counts, for 90 days.
+Verified native evidence is saved privately outside the repository for release reuse. See
+[release automation](release-automation.md#validation-reuse).
 
 Keep future release-signing jobs separate, trusted-main/manual-dispatch only, with a
 short-lived keychain, explicit credentials, cleanup on every exit, and no raw artifacts.
