@@ -61,14 +61,10 @@ struct MasonryGridView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let spacing: CGFloat = 16  // masonry-grid.css:10,16 — 16px column/row gaps
-            let horizontalPadding: CGFloat = 24
-            let availableWidth = geometry.size.width - horizontalPadding * 2
-            let columnCount = GridColumnPreferences.effectiveColumns(
-                preferred: preferredColumnCount, availableWidth: availableWidth,
-                minimumItemWidth: 120, spacing: spacing
+            let spacing = MasonryLayout.spacing
+            let (columnCount, columnWidth) = MasonryLayout.columns(
+                preferred: preferredColumnCount, width: geometry.size.width
             )
-            let columnWidth = max(1, (availableWidth - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount))
             let columns = MasonryLayout.distribute(
                 items,
                 columns: columnCount,
@@ -129,10 +125,10 @@ struct MasonryGridView: View {
                 // One padding layer, not three chained ones — each adds a layout level the
                 // measuring pass has to descend through.
                 .padding(EdgeInsets(
-                    top: 24 + topInset,
-                    leading: horizontalPadding,  // ImageGrid.tsx:598 — px-4
-                    bottom: 24,
-                    trailing: horizontalPadding
+                    top: MasonryLayout.verticalPadding + topInset,
+                    leading: MasonryLayout.horizontalPadding,
+                    bottom: MasonryLayout.verticalPadding,
+                    trailing: MasonryLayout.horizontalPadding
                 ))
                 .environment(\.gridSpaces, spaces)
                 // Outside the padding, so the drag catcher still covers the viewport when the
@@ -152,6 +148,11 @@ struct MasonryGridView: View {
                 }
             }
             .scrollPosition($scrollPosition)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top
+            } action: { _, offset in
+                appState.gridScrollOffset = offset
+            }
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named(DetailCoordinateSpace.splitViewRoot))
             } action: { viewport in

@@ -10,6 +10,8 @@ struct SnapwellApp: App {
     @State private var searchService: SearchIndexService
     @State private var libraryBridge: LibraryBridgeServer
     @State private var availability: LibraryAvailability
+    /// The canvas in the front window, if it shows one.
+    @FocusedValue(\.canvasCamera) private var canvasCamera
     let container: ModelContainer
     private static let multiSpaceStoreResetKey = "multiSpaceStoreReset_v1"
 
@@ -207,14 +209,22 @@ struct SnapwellApp: App {
 
             CommandGroup(replacing: .toolbar) {
                 Button {
-                    gridColumns.zoomIn()
+                    if let canvasCamera {
+                        withAnimation(SnapSpring.standard) { canvasCamera.zoom(by: 1.25) }
+                    } else {
+                        gridColumns.zoomIn()
+                    }
                 } label: {
                     Label("Zoom In", systemImage: "plus.magnifyingglass")
                 }
                 .keyboardShortcut("+")
 
                 Button {
-                    gridColumns.zoomOut()
+                    if let canvasCamera {
+                        withAnimation(SnapSpring.standard) { canvasCamera.zoom(by: 1 / 1.25) }
+                    } else {
+                        gridColumns.zoomOut()
+                    }
                 } label: {
                     Label("Zoom Out", systemImage: "minus.magnifyingglass")
                 }

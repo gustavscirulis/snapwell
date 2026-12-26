@@ -7,6 +7,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
+- [space-canvas] Switch a Space from the grid to a canvas, where you can move and resize images freely. Tidy Up arranges them in neat rows, and layouts sync between your Macs.
 - [mac-library-unavailable] Show a message with Try Again when iCloud Drive or the library folder isn't available, instead of an empty library.
 - [mac-merge-edits] Keep Spaces, analysis and guidance saved on your iPhone when you edit the same items or Spaces on your Mac, including edits made before iCloud finishes downloading.
 - [mac-old-library-move] Keep every original when an old library can't be moved completely, for example because the disk is full, and try again at the next launch.

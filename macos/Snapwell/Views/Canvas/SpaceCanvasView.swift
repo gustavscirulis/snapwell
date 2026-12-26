@@ -1,0 +1,659 @@
+import AppKit
+import SwiftUI
+
+enum CanvasMotion {
+    static func rearrange(reduced: Bool) -> Animation {
+        reduced ? .easeInOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.86)
+    }
+
+    /// A thrown picture lands with a little life. One that was put down doesn't bounce.
+    static func drop(thrown: Bool, reduced: Bool) -> Animation {
+        reduced ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: thrown ? 0.78 : 0.88)
+    }
+
+    static let trail = Animation.spring(response: 0.22, dampingFraction: 0.8)
+    static let swing = Animation.spring(response: 0.5, dampingFraction: 0.6)
+}
+
+/// The move or resize in progress. Each card reads only what concerns it, so dragging one
+/// picture doesn't redraw the others.
+@Observable
+@MainActor
+final class CanvasInteraction {
+    var heldIds: Set<String> = []
+    /// The held picture under the pointer. The rest of a dragged selection trails behind it.
+    var anchorId: String?
+    var translation: CGSize = .zero
+    var trailingTranslation: CGSize = .zero
+    var swing: Double = 0
+    var resizingId: String?
+    var resizedRect: CGRect = .zero
+    var selectionRect: CGRect?
+
+    @ObservationIgnored var grabPoint: CGPoint = .zero
+    @ObservationIgnored var restingRect: CGRect = .zero
+    @ObservationIgnored var selectionBefore: Set<String> = []
+    @ObservationIgnored var swingReset: Task<Void, Never>?
+}
+
+/// A Space shown as a board, where pictures can be moved and resized freely.
+struct SpaceCanvasView: View {
+    let spaceId: String
+    let items: [MediaItem]
+    let spaces: [Space]
+    let preferredColumnCount: Int
+    /// Pictures glide from their places in the grid when someone switches to the canvas.
+    let entersFromGrid: Bool
+    /// Pictures glide back to the grid, and `onLeft` is called when they are there.
+    let isLeaving: Bool
+    let onLeft: () -> Void
+    let onSelect: (String, CGRect, NSImage?) -> Void
+    let onDelete: (Set<String>) -> Void
+    let onChangeSpaceMembership: (Set<String>, SpaceMembershipAction) -> Void
+    let onRetryAnalysis: (Set<String>) -> Void
+    let onShare: (Set<String>, CGRect) -> Void
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var store = SpaceCanvasStore.shared
+    @State private var camera = CanvasCamera()
+    @State private var interaction = CanvasInteraction()
+    @State private var viewFrame: CGRect = .zero
+    @State private var globalFrame: CGRect = .zero
+    @State private var hasOpened = false
+    /// Where the grid shows the pictures, while they glide from or to it.
+    @State private var gridRects: [String: CGRect]?
+    @State private var lastNudge: (ids: Set<String>, date: Date)?
+    @FocusState private var isFocused: Bool
+
+    private static let coordinateSpace = "spaceCanvas"
+    private static let settleDistance: CGFloat = 11
+
+    private var liveItems: [MediaItem] { items.filter { !$0.isDeleted } }
+
+    /// Newest first, whatever order the grid is in, so that a first layout is always the same.
+    private var shapes: [CanvasItemShape] {
+        liveItems
+            .sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt }
+            .map { CanvasItemShape(id: $0.id, aspectRatio: $0.gridAspectRatio) }
+    }
+
+    private var placements: CanvasPlacements { store.layouts[spaceId] ?? [:] }
+
+    var body: some View {
+        let shapes = shapes
+        Group {
+            switch store.state(of: spaceId) {
+            case .ready:
+                board(shapes: shapes)
+            case .notLoaded:
+                Color.clear
+            case .waitingForICloud:
+                ContentUnavailableView {
+                    Label("Getting this canvas from iCloud", systemImage: "icloud.and.arrow.down")
+                } description: {
+                    Text("It opens as soon as it has downloaded.")
+                }
+            case .unreadable:
+                ContentUnavailableView(
+                    "This canvas can't be opened", systemImage: "exclamationmark.triangle",
+                    description: Text("Your items are safe. You can still see them in the grid.")
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            store.load(spaceId)
+            store.place(shapes, in: spaceId)
+            openIfReady()
+        }
+        .task {
+            // Only while iCloud holds something back. Otherwise activation is often enough.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard store.state(of: spaceId) == .waitingForICloud || store.hasUnsavedChanges(spaceId) else { continue }
+                reload()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            reload()
+        }
+        .onChange(of: shapes) { _, newShapes in
+            withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) {
+                let wasFitted = camera.isFitted
+                store.place(newShapes, in: spaceId)
+                updateBounds()
+                if wasFitted { camera.fit() }
+            }
+        }
+        .onChange(of: placements) { updateBounds() }
+        .onChange(of: isLeaving) { _, leaving in
+            if leaving { leave() }
+        }
+        .onChange(of: appState.detailItem) { updateDetailTarget() }
+        .toolbar {
+            if appState.detailItem == nil, !isLeaving, store.state(of: spaceId) == .ready {
+                if camera.hidesContent {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Show All") {
+                            withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) { camera.fit() }
+                        }
+                        .help("Fit every picture in the window")
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Tidy Up", action: tidyUp)
+                        .help("Arrange the pictures in neat rows")
+                }
+            }
+        }
+        .focusedSceneValue(\.canvasCamera, camera)
+    }
+
+    // MARK: - Board
+
+    private func board(shapes: [CanvasItemShape]) -> some View {
+        let placements = placements
+        let rects = CanvasGeometry.rects(placements, shapes: shapes)
+        let leans = CanvasGeometry.leans(rects, order: placements.mapValues(\.z))
+        let selectedIds = appState.selectedIds
+        let heldIds = interaction.heldIds
+        let single = selectedIds.count == 1 ? selectedIds.first : nil
+
+        return Color.clear
+            .contentShape(.rect)
+            .gesture(selectionGesture)
+            .overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    ForEach(liveItems) { item in
+                        if let rect = gridRects?[item.id] ?? rects[item.id] {
+                            CanvasItemView(
+                                item: item,
+                                rect: rect,
+                                lean: gridRects == nil && !selectedIds.contains(item.id) ? leans[item.id] ?? 0 : 0,
+                                isSelected: selectedIds.contains(item.id),
+                                showsGrabbers: single == item.id && gridRects == nil,
+                                isHidden: appState.detailHidesSource && appState.detailItem == item.id,
+                                isDeleting: appState.deleteStage(for: item.id) > 0,
+                                camera: camera,
+                                interaction: interaction,
+                                onOpen: { open(item.id) },
+                                onResize: { factor in resize(item.id, by: factor) },
+                                resizeGesture: { corner in resizeGesture(item.id, corner: corner) }
+                            )
+                            .gesture(moveGesture(item.id))
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { open(item.id) })
+                            .simultaneousGesture(TapGesture().onEnded { select(item.id) })
+                            .contextMenu { contextMenu(for: item) }
+                            .transition(.opacity)
+                            // The selected picture comes forward, so that its corner can always be reached.
+                            .zIndex(
+                                Double(placements[item.id]?.z ?? 0)
+                                    + (heldIds.contains(item.id) ? 2_000_000 : selectedIds.contains(item.id) ? 1_000_000 : 0)
+                            )
+                        }
+                    }
+                }
+                .modifier(CanvasCameraEffect(camera: camera))
+            }
+            .overlay(alignment: .topLeading) { CanvasSelectionRect(interaction: interaction) }
+            .overlay {
+                CanvasScrollReader(
+                    isSuppressed: appState.detailItem != nil || isLeaving,
+                    onPan: { camera.pan(by: $0) },
+                    onZoom: { factor, point in camera.zoom(by: factor, at: point) },
+                    onSmartZoom: {
+                        withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) { camera.fit() }
+                    }
+                )
+            }
+            .overlay(alignment: .top) { toolbarFade }
+            .opacity(hasOpened ? 1 : 0)
+            .coordinateSpace(.named(Self.coordinateSpace))
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(DetailCoordinateSpace.splitViewRoot))
+            } action: { frame in
+                viewFrame = frame
+                appState.detailGridViewport = frame
+                camera.resize(to: frame.size)
+                openIfReady()
+                updateDetailTarget()
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { globalFrame = $0 }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($isFocused)
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat], action: nudge)
+            .onKeyPress(keys: [.return, .space], phases: .down) { _ in
+                guard let single else { return .ignored }
+                open(single)
+                return .handled
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Canvas")
+            .accessibilityIdentifier("space-canvas")
+    }
+
+    /// Keeps the title readable when a picture passes under it.
+    private var toolbarFade: some View {
+        GeometryReader { proxy in
+            LinearGradient(
+                colors: [Color(nsColor: .windowBackgroundColor).opacity(0.85), .clear],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: proxy.safeAreaInsets.top + 12)
+            .offset(y: -proxy.safeAreaInsets.top)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: - Opening and leaving
+
+    /// Shows the board once both the layout and the window size are known.
+    private func openIfReady() {
+        updateBounds()
+        guard !hasOpened, store.state(of: spaceId) == .ready, camera.viewSize.width > 0 else { return }
+        camera.fit()
+        isFocused = true
+        guard entersFromGrid, !reduceMotion else {
+            withAnimation(.easeOut(duration: 0.15)) { hasOpened = true }
+            return
+        }
+        gridRects = currentGridRects(scrolledBy: appState.gridScrollOffset)
+        hasOpened = true
+        // The pictures have to be drawn in their grid places before they can leave them.
+        Task {
+            try? await Task.sleep(for: .milliseconds(30))
+            withAnimation(CanvasMotion.rearrange(reduced: false)) { gridRects = nil }
+        }
+    }
+
+    private func leave() {
+        guard hasOpened, !reduceMotion else {
+            onLeft()
+            return
+        }
+        withAnimation(CanvasMotion.rearrange(reduced: false), completionCriteria: .logicallyComplete) {
+            gridRects = currentGridRects(scrolledBy: 0)
+        } completion: {
+            onLeft()
+        }
+    }
+
+    private func currentGridRects(scrolledBy offset: CGFloat) -> [String: CGRect] {
+        MasonryLayout.frames(of: items, preferredColumnCount: preferredColumnCount, width: camera.viewSize.width)
+            .mapValues { camera.toCanvas($0.offsetBy(dx: 0, dy: -offset)) }
+    }
+
+    private func reload() {
+        guard interaction.heldIds.isEmpty, interaction.resizingId == nil else { return }
+        withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) {
+            store.load(spaceId)
+            store.place(shapes, in: spaceId)
+        }
+        openIfReady()
+    }
+
+    private func updateBounds() {
+        let rects = CanvasGeometry.rects(placements, shapes: shapes)
+        camera.setContentBounds(CanvasGeometry.bounds(rects.values) ?? .null)
+    }
+
+    // MARK: - Opening a picture
+
+    private func rootFrame(of id: String) -> CGRect? {
+        guard let item = liveItems.first(where: { $0.id == id }), let placement = placements[id] else { return nil }
+        return camera.toView(placement.rect(aspectRatio: item.gridAspectRatio))
+            .offsetBy(dx: viewFrame.minX, dy: viewFrame.minY)
+    }
+
+    private func open(_ id: String) {
+        guard appState.detailItem == nil, let frame = rootFrame(of: id) else { return }
+        onSelect(id, frame, ImageCacheService.shared.image(forKey: id))
+    }
+
+    /// The picture flies back to its place, unless that place is mostly out of sight.
+    private func updateDetailTarget() {
+        guard let id = appState.detailItem else { return }
+        var target: DetailGridTarget?
+        if let frame = rootFrame(of: id) {
+            let visible = frame.intersection(viewFrame)
+            if !visible.isNull, visible.width * visible.height >= frame.width * frame.height * 0.5 {
+                target = DetailGridTarget(itemID: id, frame: frame)
+            }
+        }
+        if appState.detailGridTarget != target { appState.detailGridTarget = target }
+    }
+
+    // MARK: - Selecting
+
+    private func select(_ id: String) {
+        isFocused = true
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.command) || flags.contains(.shift) {
+            appState.toggleSelection(id)
+        } else if appState.selectedIds != [id] {
+            appState.selectedIds = [id]
+            appState.anchorId = id
+        }
+    }
+
+    private var selectionGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.coordinateSpace))
+            .onChanged { value in
+                if interaction.selectionRect == nil {
+                    guard hypot(value.translation.width, value.translation.height) >= 3 else { return }
+                    let flags = NSEvent.modifierFlags
+                    interaction.selectionBefore = flags.contains(.shift) || flags.contains(.command)
+                        ? appState.selectedIds : []
+                }
+                let rect = CGRect(
+                    x: min(value.startLocation.x, value.location.x), y: min(value.startLocation.y, value.location.y),
+                    width: abs(value.translation.width), height: abs(value.translation.height)
+                )
+                interaction.selectionRect = rect
+                let area = camera.toCanvas(rect)
+                let touched = CanvasGeometry.rects(placements, shapes: shapes).filter { $0.value.intersects(area) }
+                let selection = interaction.selectionBefore.union(touched.keys)
+                if selection != appState.selectedIds { appState.selectedIds = selection }
+            }
+            .onEnded { _ in
+                isFocused = true
+                let flags = NSEvent.modifierFlags
+                if interaction.selectionRect == nil, !flags.contains(.shift), !flags.contains(.command) {
+                    appState.clearSelection()
+                }
+                interaction.selectionRect = nil
+            }
+    }
+
+    // MARK: - Moving
+
+    private func moveGesture(_ id: String) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.coordinateSpace))
+            .onChanged { value in
+                if interaction.heldIds.isEmpty { beginMoving(id, at: value.startLocation) }
+                guard interaction.anchorId == id else { return }
+                // From the picture's point under the pointer, so that scrolling or zooming
+                // meanwhile doesn't make it slip.
+                let point = camera.toCanvas(value.location)
+                let translation = CGSize(
+                    width: point.x - interaction.grabPoint.x, height: point.y - interaction.grabPoint.y
+                )
+                var tracking = Transaction()
+                tracking.tracksVelocity = true
+                withTransaction(tracking) { interaction.translation = translation }
+                if interaction.heldIds.count > 1 {
+                    withAnimation(reduceMotion ? nil : CanvasMotion.trail) {
+                        interaction.trailingTranslation = translation
+                    }
+                }
+                swing(with: value.velocity.width)
+            }
+            .onEnded { value in
+                guard interaction.anchorId == id else { return }
+                drop(velocity: value.velocity)
+            }
+    }
+
+    private func beginMoving(_ id: String, at point: CGPoint) {
+        guard gridRects == nil, !isLeaving else { return }
+        isFocused = true
+        if !appState.selectedIds.contains(id) {
+            appState.selectedIds = [id]
+            appState.anchorId = id
+        }
+        interaction.grabPoint = camera.toCanvas(point)
+        interaction.translation = .zero
+        interaction.trailingTranslation = .zero
+        interaction.anchorId = id
+        interaction.heldIds = appState.selectedIds.intersection(placements.keys)
+    }
+
+    /// The picture tips a little in the direction it's pulled, and hangs straight when it stops.
+    private func swing(with velocity: CGFloat) {
+        guard !reduceMotion else { return }
+        withAnimation(CanvasMotion.swing) { interaction.swing = min(3, max(-3, Double(velocity) / 500)) }
+        interaction.swingReset?.cancel()
+        interaction.swingReset = Task {
+            try? await Task.sleep(for: .milliseconds(70))
+            guard !Task.isCancelled else { return }
+            withAnimation(CanvasMotion.swing) { interaction.swing = 0 }
+        }
+    }
+
+    private func drop(velocity: CGSize) {
+        let ids = interaction.heldIds
+        let isThrown = hypot(velocity.width, velocity.height) > 250
+        var delta = interaction.translation
+        if isThrown, !reduceMotion {
+            // Where a scroll view with a fast deceleration rate would come to rest.
+            delta.width += velocity.width * 0.099 / camera.zoom
+            delta.height += velocity.height * 0.099 / camera.zoom
+        }
+        let rects = CanvasGeometry.rects(placements, shapes: shapes)
+        let moving = CanvasGeometry.bounds(rects.filter { ids.contains($0.key) }.values)
+        if let moved = moving?.offsetBy(dx: delta.width, dy: delta.height) {
+            let settled = CanvasGeometry.settle(
+                moved, among: rects.filter { !ids.contains($0.key) }.map(\.value),
+                within: Self.settleDistance / camera.zoom
+            )
+            delta.width += settled.dx ?? 0
+            delta.height += settled.dy ?? 0
+        }
+
+        var changes: CanvasPlacements = [:]
+        var top = placements.values.map(\.z).max() ?? 0
+        for (id, placement) in placements.filter({ ids.contains($0.key) }).sorted(by: { $0.value.z < $1.value.z }) {
+            top += 1
+            changes[id] = placement
+            changes[id]?.x += delta.width
+            changes[id]?.y += delta.height
+            changes[id]?.z = top
+        }
+        interaction.swingReset?.cancel()
+        withAnimation(CanvasMotion.swing) { interaction.swing = 0 }
+        withAnimation(CanvasMotion.drop(thrown: isThrown, reduced: reduceMotion)) {
+            interaction.heldIds = []
+            interaction.anchorId = nil
+            interaction.translation = .zero
+            interaction.trailingTranslation = .zero
+            commit(changes)
+        }
+    }
+
+    private func nudge(_ press: KeyPress) -> KeyPress.Result {
+        let ids = appState.selectedIds.intersection(placements.keys)
+        guard !ids.isEmpty, interaction.heldIds.isEmpty else { return .ignored }
+        let step: Double = press.modifiers.contains(.shift) ? 40 : 8
+        let (dx, dy): (Double, Double) = switch press.key {
+        case .leftArrow: (-step, 0)
+        case .rightArrow: (step, 0)
+        case .upArrow: (0, -step)
+        default: (0, step)
+        }
+        var changes = placements.filter { ids.contains($0.key) }
+        for id in changes.keys {
+            changes[id]?.x += dx
+            changes[id]?.y += dy
+        }
+        // One Undo takes back a run of presses.
+        let continues = lastNudge.map { $0.ids == ids && $0.date.timeIntervalSinceNow > -1 } ?? false
+        lastNudge = (ids, .now)
+        withAnimation(SnapSpring.fast(reduced: reduceMotion)) { commit(changes, addsUndo: !continues) }
+        return .handled
+    }
+
+    // MARK: - Resizing
+
+    private func resizeGesture(_ id: String, corner: CanvasCorner) -> AnyGesture<Void> {
+        let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.coordinateSpace))
+            .onChanged { value in
+                if interaction.resizingId == nil {
+                    guard let rect = CanvasGeometry.rects(placements, shapes: shapes)[id] else { return }
+                    interaction.restingRect = rect
+                    interaction.grabPoint = camera.toCanvas(value.startLocation)
+                    interaction.resizedRect = rect
+                    interaction.resizingId = id
+                }
+                guard interaction.resizingId == id else { return }
+                let point = camera.toCanvas(value.location)
+                let width = CanvasGeometry.resizedWidth(
+                    interaction.restingRect, corner: corner,
+                    by: CGSize(width: point.x - interaction.grabPoint.x, height: point.y - interaction.grabPoint.y)
+                )
+                var tracking = Transaction()
+                tracking.tracksVelocity = true
+                withTransaction(tracking) {
+                    interaction.resizedRect = CanvasGeometry.resized(interaction.restingRect, corner: corner, width: width)
+                }
+            }
+            .onEnded { _ in
+                guard interaction.resizingId == id else { return }
+                finishResizing(id, corner: corner)
+            }
+        return AnyGesture(gesture.map { _ in () })
+    }
+
+    private func finishResizing(_ id: String, corner: CanvasCorner) {
+        let rect = interaction.resizedRect
+        let others = CanvasGeometry.rects(placements, shapes: shapes).filter { $0.key != id }.map(\.value)
+        let width = CanvasGeometry.settledWidth(
+            rect, corner: corner, among: others, within: Self.settleDistance / camera.zoom
+        )
+        let final = CanvasGeometry.resized(interaction.restingRect, corner: corner, width: width)
+        withAnimation(CanvasMotion.drop(thrown: false, reduced: reduceMotion)) {
+            interaction.resizingId = nil
+            if final != interaction.restingRect { commit([id: placement(of: id, in: final)]) }
+        }
+    }
+
+    private func resize(_ id: String, by factor: CGFloat) {
+        guard let rect = CanvasGeometry.rects(placements, shapes: shapes)[id] else { return }
+        let width = max(CanvasGeometry.minimumWidth, rect.width * factor)
+        let scale = width / rect.width
+        let resized = rect.insetBy(dx: rect.width * (1 - scale) / 2, dy: rect.height * (1 - scale) / 2)
+        withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) { commit([id: placement(of: id, in: resized)]) }
+    }
+
+    private func placement(of id: String, in rect: CGRect) -> CanvasPlacement {
+        CanvasPlacement(x: rect.minX, y: rect.minY, width: rect.width, z: placements[id]?.z ?? 0)
+    }
+
+    // MARK: - Changes
+
+    private func commit(_ changes: CanvasPlacements, addsUndo: Bool = true) {
+        let previous = store.apply(changes, to: spaceId)
+        if addsUndo { appState.pushCanvasBatch(previous, spaceId: spaceId) }
+    }
+
+    private func tidyUp() {
+        let size = camera.viewSize
+        let tidied = CanvasGeometry.tidied(
+            placements, shapes: shapes, viewAspectRatio: size.width / max(1, size.height)
+        )
+        let changes = tidied.filter { $0.value != placements[$0.key] }
+        withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) {
+            commit(changes)
+            updateBounds()
+            camera.fit()
+        }
+    }
+
+    // MARK: - Context menu
+
+    @ViewBuilder
+    private func contextMenu(for item: MediaItem) -> some View {
+        let isBulk = appState.selectedIds.contains(item.id) && appState.selectedIds.count > 1
+        let ids: Set<String> = isBulk ? appState.selectedIds : [item.id]
+        MediaItemContextMenu(
+            spaces: spaces,
+            activeSpaceId: spaceId,
+            currentSpaceIds: item.orderedSpaceIDs,
+            bulkCount: isBulk ? ids.count : nil,
+            onToggleSpace: { onChangeSpaceMembership(ids, .toggle($0)) },
+            onRemoveFromActiveSpace: { onChangeSpaceMembership(ids, .remove(spaceId)) },
+            onShare: {
+                guard let placement = placements[item.id] else { return }
+                let frame = camera.toView(placement.rect(aspectRatio: item.gridAspectRatio))
+                onShare(ids, frame.offsetBy(dx: globalFrame.minX, dy: globalFrame.minY))
+            },
+            onRedoAnalysis: { onRetryAnalysis(ids) },
+            onDelete: { onDelete(ids) }
+        )
+    }
+}
+
+// MARK: - Items
+
+/// Puts a card in its place, and follows the pointer while it's moved or resized.
+private struct CanvasItemView: View {
+    let item: MediaItem
+    let rect: CGRect
+    let lean: Double
+    let isSelected: Bool
+    let showsGrabbers: Bool
+    let isHidden: Bool
+    let isDeleting: Bool
+    let camera: CanvasCamera
+    let interaction: CanvasInteraction
+    let onOpen: () -> Void
+    let onResize: (CGFloat) -> Void
+    let resizeGesture: (CanvasCorner) -> AnyGesture<Void>
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let isHeld = interaction.heldIds.contains(item.id)
+        let isResizing = interaction.resizingId == item.id
+        let rect = isResizing ? interaction.resizedRect : rect
+        let translation: CGSize = !isHeld ? .zero
+            : interaction.anchorId == item.id ? interaction.translation : interaction.trailingTranslation
+
+        CanvasCardView(
+            item: item, size: rect.size, isSelected: isSelected, isHeld: isHeld, isHidden: isHidden,
+            camera: camera, accessibilityText: accessibilityText, onOpen: onOpen, onResize: onResize
+        )
+        .overlay {
+            if showsGrabbers, !isHeld, !isHidden {
+                ForEach(CanvasCorner.allCases, id: \.self) { corner in
+                    CanvasCornerGrabber(
+                        corner: corner, cornerRadius: CanvasCardView.cornerRadius(width: rect.width),
+                        camera: camera, isResizing: isResizing
+                    )
+                    .position(x: corner.isLeading ? 0 : rect.width, y: corner.isTop ? 0 : rect.height)
+                    .highPriorityGesture(resizeGesture(corner))
+                }
+                .transition(.opacity)
+            }
+        }
+        .rotationEffect(.degrees(isHeld ? interaction.swing : reduceMotion ? 0 : lean))
+        .scaleEffect(isDeleting ? DeleteAnim.targetScale : 1)
+        .opacity(isDeleting ? 0 : 1)
+        .offset(x: rect.minX + translation.width, y: rect.minY + translation.height)
+    }
+
+    private var accessibilityText: String {
+        var parts = [item.isVideo ? "Video" : item.isGIF ? "GIF" : "Image"]
+        if let summary = item.analysisResult?.imageSummary, !summary.isEmpty { parts.append(summary) }
+        parts.append("\(item.width) by \(item.height)")
+        return parts.joined(separator: ", ")
+    }
+}
+
+private struct CanvasSelectionRect: View {
+    let interaction: CanvasInteraction
+
+    var body: some View {
+        if let rect = interaction.selectionRect {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(.primary.opacity(0.08))
+                .strokeBorder(.primary.opacity(0.25), lineWidth: 1)
+                .frame(width: rect.width, height: rect.height)
+                .offset(x: rect.minX, y: rect.minY)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}

@@ -1,0 +1,270 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import Snapwell
+
+struct SpaceCanvasGeometryTests {
+    private func shapes(_ count: Int) -> [CanvasItemShape] {
+        (0..<count).map { CanvasItemShape(id: "item-\($0)", aspectRatio: [0.5, 0.75, 1, 1.5, 1.8][$0 % 5]) }
+    }
+
+    private func overlaps(_ rects: [CGRect]) -> Bool {
+        rects.indices.contains { first in
+            rects.indices.contains { $0 > first && rects[$0].insetBy(dx: 0.01, dy: 0.01).intersects(rects[first]) }
+        }
+    }
+
+    @Test("A first layout is always the same and never overlaps", arguments: [1, 2, 7, 60])
+    func firstLayout(count: Int) {
+        let shapes = shapes(count)
+        let placed = CanvasGeometry.placing(shapes, in: [:])
+        #expect(placed.count == count)
+        #expect(placed == CanvasGeometry.placing(shapes, in: [:]))
+        #expect(!overlaps(Array(CanvasGeometry.rects(placed, shapes: shapes).values)))
+        #expect(placed.values.allSatisfy { $0.editedAt == 0 })
+    }
+
+    @Test("New items get a free spot and leave the others alone")
+    func newItems() {
+        let shapes = shapes(30)
+        let before = CanvasGeometry.placing(Array(shapes.prefix(20)), in: [:])
+        let after = CanvasGeometry.placing(shapes, in: before)
+        #expect(before.allSatisfy { after[$0.key] == $0.value })
+        #expect(after.count == 30)
+        #expect(!overlaps(Array(CanvasGeometry.rects(after, shapes: shapes).values)))
+    }
+
+    @Test("An item that left the Space keeps its place for Undo without taking up room")
+    func removedItemKeepsPlace() {
+        let shapes = shapes(3)
+        let placed = CanvasGeometry.placing(shapes, in: [:])
+        let after = CanvasGeometry.placing(Array(shapes.dropLast()), in: placed)
+        #expect(after == placed)
+    }
+
+    @Test("Only the picture in front of another one leans")
+    func leans() {
+        let rects = [
+            "back": CGRect(x: 0, y: 0, width: 200, height: 200),
+            "front": CGRect(x: 100, y: 100, width: 200, height: 200),
+            "alone": CGRect(x: 900, y: 0, width: 200, height: 200),
+        ]
+        let leans = CanvasGeometry.leans(rects, order: ["back": 1, "front": 2, "alone": 3])
+        #expect(Set(leans.keys) == ["front"])
+    }
+
+    @Test("A dropped picture settles against a near neighbour, not a far one")
+    func settling() {
+        let neighbour = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let near = CanvasGeometry.settle(
+            CGRect(x: 126, y: 4, width: 100, height: 60), among: [neighbour], within: 11
+        )
+        #expect(near.dx == -6)
+        #expect(near.dy == -4)
+        let far = CanvasGeometry.settle(
+            CGRect(x: 150, y: 40, width: 100, height: 100), among: [neighbour], within: 11
+        )
+        #expect(far.dx == nil)
+        #expect(far.dy == nil)
+    }
+
+    @Test("Resizing keeps the shape and the opposite corner", arguments: CanvasCorner.allCases)
+    func resizing(corner: CanvasCorner) {
+        let rect = CGRect(x: 10, y: 20, width: 200, height: 100)
+        let outward = CGSize(width: corner.isLeading ? -40 : 40, height: corner.isTop ? -20 : 20)
+        let width = CanvasGeometry.resizedWidth(rect, corner: corner, by: outward)
+        #expect(abs(width - 240) < 0.001)
+        let resized = CanvasGeometry.resized(rect, corner: corner, width: width)
+        #expect(abs(resized.width / resized.height - 2) < 0.001)
+        #expect(corner.isLeading ? resized.maxX == rect.maxX : resized.minX == rect.minX)
+        #expect(corner.isTop ? resized.maxY == rect.maxY : resized.minY == rect.minY)
+    }
+
+    @Test("A picture can't be left too small to grab")
+    func minimumSize() {
+        let rect = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let width = CanvasGeometry.resizedWidth(rect, corner: .bottomTrailing, by: CGSize(width: -500, height: -500))
+        #expect(width > 0)
+        #expect(width < CanvasGeometry.minimumWidth)
+        let small = CanvasGeometry.resized(rect, corner: .bottomTrailing, width: width)
+        #expect(CanvasGeometry.settledWidth(small, corner: .bottomTrailing, among: [], within: 11)
+            == CanvasGeometry.minimumWidth)
+    }
+
+    @Test("Tidy Up makes full rows without overlaps or changed shapes", arguments: [1, 5, 40])
+    func tidyUp(count: Int) {
+        let shapes = shapes(count)
+        var messy = CanvasGeometry.placing(shapes, in: [:])
+        for id in messy.keys { messy[id]?.x *= 0.4 }
+        let tidied = CanvasGeometry.tidied(messy, shapes: shapes, viewAspectRatio: 1.6)
+        let rects = Array(CanvasGeometry.rects(tidied, shapes: shapes).values)
+        #expect(rects.count == count)
+        #expect(!overlaps(rects))
+        let rows = Dictionary(grouping: rects) { $0.minY.rounded() }
+        let ends = rows.values.map { $0.map(\.maxX).max() ?? 0 }
+        #expect((ends.max() ?? 0) - (ends.min() ?? 0) < 1)
+    }
+}
+
+@Suite(.tags(.integration, .sync))
+@MainActor
+struct SpaceCanvasStorageTests {
+    private final class Library {
+        let root: URL
+        let sidecars: MetadataSidecarService
+        let defaults: UserDefaults
+        private let suite = "canvas-tests-\(UUID().uuidString)"
+
+        init(isUsingiCloud: Bool = false) throws {
+            root = try IntegrationTestSupport.makeTempRoot()
+            sidecars = MetadataSidecarService(storage: MediaStorageService(baseURL: root, isUsingiCloud: isUsingiCloud))
+            defaults = UserDefaults(suiteName: suite)!
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: root)
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+
+        var file: URL { root.appendingPathComponent("canvas/space.json") }
+
+        @MainActor func store() -> SpaceCanvasStore { SpaceCanvasStore(sidecars: sidecars, defaults: defaults) }
+
+        func write(_ json: String) throws {
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try Data(json.utf8).write(to: file)
+        }
+    }
+
+    private let shapes = ["a", "b"].map { CanvasItemShape(id: $0, aspectRatio: 1) }
+
+    @Test("Opening a canvas writes nothing. Moving an item saves the whole layout")
+    func savesOnlyEdits() throws {
+        let library = try Library()
+        let store = library.store()
+        store.load("space")
+        store.place(shapes, in: "space")
+        #expect(!FileManager.default.fileExists(atPath: library.file.path))
+
+        store.apply(["a": CanvasPlacement(x: 5, y: 6, width: 300, z: 9)], to: "space")
+        let reopened = library.store()
+        reopened.load("space")
+        #expect(reopened.layouts["space"] == store.layouts["space"])
+        #expect(reopened.layouts["space"]?["a"]?.x == 5)
+        #expect(reopened.layouts["space"]?.count == 2)
+    }
+
+    @Test("Applying the replaced positions puts items back")
+    func undo() throws {
+        let library = try Library()
+        let store = library.store()
+        store.load("space")
+        store.place(shapes, in: "space")
+        let original = try #require(store.layouts["space"]?["a"])
+        let previous = store.apply(["a": CanvasPlacement(x: 500, y: 500, width: 90, z: 9)], to: "space")
+        store.apply(previous, to: "space")
+
+        let reopened = library.store()
+        reopened.load("space")
+        let restored = try #require(reopened.layouts["space"]?["a"])
+        #expect(restored.x == original.x && restored.y == original.y && restored.width == original.width)
+    }
+
+    @Test("Edits from two devices are merged, and unknown fields stay")
+    func mergesOtherDevice() throws {
+        let library = try Library()
+        let store = library.store()
+        store.load("space")
+        store.place(shapes, in: "space")
+        let future = Date.now.timeIntervalSince1970 + 60
+        try library.write("""
+        {"version": 1, "theme": "dark", "items": {
+            "b": {"x": 77, "y": 1, "width": 120, "z": 4, "editedAt": \(future), "note": "keep"}}}
+        """)
+
+        store.apply(["a": CanvasPlacement(x: 5, y: 6, width: 300, z: 9)], to: "space")
+        store.load("space")
+        #expect(store.layouts["space"]?["a"]?.x == 5)
+        #expect(store.layouts["space"]?["b"]?.x == 77)
+        let text = try String(contentsOf: library.file, encoding: .utf8)
+        #expect(text.contains("theme") && text.contains("keep"))
+    }
+
+    @Test("An edit replaces a newer one from a device whose clock is ahead")
+    func clockAhead() throws {
+        let library = try Library()
+        let future = Date.now.timeIntervalSince1970 + 3600
+        try library.write("""
+        {"version": 1, "items": {"a": {"x": 1, "y": 1, "width": 100, "z": 1, "editedAt": \(future)}}}
+        """)
+        let store = library.store()
+        store.load("space")
+        store.apply(["a": CanvasPlacement(x: 50, y: 1, width: 100, z: 1)], to: "space")
+        let reopened = library.store()
+        reopened.load("space")
+        #expect(reopened.layouts["space"]?["a"]?.x == 50)
+    }
+
+    @Test("A damaged file is never overwritten", arguments: ["{ not json", #"{"items": [1, 2]}"#])
+    func damagedFile(contents: String) throws {
+        let library = try Library()
+        try library.write(contents)
+        let store = library.store()
+        store.load("space")
+        #expect(store.state(of: "space") == .unreadable)
+        store.place(shapes, in: "space")
+        #expect(store.layouts["space"] == nil)
+        store.apply(["a": CanvasPlacement(x: 5, y: 6, width: 300, z: 9)], to: "space")
+        #expect(try String(contentsOf: library.file, encoding: .utf8) == contents)
+    }
+
+    @Test("A layout still in iCloud is waited for, and an edit made meanwhile is merged later")
+    func placeholder() throws {
+        let library = try Library(isUsingiCloud: true)
+        let placeholder = ICloudFile.placeholderURL(for: library.file)
+        try FileManager.default.createDirectory(
+            at: placeholder.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try Data().write(to: placeholder)
+
+        let store = library.store()
+        store.load("space")
+        #expect(store.state(of: "space") == .waitingForICloud)
+        store.apply(["a": CanvasPlacement(x: 5, y: 6, width: 300, z: 9)], to: "space")
+        #expect(store.hasUnsavedChanges("space"))
+        #expect(!FileManager.default.fileExists(atPath: library.file.path))
+
+        try FileManager.default.removeItem(at: placeholder)
+        try library.write(#"{"version": 1, "items": {"b": {"x": 77, "y": 1, "width": 120, "z": 4, "editedAt": 10}}}"#)
+        store.load("space")
+        #expect(store.state(of: "space") == .ready)
+        #expect(!store.hasUnsavedChanges("space"))
+        let reopened = library.store()
+        reopened.load("space")
+        #expect(reopened.layouts["space"]?["a"]?.x == 5)
+        #expect(reopened.layouts["space"]?["b"]?.x == 77)
+    }
+
+    @Test("Layouts made while iCloud was unavailable join the ones in iCloud")
+    func adoptsLocalLayouts() throws {
+        let local = try Library(), cloud = try Library()
+        try local.write(#"{"items": {"a": {"x": 5, "y": 1, "width": 100, "z": 1, "editedAt": 20}, "b": {"x": 5, "y": 1, "width": 100, "z": 1, "editedAt": 20}}}"#)
+        try cloud.write(#"{"items": {"a": {"x": 9, "y": 1, "width": 100, "z": 1, "editedAt": 30}}}"#)
+        cloud.sidecars.adoptCanvases(from: local.root)
+        let store = cloud.store()
+        store.load("space")
+        #expect(store.layouts["space"]?["a"]?.x == 9)
+        #expect(store.layouts["space"]?["b"]?.x == 5)
+        #expect(!FileManager.default.fileExists(atPath: local.file.path))
+    }
+
+    @Test("Each Space remembers whether it opens as a canvas")
+    func remembersView() throws {
+        let library = try Library()
+        library.store().setShowsCanvas(true, for: "space")
+        #expect(library.store().showsCanvas("space"))
+        #expect(!library.store().showsCanvas("other"))
+    }
+}

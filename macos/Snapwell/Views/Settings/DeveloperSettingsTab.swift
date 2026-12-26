@@ -166,6 +166,8 @@ struct DeveloperSettingsTab: View {
             }
         }
 
+        try? fm.removeItem(at: storage.baseURL.appendingPathComponent("canvas"))
+
         ImageCacheService.shared.clearAll()
 
         let url = Bundle.main.bundleURL

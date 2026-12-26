@@ -54,6 +54,8 @@ final class AppState {
     /// Only the current, visible grid cell may become a close destination, in DetailSplitViewRoot coordinates.
     var detailGridTarget: DetailGridTarget? = nil
     var detailGridViewport: CGRect = .zero
+    /// How far the grid is scrolled, so that pictures can glide from it to the canvas.
+    @ObservationIgnored var gridScrollOffset: CGFloat = 0
     var isSettingsOpen: Bool = false
     var isDraggingFromApp: Bool = false
 
@@ -173,6 +175,12 @@ final class AppState {
         pushUndoBatch(.spaceChange(changes))
         clearRedoStack()
     }
+
+    func pushCanvasBatch(_ previous: CanvasPlacements, spaceId: String) {
+        guard !previous.isEmpty else { return }
+        pushUndoBatch(.canvas(spaceId: spaceId, placements: previous))
+        clearRedoStack()
+    }
 }
 
 struct DeletedItemInfo {
@@ -268,6 +276,8 @@ enum UndoBatch {
     case deletion([DeletedItemInfo])
     case spaceChange([SpaceChangeInfo])
     case spaceDeletion(DeletedSpaceInfo)
+    /// The places that items had on a Space's canvas.
+    case canvas(spaceId: String, placements: CanvasPlacements)
 }
 
 struct ToastMessage: Identifiable {

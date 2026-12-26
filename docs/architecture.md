@@ -10,6 +10,7 @@ All apps read/write the same structure. iOS syncs via iCloud.
 ├── metadata/   (sidecar JSON: {id}.json — same ID as media)
 ├── thumbnails/ (generated: {id}.jpg)
 ├── spaces.json (space definitions + guidance config)
+├── canvas/     (Mac canvas layouts: {spaceId}.json)
 ├── .trash/     (auto-emptied after 30 days)
 └── queue/      (drop folder, imported by the Mac app)
 ```
@@ -74,6 +75,17 @@ in the store.
 changed sidecars on a background thread. Before applying a file it checks that the file is still the one
 it read. File events are ignored while a local change is written, and a sync always follows, so remote
 files that land in between are not missed. Sidecars without an original get four retries.
+
+**Mac canvas**: a Space can be shown as a board (`SpaceCanvasView`) where items are moved and resized.
+`SpaceCanvasStore` holds the layouts and saves them through `MetadataSidecarService` to
+`canvas/{spaceId}.json`. They stay out of `spaces.json` because Mac versions up to 1.1.4 rewrite that
+file without fields they don't know. Each item has its own `editedAt`, and the latest edit wins when
+devices or iCloud conflict versions differ. Positions Snapwell chose have `editedAt` 0, so any edit
+replaces them. Nothing is written until someone moves an item, a file that isn't downloaded is never
+replaced, and a damaged file is left alone. Entries of items that left the Space stay, so that Undo puts
+them back in place. Layouts saved while iCloud was unavailable are merged in at launch. Whether a Space
+opens as a canvas is remembered per Mac. During a drag, `CanvasInteraction` and `CanvasCamera` are read
+only by the views they move, so other cards aren't redrawn. Search results always use the grid.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while
