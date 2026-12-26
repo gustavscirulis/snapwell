@@ -7,6 +7,7 @@ import SwiftData
 enum MigrationService {
 
     private static let migrationKey = "iCloudMigrationComplete_v1"
+    private static let metadataWrittenKey = "iCloudMigrationMetadataWritten_v1"
 
     /// Run migration if needed. Call on app launch before starting SyncWatcher.
     @MainActor
@@ -27,7 +28,10 @@ enum MigrationService {
 
         if hasOldData && hasSwiftDataRecords {
             // Existing Mac app user — move files from App Support to iCloud container
-            guard migrateFromAppSupport(oldBase: oldBase, context: context) else { return }
+            let isRetry = UserDefaults.standard.bool(forKey: metadataWrittenKey)
+            let finished = migrateFromAppSupport(oldBase: oldBase, context: context, isRetry: isRetry)
+            UserDefaults.standard.set(true, forKey: metadataWrittenKey)
+            guard finished else { return }
         }
         // Note: if SwiftData is empty but sidecars exist in iCloud (fresh install or DB reset),
         // SyncWatcher.initialSync handles it asynchronously with UI yielding.
@@ -38,10 +42,11 @@ enum MigrationService {
     // MARK: - Migrate from Application Support
 
     /// Returns false when a file couldn't be moved. The old folders then stay for the next launch.
+    /// A retry only moves files. Other devices may have changed what the first try wrote.
     @MainActor
     static func migrateFromAppSupport(
         oldBase: URL, context: ModelContext, storage: MediaStorageService = .shared,
-        sidecarService: MetadataSidecarService = .shared
+        sidecarService: MetadataSidecarService = .shared, isRetry: Bool = false
     ) -> Bool {
         let fm = FileManager.default
 
@@ -53,6 +58,11 @@ enum MigrationService {
         var migrated = 0
         var failed = 0
         for item in items {
+            let sidecarURL = storage.metadataDir.appendingPathComponent("\(item.id).json")
+            let hasSidecar = ICloudFile.entryURL(for: sidecarURL) != nil
+            // Another device deleted this item since the first try.
+            if isRetry, !hasSidecar { continue }
+
             let oldMediaURL = oldMediaDir.appendingPathComponent(item.filename)
             let newMediaURL = storage.mediaDir.appendingPathComponent(item.filename)
 
@@ -75,15 +85,14 @@ enum MigrationService {
             }
 
             // Write JSON sidecar, unless another device already did
-            let sidecarURL = storage.metadataDir.appendingPathComponent("\(item.id).json")
-            if ICloudFile.entryURL(for: sidecarURL) == nil {
+            if !hasSidecar {
                 sidecarService.writeSidecar(for: item)
             }
             migrated += 1
         }
 
         // Write spaces.json
-        if let spaces = try? context.fetch(FetchDescriptor<Space>()) {
+        if !isRetry, let spaces = try? context.fetch(FetchDescriptor<Space>()) {
             sidecarService.writeSpaces(spaces)
         }
 
