@@ -75,7 +75,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### Both
 
-- [similar-items] See related images and videos from your library in a grid below an item's details in full screen, and open one to keep exploring.
+- [similar-items] See related images and videos from your library, matched by subject and look, in a grid below an item's details in full screen, and open one to keep exploring.
 - [delete-online-only-media] Delete media whose original is only in iCloud, without opening or downloading it first.
 - [trash-retention] Keep deleted media in Trash for the full 30 days, however old the file is.
 - [thumbnail-priority] Load visible iCloud previews first. Settings now separates thumbnail and original downloads and shows estimated storage for each when all file sizes in that category are known.

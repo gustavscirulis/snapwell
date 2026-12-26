@@ -231,6 +231,7 @@ struct MainView: View {
         .onChange(of: appState.searchText) { _, newValue in
             refreshSearchScores(for: newValue)
         }
+        .updatesImageLooks(for: searchService)
         .onChange(of: searchService.generation) { _, _ in
             refreshSearchScores(for: appState.searchText)
         }

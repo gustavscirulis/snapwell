@@ -7,23 +7,6 @@ typealias SimilarItemThumbnail = NSImage
 typealias SimilarItemThumbnail = UIImage
 #endif
 
-enum SimilarItems {
-    static let limit = 8
-
-    /// The closest matches first. Items hidden from All Media only appear beside items they share a Space with.
-    @MainActor
-    static func find(for item: MediaItem, index: SearchIndexService, context: ModelContext) -> [MediaItem] {
-        let ids = index.similarItemIDs(to: item.id)
-        guard !ids.isEmpty else { return [] }
-        let matches = (try? context.fetch(FetchDescriptor<MediaItem>(predicate: #Predicate { ids.contains($0.id) }))) ?? []
-        let byID = Dictionary(matches.map { ($0.id, $0) }) { first, _ in first }
-        let spaceIDs = Set(item.spaces.map(\.id))
-        return Array(ids.lazy.compactMap { byID[$0] }.filter { match in
-            !match.spaces.contains(where: \.hideFromAllMedia) || match.spaces.contains { spaceIDs.contains($0.id) }
-        }.prefix(limit))
-    }
-}
-
 /// Items in the library that resemble the open one. Takes no space when nothing is close enough.
 struct SimilarItemsSection: View {
     let item: MediaItem
@@ -72,6 +55,7 @@ struct SimilarItemsSection: View {
     private struct Request: Equatable {
         let itemID: String
         let indexGeneration: Int
+        let looksRevision: Int
     }
 
     #if os(macOS)
@@ -96,10 +80,14 @@ struct SimilarItemsSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: Request(itemID: item.id, indexGeneration: searchService.generation)) {
+        .task(id: Request(
+            itemID: item.id, indexGeneration: searchService.generation, looksRevision: ImageLooks.shared.revision
+        )) {
             guard !item.isRemoved else { return }
-            let found = SimilarItems.find(for: item, index: searchService, context: modelContext).map(Match.init)
-            if matches != found { matches = found }
+            let found = await SimilarItems.find(for: item, index: searchService, context: modelContext)
+            guard !Task.isCancelled else { return }
+            let updated = found.map(Match.init)
+            if matches != updated { matches = updated }
         }
     }
 
