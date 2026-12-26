@@ -1,0 +1,42 @@
+name: Test cache
+
+# Pull requests can only reuse compiled files saved on main. This compiles; it runs no tests.
+on:
+  push:
+    branches: [main]
+    paths: ['macos/**', 'ios/**', 'Shared/**', 'Tests/**', '.github/workflows/test-cache.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-cache
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    name: Compile ${{ matrix.platform == 'macos' && 'Mac' || 'iPhone' }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos, ios]
+    env:
+      SNAPWELL_COMPILATION_CACHE: .context/compilation-cache
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        if: matrix.platform == 'macos'
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .context/compilation-cache
+          key: compilation-${{ matrix.platform }}-${{ github.sha }}
+          restore-keys: compilation-${{ matrix.platform }}-
+      - run: ./dev.sh test --platform ${{ matrix.platform }} --suite logic --native-only --build-only
