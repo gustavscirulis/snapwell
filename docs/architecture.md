@@ -89,6 +89,9 @@ becomes active. Entries of items that left the Space, and files of deleted Space
 them back in place. Layouts saved while iCloud was unavailable are merged in at launch. Whether a Space
 opens as a canvas is remembered per Mac. During a drag, `CanvasInteraction` and `CanvasCamera` are read
 only by the views they move, so other cards aren't redrawn. Search results always use the grid.
+Tidy Up (`CanvasGeometry.tidied`) finds groups by the gaps between items and fits each into a block in
+place, trying every way to divide groups of up to 12. Its toolbar buttons are in `ContentView`, through
+`CanvasToolbarState`, so that they come before the grid and canvas switch.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while

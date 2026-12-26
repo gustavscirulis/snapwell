@@ -34,6 +34,7 @@ struct ContentView: View {
     @State private var shareAnchorView: NSView?
     @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
     @State private var canvasStore = SpaceCanvasStore.shared
+    @State private var canvasToolbar = CanvasToolbarState()
     /// The Space whose canvas or grid was just switched on, so that its pictures glide there.
     @State private var canvasSwitchSpaceId: String?
     @State private var leavingCanvasSpaceId: String?
@@ -203,6 +204,19 @@ struct ContentView: View {
                 }
             }
             if let spaceId = appState.activeSpaceId, appState.detailItem == nil, !isSearchActive, !filteredItems.isEmpty {
+                // Before the switch, so that it stays under the pointer when these appear.
+                if canvasToolbar.isAvailable, canvasStore.showsCanvas(spaceId) {
+                    if canvasToolbar.showsShowAll {
+                        ToolbarItem(placement: .primaryAction) {
+                            canvasButton("Show All", action: .showAll)
+                                .help("Fit every picture in the window")
+                        }
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        canvasButton("Tidy Up", action: .tidyUp)
+                            .help("Line up the pictures in each group")
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Picker("View", selection: showsCanvas(spaceId)) {
                         Label("Grid", systemImage: "square.grid.2x2").tag(false)
@@ -481,6 +495,7 @@ struct ContentView: View {
                 spaces: spaces,
                 preferredColumnCount: gridColumns.preferredColumnCount,
                 entersFromGrid: canvasSwitchSpaceId == spaceId,
+                toolbar: canvasToolbar,
                 isLeaving: leavingCanvasSpaceId == spaceId,
                 onLeft: { if leavingCanvasSpaceId == spaceId { leavingCanvasSpaceId = nil } },
                 onSelect: openDetail,
@@ -522,6 +537,13 @@ struct ContentView: View {
         appState.detailGridTarget = DetailGridTarget(itemID: id, frame: frame)
         appState.detailHidesSource = true
         appState.detailItem = id
+    }
+
+    private func canvasButton(_ title: String, action: CanvasToolbarState.Action) -> some View {
+        Button { canvasToolbar.requested = action } label: {
+            // The toolbar leaves too little room beside a text label.
+            Text(title).padding(.horizontal, 8)
+        }
     }
 
     private func showsCanvas(_ spaceId: String) -> Binding<Bool> {

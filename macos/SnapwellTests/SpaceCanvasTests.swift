@@ -91,18 +91,88 @@ struct SpaceCanvasGeometryTests {
             == CanvasGeometry.minimumWidth)
     }
 
-    @Test("Tidy Up makes full rows without overlaps or changed shapes", arguments: [1, 5, 40])
-    func tidyUp(count: Int) {
+    @Test("Tidy Up fits one group into a block with straight sides", arguments: [1, 5, 12, 40])
+    func tidyUp(count: Int) throws {
         let shapes = shapes(count)
         var messy = CanvasGeometry.placing(shapes, in: [:])
-        for id in messy.keys { messy[id]?.x *= 0.4 }
-        let tidied = CanvasGeometry.tidied(messy, shapes: shapes, viewAspectRatio: 1.6)
+        for id in messy.keys { messy[id]?.x *= 0.6 }
+        let tidied = CanvasGeometry.tidied(messy, shapes: shapes)
         let rects = Array(CanvasGeometry.rects(tidied, shapes: shapes).values)
         #expect(rects.count == count)
         #expect(!overlaps(rects))
-        let rows = Dictionary(grouping: rects) { $0.minY.rounded() }
-        let ends = rows.values.map { $0.map(\.maxX).max() ?? 0 }
-        #expect((ends.max() ?? 0) - (ends.min() ?? 0) < 1)
+        // Pictures and even gaps fill the block completely.
+        let block = try #require(CanvasGeometry.bounds(rects))
+        let gap = CanvasGeometry.gap
+        let filled = rects.reduce(0) { $0 + ($1.width + gap) * ($1.height + gap) }
+        #expect(abs(filled / ((block.width + gap) * (block.height + gap)) - 1) < 0.001)
+        expectUnchanged(CanvasGeometry.tidied(tidied, shapes: shapes), tidied)
+    }
+
+    @Test("Tidy Up keeps the groups someone made, and where they are")
+    func tidyUpGroups() throws {
+        // Overlapping, loose and uneven groups, as arranged by hand.
+        let groups: [[CGRect]] = [
+            [CGRect(x: 0, y: 250, width: 247, height: 364), CGRect(x: 216, y: 192, width: 239, height: 416),
+             CGRect(x: 473, y: 0, width: 252, height: 250), CGRect(x: 421, y: 330, width: 244, height: 369),
+             CGRect(x: 590, y: 210, width: 221, height: 218)],
+            [CGRect(x: 951, y: 470, width: 239, height: 340), CGRect(x: 1211, y: 470, width: 247, height: 372)],
+            [CGRect(x: 1781, y: 70, width: 390, height: 257), CGRect(x: 2181, y: -68, width: 218, height: 120),
+             CGRect(x: 2264, y: 73, width: 239, height: 135), CGRect(x: 2524, y: -101, width: 252, height: 143),
+             CGRect(x: 2524, y: 112, width: 218, height: 169)],
+            [CGRect(x: -198, y: 1060, width: 229, height: 333), CGRect(x: -26, y: 1003, width: 229, height: 296)],
+            [CGRect(x: 330, y: 1323, width: 198, height: 395), CGRect(x: 548, y: 1274, width: 242, height: 161),
+             CGRect(x: 569, y: 1453, width: 242, height: 364), CGRect(x: 829, y: 1287, width: 216, height: 213)],
+        ]
+        var shapes: [CanvasItemShape] = []
+        var placements: CanvasPlacements = [:]
+        for (group, rects) in groups.enumerated() {
+            for (index, rect) in rects.enumerated() {
+                let id = "\(group)-\(index)"
+                shapes.append(CanvasItemShape(id: id, aspectRatio: rect.width / rect.height))
+                placements[id] = CanvasPlacement(x: rect.minX, y: rect.minY, width: rect.width, z: shapes.count)
+            }
+        }
+        #expect(CanvasGeometry.groups(groups.flatMap { $0 }).map(\.count) == groups.map(\.count))
+
+        let tidied = CanvasGeometry.tidied(placements, shapes: shapes)
+        let rects = CanvasGeometry.rects(tidied, shapes: shapes)
+        #expect(!overlaps(Array(rects.values)))
+        for (group, before) in groups.enumerated() {
+            let after = rects.filter { $0.key.hasPrefix("\(group)-") }.map(\.value)
+            let old = try #require(CanvasGeometry.bounds(before)), new = try #require(CanvasGeometry.bounds(after))
+            #expect(hypot(old.midX - new.midX, old.midY - new.midY) < 150)
+            for (index, rect) in before.enumerated() {
+                let width = try #require(rects["\(group)-\(index)"]).width
+                #expect(width > rect.width * 0.6 && width < rect.width * 1.6)
+            }
+        }
+        expectUnchanged(CanvasGeometry.tidied(tidied, shapes: shapes), tidied)
+    }
+
+    private func expectUnchanged(_ placements: CanvasPlacements, _ expected: CanvasPlacements) {
+        for (id, placement) in placements {
+            guard let before = expected[id] else { Issue.record("Unexpected item"); continue }
+            #expect(abs(placement.x - before.x) < 0.5 && abs(placement.y - before.y) < 0.5)
+            #expect(abs(placement.width - before.width) < 0.5)
+        }
+    }
+
+    @Test("The picture on top is the one under the pointer, also just outside its corner")
+    func hovering() {
+        let rects = [
+            "back": CGRect(x: 0, y: 0, width: 100, height: 100), "front": CGRect(x: 50, y: 50, width: 100, height: 100),
+        ]
+        func hovered(_ x: CGFloat, _ y: CGFloat, current: String? = nil) -> String? {
+            CanvasGeometry.hovered(
+                at: CGPoint(x: x, y: y), rects: rects, order: ["back": 1, "front": 2], current: current, margin: 18
+            )
+        }
+        #expect(hovered(20, 20) == "back")
+        #expect(hovered(75, 75, current: "back") == "front")
+        #expect(hovered(160, 160) == "front")
+        #expect(hovered(110, 40) == "front")
+        #expect(hovered(110, 40, current: "back") == "back")
+        #expect(hovered(200, 200, current: "front") == nil)
     }
 }
 

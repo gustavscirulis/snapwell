@@ -731,8 +731,10 @@ final class SnapwellUITests: XCTestCase {
         XCTAssertGreaterThan(moved.minY, start.minY + 90)
         attachMacWindow("Canvas after moving")
 
-        // The moved picture stays selected, so its corner can be dragged.
+        // The corner grabber shows while the pointer is on the picture.
         let corner = card.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+        corner.hover()
+        attachMacWindow("Canvas with the pointer on a corner")
         corner.click(forDuration: 0.1, thenDragTo: corner.withOffset(CGVector(dx: -120, dy: -90)),
                      withVelocity: .slow, thenHoldForDuration: 0.3)
         waitForStillFrame(card)

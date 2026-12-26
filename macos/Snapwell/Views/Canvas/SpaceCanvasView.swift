@@ -15,6 +15,19 @@ enum CanvasMotion {
     static let swing = Animation.spring(response: 0.5, dampingFraction: 0.6)
 }
 
+/// Connects the window's toolbar to the open canvas. The buttons live in the window's own toolbar,
+/// because one that comes from the canvas would always be placed after the grid and canvas switch.
+@Observable
+@MainActor
+final class CanvasToolbarState {
+    enum Action { case tidyUp, showAll }
+
+    var isAvailable = false
+    var showsShowAll = false
+    /// Set by a button, and cleared by the canvas once it's done.
+    var requested: Action?
+}
+
 /// The move or resize in progress. Each card reads only what concerns it, so dragging one
 /// picture doesn't redraw the others.
 @Observable
@@ -29,6 +42,7 @@ final class CanvasInteraction {
     var resizingId: String?
     var resizedRect: CGRect = .zero
     var selectionRect: CGRect?
+    var hoveredId: String?
 
     @ObservationIgnored var grabPoint: CGPoint = .zero
     @ObservationIgnored var restingRect: CGRect = .zero
@@ -46,6 +60,7 @@ final class CanvasInteraction {
         swing = 0
         resizingId = nil
         selectionRect = nil
+        hoveredId = nil
     }
 }
 
@@ -57,6 +72,7 @@ struct SpaceCanvasView: View {
     let preferredColumnCount: Int
     /// Pictures glide from their places in the grid when someone switches to the canvas.
     let entersFromGrid: Bool
+    let toolbar: CanvasToolbarState
     /// Pictures glide back to the grid, and `onLeft` is called when they are there.
     let isLeaving: Bool
     let onLeft: () -> Void
@@ -91,6 +107,10 @@ struct SpaceCanvasView: View {
         liveItems
             .sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt }
             .map { CanvasItemShape(id: $0.id, aspectRatio: $0.gridAspectRatio) }
+    }
+
+    private var isToolbarAvailable: Bool {
+        appState.detailItem == nil && !isLeaving && store.state(of: spaceId) == .ready
     }
 
     private var placements: CanvasPlacements { store.layouts[spaceId] ?? [:] }
@@ -151,20 +171,15 @@ struct SpaceCanvasView: View {
             if leaving { leave() }
         }
         .onChange(of: appState.detailItem) { updateDetailTarget() }
-        .toolbar {
-            if appState.detailItem == nil, !isLeaving, store.state(of: spaceId) == .ready {
-                if camera.hidesContent {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Show All") {
-                            withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) { camera.fit() }
-                        }
-                        .help("Fit every picture in the window")
-                    }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Tidy Up", action: tidyUp)
-                        .help("Arrange the pictures in neat rows")
-                }
+        .onChange(of: isToolbarAvailable, initial: true) { _, isAvailable in toolbar.isAvailable = isAvailable }
+        .onChange(of: camera.hidesContent, initial: true) { _, hides in toolbar.showsShowAll = hides }
+        .onChange(of: toolbar.requested) { _, action in
+            guard let action else { return }
+            toolbar.requested = nil
+            guard isToolbarAvailable else { return }
+            switch action {
+            case .tidyUp: tidyUp()
+            case .showAll: withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) { camera.fit() }
             }
         }
         .focusedSceneValue(\.canvasCamera, appState.detailItem == nil ? camera : nil)
@@ -178,8 +193,7 @@ struct SpaceCanvasView: View {
         let leans = CanvasGeometry.leans(rects, order: placements.mapValues(\.z))
         let selectedIds = appState.selectedIds
         let heldIds = interaction.heldIds
-        let resizingId = interaction.resizingId
-        let single = resizingId ?? (selectedIds.count == 1 ? selectedIds.first : nil)
+        let single = selectedIds.count == 1 ? selectedIds.first : nil
 
         return Color.clear
             .contentShape(.rect)
@@ -194,7 +208,7 @@ struct SpaceCanvasView: View {
                                 rect: rect,
                                 lean: gridRects == nil && !selectedIds.contains(id) ? leans[id] ?? 0 : 0,
                                 isSelected: selectedIds.contains(id),
-                                showsGrabbers: single == id && gridRects == nil,
+                                canResize: gridRects == nil,
                                 isHidden: appState.detailHidesSource && appState.detailItem == id,
                                 isDeleting: appState.deleteStage(for: id) > 0,
                                 camera: camera,
@@ -208,7 +222,7 @@ struct SpaceCanvasView: View {
                             .simultaneousGesture(TapGesture().onEnded { select(id) })
                             .contextMenu { contextMenu(for: item) }
                             .transition(.opacity)
-                            // The selected picture comes forward, so that its corner can always be reached.
+                            // The selected picture comes forward, so that its corners can always be reached.
                             .zIndex(
                                 Double(placements[id]?.z ?? 0)
                                     + (heldIds.contains(id) ? 2_000_000 : selectedIds.contains(id) ? 1_000_000 : 0)
@@ -231,6 +245,12 @@ struct SpaceCanvasView: View {
             }
             .overlay(alignment: .top) { toolbarFade }
             .opacity(hasOpened ? 1 : 0)
+            .onContinuousHover(coordinateSpace: .named(Self.coordinateSpace)) { phase in
+                switch phase {
+                case .active(let point): hover(at: point)
+                case .ended: hover(at: nil)
+                }
+            }
             .coordinateSpace(.named(Self.coordinateSpace))
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named(DetailCoordinateSpace.splitViewRoot))
@@ -533,12 +553,30 @@ struct SpaceCanvasView: View {
 
     // MARK: - Resizing
 
+    /// Shows the corner grabbers of the picture under the pointer.
+    private func hover(at point: CGPoint?) {
+        // A picture that's being moved or resized keeps them.
+        guard interaction.heldIds.isEmpty, interaction.resizingId == nil else { return }
+        let hovered = point.flatMap { point in
+            CanvasGeometry.hovered(
+                at: camera.toCanvas(point), rects: CanvasGeometry.rects(placements, shapes: shapes),
+                order: placements.mapValues(\.z).merging(appState.selectedIds.map { ($0, Int.max) }) { $1 },
+                current: interaction.hoveredId, margin: CanvasCornerGrabber.size / 2 / camera.zoom
+            )
+        }
+        if hovered != interaction.hoveredId { interaction.hoveredId = hovered }
+    }
+
     private func resizeGesture(_ id: String, corner: CanvasCorner) -> AnyGesture<Void> {
         let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.coordinateSpace))
             .updating($isGestureActive) { _, isActive, _ in isActive = true }
             .onChanged { value in
                 if interaction.resizingId == nil {
                     guard let rect = CanvasGeometry.rects(placements, shapes: shapes)[id] else { return }
+                    if !appState.selectedIds.contains(id) {
+                        appState.selectedIds = [id]
+                        appState.anchorId = id
+                    }
                     interaction.restingRect = rect
                     interaction.grabPoint = camera.toCanvas(value.startLocation)
                     interaction.resizedRect = rect
@@ -601,13 +639,12 @@ struct SpaceCanvasView: View {
     }
 
     private func tidyUp() {
-        let size = camera.viewSize
-        let tidied = CanvasGeometry.tidied(
-            placements, shapes: shapes, viewAspectRatio: size.width / max(1, size.height)
-        )
-        let changes = tidied.filter { $0.value != placements[$0.key] }
+        let changes = CanvasGeometry.tidied(placements, shapes: shapes).filter { id, tidied in
+            guard let current = placements[id] else { return false }
+            return max(abs(tidied.x - current.x), abs(tidied.y - current.y), abs(tidied.width - current.width)) > 0.5
+        }
         withAnimation(CanvasMotion.rearrange(reduced: reduceMotion)) {
-            commit(changes)
+            if !changes.isEmpty { commit(changes) }
             updateBounds()
             camera.fit()
         }
@@ -647,7 +684,7 @@ private struct CanvasItemView: View {
     let rect: CGRect
     let lean: Double
     let isSelected: Bool
-    let showsGrabbers: Bool
+    let canResize: Bool
     let isHidden: Bool
     let isDeleting: Bool
     let camera: CanvasCamera
@@ -661,6 +698,7 @@ private struct CanvasItemView: View {
     var body: some View {
         let isHeld = interaction.heldIds.contains(item.id)
         let isResizing = interaction.resizingId == item.id
+        let showsGrabbers = canResize && !isHeld && !isHidden && (isResizing || interaction.hoveredId == item.id)
         let rect = isResizing ? interaction.resizedRect : rect
         let translation: CGSize = !isHeld ? .zero
             : interaction.anchorId == item.id ? interaction.translation : interaction.trailingTranslation
@@ -670,17 +708,20 @@ private struct CanvasItemView: View {
             camera: camera, frame: rect, onOpen: onOpen, onResize: onResize
         )
         .overlay {
-            if showsGrabbers, !isHeld, !isHidden {
-                ForEach(CanvasCorner.allCases, id: \.self) { corner in
-                    CanvasCornerGrabber(
-                        corner: corner, cornerRadius: CanvasCardView.cornerRadius(width: rect.width),
-                        camera: camera, isResizing: isResizing
-                    )
-                    .position(x: corner.isLeading ? 0 : rect.width, y: corner.isTop ? 0 : rect.height)
-                    .highPriorityGesture(resizeGesture(corner))
+            ZStack {
+                if showsGrabbers {
+                    ForEach(CanvasCorner.allCases, id: \.self) { corner in
+                        CanvasCornerGrabber(
+                            corner: corner, cornerRadius: CanvasCardView.cornerRadius(width: rect.width),
+                            camera: camera, isResizing: isResizing
+                        )
+                        .position(x: corner.isLeading ? 0 : rect.width, y: corner.isTop ? 0 : rect.height)
+                        .highPriorityGesture(resizeGesture(corner))
+                    }
+                    .transition(.opacity)
                 }
-                .transition(.opacity)
             }
+            .animation(.easeOut(duration: 0.15), value: showsGrabbers)
         }
         .rotationEffect(.degrees(isHeld ? interaction.swing : reduceMotion ? 0 : lean))
         .scaleEffect(isDeleting ? DeleteAnim.targetScale : 1)

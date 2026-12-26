@@ -267,8 +267,10 @@ private struct CanvasDetailReader: View {
     }
 }
 
-/// The curved grabber that hugs a corner of the selected picture.
+/// The curved grabber that hugs a corner of the picture under the pointer.
 struct CanvasCornerGrabber: View {
+    static let size: CGFloat = 36
+
     let corner: CanvasCorner
     let cornerRadius: CGFloat
     let camera: CanvasCamera
@@ -293,7 +295,7 @@ struct CanvasCornerGrabber: View {
             .stroke(.white, style: StrokeStyle(lineWidth: isActive ? 6 : 4.5, lineCap: .round))
             .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
             .opacity(isVisible ? 1 : 0)
-            .frame(width: 36, height: 36)
+            .frame(width: Self.size, height: Self.size)
             .contentShape(.rect)
             .pointerStyle(.frameResize(position: pointerPosition))
             .onHover { isHovered = $0 }
