@@ -46,13 +46,8 @@ struct DetailMetadataSection: View {
         VStack(alignment: .leading, spacing: 0) {
             switch phase {
             case .analyzing:
-                Text("Analyzing…")
-                    .font(.title3.weight(.semibold))
-                    .shimmer()
+                AnalysisPlaceholder(titleFont: .title3.weight(.semibold), tagHeight: 36)
                     .transition(.analysisDetail(0, reduceMotion: reduceMotion))
-                AnalysisPlaceholder(tagHeight: 36)
-                    .padding(.top, 18)
-                    .transition(.analysisDetail(1, reduceMotion: reduceMotion))
             case .failed:
                 Text(item.analysisFailureTitle)
                     .font(.title3.weight(.semibold))
@@ -65,7 +60,7 @@ struct DetailMetadataSection: View {
                 if phase == .updating {
                     Text("Updating…")
                         .font(.footnote.weight(.medium))
-                        .shimmer()
+                        .sweep()
                         .padding(.bottom, 8)
                         .transition(.opacity)
                 }

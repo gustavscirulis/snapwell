@@ -49,9 +49,6 @@ extension AIProvider {
 
 /// A bright band that sweeps left to right. It starts and ends outside the view, so the loop is invisible.
 private struct Shimmer: ViewModifier {
-    let color: Color
-    let base: Double
-    let peak: Double
     let still: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -61,7 +58,7 @@ private struct Shimmer: ViewModifier {
 
     func body(content: Content) -> some View {
         if reduceMotion {
-            content.foregroundStyle(color.opacity(still))
+            content.foregroundStyle(.white.opacity(still))
         } else {
             TimelineView(.animation) { timeline in
                 let progress = timeline.date.timeIntervalSinceReferenceDate
@@ -69,7 +66,7 @@ private struct Shimmer: ViewModifier {
                 let phase = Self.range.lowerBound + progress * (Self.range.upperBound - Self.range.lowerBound)
                 content.foregroundStyle(
                     .linearGradient(
-                        colors: [color.opacity(base), color.opacity(peak), color.opacity(base)],
+                        colors: [.white.opacity(0.5), .white, .white.opacity(0.5)],
                         startPoint: UnitPoint(x: phase - Self.halfBand, y: 0.5),
                         endPoint: UnitPoint(x: phase + Self.halfBand, y: 0.5)
                     )
@@ -80,9 +77,43 @@ private struct Shimmer: ViewModifier {
 }
 
 extension View {
-    func shimmer(_ color: Color = .primary, base: Double = 0.5, peak: Double = 1, still: Double = 0.7) -> some View {
-        modifier(Shimmer(color: color, base: base, peak: peak, still: still))
+    /// For small labels over media.
+    func shimmer(still: Double = 0.7) -> some View {
+        modifier(Shimmer(still: still))
     }
+}
+
+/// One soft band of light that crosses a whole group, so everything in it lights up together.
+private struct Sweep: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let cycle = 2.4
+    private static let halfBand = 0.35
+
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content.opacity(0.75)
+        } else {
+            content.mask {
+                TimelineView(.animation) { timeline in
+                    let progress = timeline.date.timeIntervalSinceReferenceDate
+                        .truncatingRemainder(dividingBy: Self.cycle) / Self.cycle
+                    let center = -Self.halfBand + progress * (1 + 2 * Self.halfBand)
+                    LinearGradient(
+                        colors: [.black.opacity(0.55), .black, .black.opacity(0.55)],
+                        startPoint: UnitPoint(x: center - Self.halfBand, y: 0.5),
+                        endPoint: UnitPoint(x: center + Self.halfBand, y: 0.5)
+                    )
+                }
+                // Room for letters that reach outside their line.
+                .padding(-4)
+            }
+        }
+    }
+}
+
+extension View {
+    func sweep() -> some View { modifier(Sweep()) }
 }
 
 // MARK: - Details
@@ -98,11 +129,26 @@ extension AnyTransition {
     }
 }
 
-/// Stands in for the description and tags during the first analysis.
+/// Stands in for the title, description and tags during the first analysis.
 struct AnalysisPlaceholder: View {
+    let titleFont: Font
+    var tracking: CGFloat = 0
     let tagHeight: CGFloat
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Text("Analyzing…")
+                .font(titleFont)
+                .tracking(tracking)
+                .foregroundStyle(.primary.opacity(0.85))
+                .accessibilityIdentifier("detail-metadata-title")
+            shapes
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sweep()
+    }
+
+    private var shapes: some View {
         VStack(alignment: .leading, spacing: 12) {
             line(0.94)
             line(0.61)
@@ -115,7 +161,7 @@ struct AnalysisPlaceholder: View {
             }
             .padding(.top, 14)
         }
-        .shimmer(base: 0.08, peak: 0.19, still: 0.1)
+        .foregroundStyle(.primary.opacity(0.14))
         .accessibilityHidden(true)
     }
 

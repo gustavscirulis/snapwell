@@ -358,6 +358,6 @@ struct ShimmerText: View {
     var body: some View {
         Text(text)
             .font(.caption2)
-            .shimmer(.white)
+            .shimmer()
     }
 }

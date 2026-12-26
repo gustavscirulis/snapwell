@@ -1094,16 +1094,17 @@ struct DetailMetadataSection: View {
 
     private var narrative: some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading
-                .font(.system(size: compact ? 26 : 30, weight: .semibold))
-                .tracking(-0.7)
-                .fixedSize(horizontal: false, vertical: true)
+            if phase != .analyzing {
+                heading
+                    .font(titleFont)
+                    .tracking(-0.7)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             switch phase {
             case .analyzing:
-                AnalysisPlaceholder(tagHeight: 29)
-                    .padding(.top, 24)
-                    .transition(.analysisDetail(1, reduceMotion: reduceMotion))
+                AnalysisPlaceholder(titleFont: titleFont, tracking: -0.7, tagHeight: 29)
+                    .transition(.analysisDetail(0, reduceMotion: reduceMotion))
             case .failed:
                 AnalysisFailure(message: item.analysisError ?? "", onRetry: onRetryAnalysis)
                     .padding(.top, 16)
@@ -1161,20 +1162,16 @@ struct DetailMetadataSection: View {
     }
 
     private var phase: AnalysisPhase { item.analysisPhase }
+    private var titleFont: Font { .system(size: compact ? 26 : 30, weight: .semibold) }
 
     @ViewBuilder
     private var heading: some View {
         switch phase {
-        case .analyzing:
-            Text("Analyzing…")
-                .accessibilityIdentifier("detail-metadata-title")
-                .shimmer()
-                .transition(.analysisDetail(0, reduceMotion: reduceMotion))
         case .failed:
             Text(item.analysisFailureTitle)
                 .accessibilityIdentifier("detail-metadata-title")
                 .transition(.analysisDetail(0, reduceMotion: reduceMotion))
-        case .idle, .updating, .updateFailed:
+        case .idle, .analyzing, .updating, .updateFailed:
             // A title that leaves no room keeps its line breaks, and the label goes in the gap below it.
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
@@ -1290,7 +1287,7 @@ struct DetailMetadataSection: View {
                 .font(.system(size: 13, weight: .medium))
                 .tracking(0)
                 .fixedSize()
-                .shimmer()
+                .sweep()
                 .transition(.opacity)
         }
     }
