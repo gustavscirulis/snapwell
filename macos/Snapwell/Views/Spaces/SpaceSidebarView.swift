@@ -11,6 +11,9 @@ struct SpaceSidebarView: View {
     let onChangeSpaceMembership: (Set<String>, SpaceMembershipAction) -> Void
     let onToggleHideFromAllMedia: (String) -> Void
     let onSetSpaceSymbol: (String, String) -> Void
+    let onFillAutomatically: (Space) -> Void
+
+    @State private var filler = SpaceFiller.shared
 
     @State private var editingSpaceId: String?
     @State private var editName: String = ""
@@ -120,13 +123,25 @@ struct SpaceSidebarView: View {
             }
         } else {
             Label {
-                Text(space.name)
+                HStack(spacing: 4) {
+                    Text(space.name)
+                    Spacer(minLength: 0)
+                    if filler.progress[space.id] != nil {
+                        ProgressView().controlSize(.mini)
+                    } else if filler.store.isActive(space.id) {
+                        Image(systemName: "sparkles")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .help("Fills automatically")
+                    }
+                }
             } icon: {
                 Image(systemName: space.symbolName ?? SpaceSymbolCatalog.fallbackName)
                     .accessibilityHidden(true)
             }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(space.name)
+                .accessibilityHint(filler.store.isActive(space.id) ? "Fills automatically" : "")
                 .accessibilityValue(space.symbolName ?? SpaceSymbolCatalog.fallbackName)
                 .accessibilityIdentifier("space-row-\(space.id)")
                 .contextMenu {
@@ -134,6 +149,11 @@ struct SpaceSidebarView: View {
                         iconPickerSpace = space
                     } label: {
                         Label("Change Icon…", systemImage: "square.grid.2x2")
+                    }
+                    Button {
+                        onFillAutomatically(space)
+                    } label: {
+                        Label("Fill Automatically…", systemImage: "sparkles")
                     }
                     Button {
                         editName = space.name

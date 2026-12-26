@@ -11,6 +11,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
+- [mac-fill-spaces] Describe what belongs in a Space, and Snapwell keeps it filled with matching items from your library and new imports. Choose Fill Automatically from the Space's menu. It's off until you turn it on, and anything you add or remove yourself stays that way.
 - [mac-grid-deleted-item] Fix a crash in the grid when an item is deleted while the grid is being drawn.
 - [space-canvas] Switch a Space from the grid to a canvas, where you can move and resize images freely. Tidy Up lines up the images in each group you've made, and layouts sync between your Macs.
 - [browser-full-page-capture] Save the full height of any web page to Snapwell with one click in Chrome or Dia, together with its link. Add it in Settings > Browser. (Hidden until the extension is in the Chrome Web Store.)
@@ -50,6 +51,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
+- [ios-fill-spaces] Describe what belongs in a Space, and Snapwell keeps it filled with matching items from your library and new imports. Choose Fill Automatically from the Space's menu. It's off until you turn it on, and anything you add or remove yourself stays that way.
 - [ios-space-canvas] Arrange a Space on a canvas on your iPhone too. Hold an image to move it, resize the selected one from its corner, and pinch to zoom. Layouts are shared with your Mac.
 - [search-close-words-ios] Find items with singular and plural words, and rank items where your words appear together or match in meaning first.
 - [ios-delete-during-analysis] Delete an item during analysis without leaving its details behind.

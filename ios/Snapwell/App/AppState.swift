@@ -99,6 +99,8 @@ final class AppState {
     var shareItem: URL?
     var activeNudge: Nudge?
     var showAISettings = false
+    /// The Space whose description is being edited.
+    var describedSpaceId: String?
     var opensAISettingsAfterNudge = false
 
     func dismissAPIKeyNudgeIfConfigured(isConfigured: Bool) {

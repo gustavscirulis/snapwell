@@ -8,6 +8,7 @@ struct EmptyStateView: View {
 
     var mode: Mode = .appLevel
     var isDragTargeted: Bool = false
+    var fillAutomatically: (() -> Void)?
 
     // Random-looking heights for skeleton placeholders
     private let skeletonHeights: [CGFloat] = [
@@ -66,6 +67,11 @@ struct EmptyStateView: View {
                         .controlSize(.large)
                     }
 
+                    if mode == .spaceLevel, let fillAutomatically {
+                        Button("Fill Automatically…", systemImage: "sparkles", action: fillAutomatically)
+                            .controlSize(.large)
+                    }
+
                     if mode == .appLevel, !AIProvider.hasAnyAIConfiguration {
                         VStack(spacing: 12) {
                             Divider()
@@ -89,7 +95,7 @@ struct EmptyStateView: View {
                                 .stroke(isDragTargeted ? Color.snapAccent : Color(nsColor: .separatorColor), lineWidth: isDragTargeted ? 2 : 1)
                         )
                 )
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: mode == .spaceLevel ? .contain : .combine)
             }
         }
     }

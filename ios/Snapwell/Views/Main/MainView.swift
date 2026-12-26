@@ -134,6 +134,10 @@ struct MainView: View {
                 .environment(appState)
                 .presentationDetents([.large])
         }
+        .sheet(item: Binding(
+            get: { spaces.first { $0.id == appState.describedSpaceId } },
+            set: { appState.describedSpaceId = $0?.id }
+        )) { SpaceFillSheet(space: $0) }
         .sheet(isPresented: Binding(
             get: { appState.shareItem != nil },
             set: { if !$0 { appState.shareItem = nil } }
@@ -910,6 +914,9 @@ struct MainView: View {
             SpaceCanvasStore.shared.adoptLayouts(from: fileSystem.localStorageURL)
         }
         SpaceCanvasStore.shared.saveUnsavedEdits()
+        if fileSystem.isUsingiCloud {
+            SpaceFiller.shared.store.adoptRules(from: fileSystem.localStorageURL)
+        }
 
         let ownedIDs = analysisCoordinator.activeAndPendingIDs
         if let count = try? AnalysisRecovery.clearStaleFlags(in: modelContext, ownedIDs: ownedIDs), count > 0 {
@@ -933,6 +940,7 @@ struct MainView: View {
         )
 
         analysisCoordinator.analyzeUnanalyzed(allItems: allItems)
+        SpaceFiller.shared.update(.current(context: modelContext, keySyncService: keySyncService))
 
         Task { await evaluateNudges() }
 
@@ -993,6 +1001,7 @@ struct MainView: View {
               !appState.showPhotosPicker,
               !appState.showFilesPicker,
               !appState.showAISettings,
+              appState.describedSpaceId == nil,
               !appState.isImporting
         else { return }
 

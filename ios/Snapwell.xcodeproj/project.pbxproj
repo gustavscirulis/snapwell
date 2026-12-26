@@ -7,6 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B5BCA97214A2BD07896FA3D7 /* SpaceFillFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 351D6DF60751AB6B1135665E /* SpaceFillFiles.swift */; };
+		3B548837083450E66EF22942 /* SpaceFillRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = B35683C13AF5199DDC5B9D62 /* SpaceFillRules.swift */; };
+		BB73A17F06D370507C769379 /* SpaceFillStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5375274875F2499358664C28 /* SpaceFillStatus.swift */; };
+		10D95A603A07E8ADFCB20A43 /* SpaceFillStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D01C5181D44A2E76A2EF23D0 /* SpaceFillStore.swift */; };
+		F6835DD34D49B32F79B99750 /* SpaceFiller.swift in Sources */ = {isa = PBXBuildFile; fileRef = E66700B2489E4EFE5952434F /* SpaceFiller.swift */; };
+		72366AE0A80484F3593BAD0C /* SpaceMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B408EBA42A1FDE69F404CBF /* SpaceMatcher.swift */; };
+		6CAABBFB949716457970F11E /* SpaceFillLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 887D5EC11D73B7ACE7DD38C3 /* SpaceFillLibrary.swift */; };
+		F104028623FF7EB979654E91 /* SpaceFillSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120F541E13F35682FF52042C /* SpaceFillSheet.swift */; };
+		5D4A8CB8AAE8E3A942A6F8F2 /* SpaceFillTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66EE702E2C82D371BDD0DF9E /* SpaceFillTests.swift */; };
 		812A579F434C4546A932F09B /* EmbeddedVideoMetadataBackfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F09C /* EmbeddedVideoMetadataBackfill.swift */; };
 		812A579F434C4546A932F099 /* embedded-quicktime.mov in Resources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F09A /* embedded-quicktime.mov */; };
 		812A579F434C4546A932F097 /* embedded-keyed.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F098 /* embedded-keyed.mp4 */; };
@@ -164,6 +173,15 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		351D6DF60751AB6B1135665E /* SpaceFillFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillFiles.swift; sourceTree = "<group>"; };
+		B35683C13AF5199DDC5B9D62 /* SpaceFillRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillRules.swift; sourceTree = "<group>"; };
+		5375274875F2499358664C28 /* SpaceFillStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillStatus.swift; sourceTree = "<group>"; };
+		D01C5181D44A2E76A2EF23D0 /* SpaceFillStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillStore.swift; sourceTree = "<group>"; };
+		E66700B2489E4EFE5952434F /* SpaceFiller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFiller.swift; sourceTree = "<group>"; };
+		1B408EBA42A1FDE69F404CBF /* SpaceMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceMatcher.swift; sourceTree = "<group>"; };
+		887D5EC11D73B7ACE7DD38C3 /* SpaceFillLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillLibrary.swift; sourceTree = "<group>"; };
+		120F541E13F35682FF52042C /* SpaceFillSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillSheet.swift; sourceTree = "<group>"; };
+		66EE702E2C82D371BDD0DF9E /* SpaceFillTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Tests/Compatibility/SpaceFillTests.swift"; sourceTree = SOURCE_ROOT; };
 		812A579F434C4546A932F09C /* EmbeddedVideoMetadataBackfill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/EmbeddedVideoMetadataBackfill.swift"; sourceTree = SOURCE_ROOT; };
 		812A579F434C4546A932F09A /* embedded-quicktime.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "../Tests/Fixtures/embedded-quicktime.mov"; sourceTree = SOURCE_ROOT; };
 		812A579F434C4546A932F098 /* embedded-keyed.mp4 */ = {isa = PBXFileReference; lastKnownFileType = video.mpeg4; path = "../Tests/Fixtures/embedded-keyed.mp4"; sourceTree = SOURCE_ROOT; };
@@ -396,6 +414,7 @@
 				881273AA5B2F4E6B8F63FD04 /* LibraryShuffleToggle.swift */,
 				20A1E449B5FE4638902E15EE /* LibraryShufflePreferences.swift */,
 				CCCE124AE66E44C1A8034405 /* GridColumnPreferencesTests.swift */,
+				66EE702E2C82D371BDD0DF9E /* SpaceFillTests.swift */,
 				3B358F3CE981491C9A9E6988 /* GridColumnChooser.swift */,
 				4D5F16FFE8F75ADEA0CA9858 /* LibraryDownloadSettings.swift */,
 				6ED452A29B884883A45B60E7 /* GIFPlayback.swift */,
@@ -422,6 +441,7 @@
 				DF78BAEC765CE1C4866FA058 /* AutomationFixtures.swift */,
 				8CD1AF2521D1D60CDF001ADC /* AutomationEnvironment.swift */,
 				FDCF00F9737BEE9C88C07132 /* Shared Canvas */,
+				18187B160BB3FFF5305641CC /* Shared SpaceFill */,
 				F500000001 /* Shared Sync */,
 				E100000002 /* Snapwell */,
 				A0E9D3D12F7328AC00E35403 /* ShareExtension */,
@@ -442,6 +462,20 @@
 			);
 			name = "Shared Canvas";
 			path = ../Shared/Canvas;
+			sourceTree = "<group>";
+		};
+		18187B160BB3FFF5305641CC /* Shared SpaceFill */ = {
+			isa = PBXGroup;
+			children = (
+				351D6DF60751AB6B1135665E /* SpaceFillFiles.swift */,
+				B35683C13AF5199DDC5B9D62 /* SpaceFillRules.swift */,
+				5375274875F2499358664C28 /* SpaceFillStatus.swift */,
+				D01C5181D44A2E76A2EF23D0 /* SpaceFillStore.swift */,
+				E66700B2489E4EFE5952434F /* SpaceFiller.swift */,
+				1B408EBA42A1FDE69F404CBF /* SpaceMatcher.swift */,
+			);
+			name = "Shared SpaceFill";
+			path = ../Shared/SpaceFill;
 			sourceTree = "<group>";
 		};
 		F500000001 /* Shared Sync */ = {
@@ -514,6 +548,7 @@
 				B100000025 /* ShareImportService.swift */,
 				FC24EBA6AD6068C4ADA26030 /* SyncService.swift */,
 				69D7FFC8A6B4DB941F0F5C21 /* SpaceCanvasLibrary.swift */,
+				887D5EC11D73B7ACE7DD38C3 /* SpaceFillLibrary.swift */,
 				B100000008 /* ThumbnailCache.swift */,
 				B100000031 /* ImageImportService.swift */,
 				B100000033 /* MediaDeleteService.swift */,
@@ -614,6 +649,7 @@
 			children = (
 				B100000052 /* SpaceCardView.swift */,
 				B100000053 /* SpaceDetailView.swift */,
+				120F541E13F35682FF52042C /* SpaceFillSheet.swift */,
 				75AF61BF0D54CE3334FFCBBA /* SpaceCanvasView.swift */,
 				B165F93CF95E3FB4BA836FC5 /* CanvasCardView.swift */,
 				E3AC3F0D9A7A28F9594F3050 /* CanvasTouchView.swift */,
@@ -779,6 +815,7 @@
 				A11E00000000000000000002 /* AppearanceModeTests.swift in Sources */,
 				BE74209396FD4816A2277F8A /* LibraryShufflePreferencesTests.swift in Sources */,
 				729EE96DFD6A4FBD88F6A354 /* GridColumnPreferencesTests.swift in Sources */,
+				5D4A8CB8AAE8E3A942A6F8F2 /* SpaceFillTests.swift in Sources */,
 				A90000000000000000000002 /* LocalMigrationIntegrationTests.swift in Sources */,
 				9D2C4594C2F90E87240AF564 /* ShareHandoffIntegrationTests.swift in Sources */,
 				8CC1DA5D2EB161CF45A1E211 /* ShareStagingTests.swift in Sources */,
@@ -856,6 +893,14 @@
 				A100000052 /* SpaceCardView.swift in Sources */,
 				A100000053 /* SpaceDetailView.swift in Sources */,
 				33B3B74565EB6683A5D252D3 /* SpaceCanvasLibrary.swift in Sources */,
+				F104028623FF7EB979654E91 /* SpaceFillSheet.swift in Sources */,
+				6CAABBFB949716457970F11E /* SpaceFillLibrary.swift in Sources */,
+				72366AE0A80484F3593BAD0C /* SpaceMatcher.swift in Sources */,
+				F6835DD34D49B32F79B99750 /* SpaceFiller.swift in Sources */,
+				10D95A603A07E8ADFCB20A43 /* SpaceFillStore.swift in Sources */,
+				BB73A17F06D370507C769379 /* SpaceFillStatus.swift in Sources */,
+				3B548837083450E66EF22942 /* SpaceFillRules.swift in Sources */,
+				B5BCA97214A2BD07896FA3D7 /* SpaceFillFiles.swift in Sources */,
 				7BFEA2D5A603195CAF2CFC31 /* CanvasTouchView.swift in Sources */,
 				ED07281EF0A0368DB3400610 /* CanvasCardView.swift in Sources */,
 				37930BA9319F68ECC88FE117 /* SpaceCanvasView.swift in Sources */,

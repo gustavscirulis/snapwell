@@ -34,6 +34,10 @@ struct ContentView: View {
     @State private var shareAnchorView: NSView?
     @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
     @State private var canvasStore = SpaceCanvasStore.shared
+    @State private var spaceFiller = SpaceFiller.shared
+    @State private var spaceFillerObserverID = UUID()
+    /// The Space whose description is being edited.
+    @State private var describedSpace: Space?
     @State private var canvasToolbar = CanvasToolbarState()
     /// The Space whose canvas or grid was just switched on, so that its pictures glide there.
     @State private var canvasSwitchSpaceId: String?
@@ -108,7 +112,8 @@ struct ContentView: View {
                 onReorderSpaces: reorderSpaces,
                 onChangeSpaceMembership: updateSpaceMembership,
                 onToggleHideFromAllMedia: toggleHideFromAllMedia,
-                onSetSpaceSymbol: setSpaceSymbol
+                onSetSpaceSymbol: setSpaceSymbol,
+                onFillAutomatically: { describedSpace = $0 }
             )
         } detail: {
             ZStack {
@@ -304,6 +309,7 @@ struct ContentView: View {
                 .presentationBackground(Color.snapCard)
             }
         }
+        .sheet(item: $describedSpace) { SpaceFillSheet(space: $0) }
         .alert("Analysis Failed", isPresented: Binding(
             get: { importService.analysisAlertError != nil },
             set: { if !$0 { importService.analysisAlertError = nil } }
@@ -384,6 +390,11 @@ struct ContentView: View {
                 iCloudDownloadManager.shared.downloadAll()
             }
 
+            spaceFiller.changeObservers[spaceFillerObserverID] = { isStarting in
+                if isStarting { syncWatcher.beginLocalChange() } else { syncWatcher.endLocalChange() }
+            }
+            updateFilledSpaces()
+
             await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext)
         }
         .task {
@@ -396,6 +407,7 @@ struct ContentView: View {
                 PageCaptureInbox.shared.start(context: modelContext)
                 PageCaptureServer.shared.update()
                 backfillSpaceIcons()
+                updateFilledSpaces()
                 // A long backlog must not hold up the next time the app is activated.
                 Task { await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext) }
             }
@@ -410,6 +422,7 @@ struct ContentView: View {
                 guard !Task.isCancelled else { return }
                 searchService.buildIndex(items: allItems)
                 searchService.buildEmbeddingsInBackground(items: allItems)
+                updateFilledSpaces()
             }
         }
         .task {
@@ -419,7 +432,10 @@ struct ContentView: View {
                 searchService.addToIndex(item: item)
             }
         }
-        .onDisappear { LibraryBridgeService.windowSyncs[bridgeSyncID] = nil }
+        .onDisappear {
+            LibraryBridgeService.windowSyncs[bridgeSyncID] = nil
+            spaceFiller.changeObservers[spaceFillerObserverID] = nil
+        }
         .onReceive(NotificationCenter.default.publisher(for: .libraryBridgeChangedSpaces)) { notification in
             handleSpacesChangedByAIApp(notification.object as? [LibraryBridgeSpaceChange] ?? [])
         }
@@ -489,7 +505,10 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if items.isEmpty && appState.activeSpaceId != nil {
-            EmptyStateView(mode: .spaceLevel, isDragTargeted: isDragTargeted)
+            EmptyStateView(
+                mode: .spaceLevel, isDragTargeted: isDragTargeted,
+                fillAutomatically: { describedSpace = spaces.first { $0.id == appState.activeSpaceId } }
+            )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let spaceId = appState.activeSpaceId, !isSearchActive,
                   canvasStore.showsCanvas(spaceId) || leavingCanvasSpaceId == spaceId {
@@ -1181,6 +1200,12 @@ struct ContentView: View {
               let space = spaces.first(where: { $0.id == id }) else { return }
         spaceIconCoordinator.cancel(spaceID: id)
         persistSpaceSymbol(symbolName, isManual: true, for: space)
+    }
+
+    /// Only after the first sync, because before it the store can be out of date.
+    private func updateFilledSpaces() {
+        guard spaceFiller.changeObservers[spaceFillerObserverID] != nil else { return }
+        spaceFiller.update(.current(context: modelContext))
     }
 
     private func backfillSpaceIcons() {

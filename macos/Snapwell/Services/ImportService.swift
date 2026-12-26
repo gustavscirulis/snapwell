@@ -335,6 +335,7 @@ final class ImportService {
             context.saveOrLog()
             sidecarService.writeAnalysis(for: item)
             NotificationCenter.default.post(name: .searchIndexItemChanged, object: nil, userInfo: ["itemId": item.id])
+            SpaceFiller.shared.itemAnalyzed(item.id)
             return true
         } catch {
             guard !item.isRemoved else { return true }
