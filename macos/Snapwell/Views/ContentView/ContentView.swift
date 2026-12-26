@@ -333,11 +333,8 @@ struct ContentView: View {
                 Task {
                     let descriptor = FetchDescriptor<MediaItem>()
                     guard let items = try? modelContext.fetch(descriptor) else { return }
-                    let newItems = items.filter { ids.contains($0.id) }
-                    for item in newItems {
-                        let success = await importService.analyzeItem(item, context: modelContext)
-                        if !success { break }
-                    }
+                    await importService.analyzeUnanalyzedItems(
+                        from: items.filter { ids.contains($0.id) }, context: modelContext)
                 }
             }
 
@@ -358,7 +355,8 @@ struct ContentView: View {
                 await syncWatcher.resyncFromDisk()
                 ImportQueue.shared.scan(context: modelContext)
                 backfillSpaceIcons()
-                await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext)
+                // A long backlog must not hold up the next time the app is activated.
+                Task { await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext) }
             }
         }
         .onChange(of: allItems.count) { _, _ in
@@ -367,6 +365,7 @@ struct ContentView: View {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled else { return }
                 searchService.buildIndex(items: allItems)
+                searchService.buildEmbeddingsInBackground(items: allItems)
             }
         }
         .task {
@@ -786,6 +785,7 @@ struct ContentView: View {
         for item in items {
             do {
                 try MediaStorageService.shared.moveToTrash(filename: item.filename, id: item.id)
+                ImportService.cancelAnalysis(of: item.id)
                 trashed.append(DeletedItemInfo.snapshot(of: item))
                 MetadataSidecarService.shared.discardPendingEdit(id: item.id)
                 modelContext.delete(item)
@@ -927,6 +927,7 @@ struct ContentView: View {
         for item in items {
             do {
                 try MediaStorageService.shared.moveToTrash(filename: item.filename, id: item.id)
+                ImportService.cancelAnalysis(of: item.id)
                 trashed.append(DeletedItemInfo.snapshot(of: item))
                 MetadataSidecarService.shared.discardPendingEdit(id: item.id)
                 modelContext.delete(item)
@@ -1185,7 +1186,8 @@ struct ContentView: View {
             Task {
                 await importService.analyzeItem(
                     item, context: modelContext,
-                    downloadIfNeeded: MediaStorageService.shared.keepsOriginalsDownloaded
+                    downloadIfNeeded: MediaStorageService.shared.keepsOriginalsDownloaded,
+                    repeatIfBusy: true
                 )
             }
         }
@@ -1211,7 +1213,8 @@ struct ContentView: View {
             for item in items {
                 let success = await importService.analyzeItem(
                     item, context: modelContext,
-                    downloadIfNeeded: MediaStorageService.shared.keepsOriginalsDownloaded
+                    downloadIfNeeded: MediaStorageService.shared.keepsOriginalsDownloaded,
+                    repeatIfBusy: true
                 )
                 if !success { break }
             }

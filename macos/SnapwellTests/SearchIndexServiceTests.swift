@@ -113,6 +113,56 @@ struct SearchIndexServiceTests {
         return item
     }
 
+    @Test("Plurals and singulars find each other")
+    func searchPlurals() throws {
+        let container = try TestContainer.create()
+        let one = makeItem(id: "one", summary: "Category", context: "Box", patterns: ["Button"], container: container)
+        let many = makeItem(id: "many", summary: "Categories", context: "Boxes", patterns: ["Buttons"], container: container)
+        let service = SearchIndexService()
+        service.buildIndex(items: [one, many])
+
+        for query in ["button", "buttons", "category", "categories", "box", "boxes"] {
+            #expect(Set(service.search(query: query).map(\.itemId)) == ["one", "many"], "\(query)")
+        }
+        #expect(["glass", "status", "analysis", "news"].allSatisfy { SearchIndexService.singular($0) == $0 })
+    }
+
+    @Test("Words used together rank above the same words apart")
+    func searchRanksPhrases() throws {
+        let container = try TestContainer.create()
+        let dark = makeItem(id: "dark", summary: "Analytics", context: "A dark dashboard with charts", patterns: ["Chart"], container: container)
+        let light = makeItem(id: "light", summary: "Light dashboard", context: "Dashboard dashboard with a dark icon", patterns: ["Dashboard"], container: container)
+        let service = SearchIndexService()
+        service.buildIndex(items: [dark, light])
+
+        #expect(service.search(query: "dark dashboard").map(\.itemId) == ["dark", "light"])
+    }
+
+    @Test("Building again only processes changed items")
+    func rebuildIsIncremental() async throws {
+        let container = try TestContainer.create()
+        let kept = makeItem(id: "kept", summary: "Garden", context: "Garden path", patterns: [], container: container)
+        let removed = makeItem(id: "removed", summary: "Garden", context: "Garden pond", patterns: [], container: container)
+        let index = SearchIndexService()
+        index.buildIndex(items: [kept, removed])
+        await index.buildEmbeddingsInBackground(items: [kept, removed])?.value
+
+        let generation = index.generation
+        index.buildIndex(items: [kept, removed])
+        #expect(index.generation == generation)
+        #expect(index.buildEmbeddingsInBackground(items: [kept, removed]) == nil)
+
+        kept.analysisResult?.imageSummary = "Greenhouse"
+        index.buildIndex(items: [kept])
+        let rebuilt = SearchIndexService()
+        rebuilt.buildIndex(items: [kept])
+        for query in ["garden", "greenhouse", "path"] {
+            #expect(index.search(query: query).map(\.itemId) == ["kept"], "\(query)")
+            #expect(rebuilt.search(query: query).map(\.itemId) == ["kept"], "\(query)")
+        }
+        #expect(!index.scores(for: "pond").keys.contains("removed"))
+    }
+
     @Test("Empty query returns no results")
     func searchEmpty() throws {
         let service = SearchIndexService()

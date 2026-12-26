@@ -1,6 +1,11 @@
 import Foundation
 import SwiftData
 
+extension MediaItem {
+    /// Whether the item was deleted while something was waiting. Its other values can't be read then.
+    var isRemoved: Bool { isDeleted || modelContext == nil }
+}
+
 /// Clears work left behind by an interrupted launch while preserving coordinator-owned work.
 enum AnalysisRecovery {
     static func clearStaleFlags(in context: ModelContext, ownedIDs: Set<String> = []) throws -> Int {

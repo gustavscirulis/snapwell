@@ -13,17 +13,24 @@ struct SearchResult {
 @MainActor
 final class SearchIndexService {
     private(set) var generation = 0
+    var isEmpty: Bool { docLengths.isEmpty }
 
     // MARK: - BM25 Parameters
 
     private let k1 = 1.2
     private let b = 0.75
+    /// How much a word counts when the query is only its beginning
+    private let prefixWeight = 0.5
 
     // MARK: - Index Structures
 
     /// Token → list of (itemId, weighted term frequency)
     private var postings: [String: [String: Double]] = [:]
     private var tokensByItem: [String: Set<String>] = [:]
+    /// Hashes of neighbouring words, to rank "dark dashboard" above "dashboard … dark".
+    private var wordPairsByItem: [String: Set<Int>] = [:]
+    /// Hash of the text each item was last indexed with, so rebuilds only touch changed items.
+    private var indexedContent: [String: Int] = [:]
     private var totalDocLength: Double = 0
     private var vocabularyChanged = false
     /// Item ID → total weighted token count
@@ -39,6 +46,8 @@ final class SearchIndexService {
 
     /// Pre-computed item embeddings (averaged word vectors). Built in background.
     private var itemEmbeddings: [String: [Double]] = [:]
+    /// Hash of the text each embedding was built from, including text without a usable vector.
+    private var embeddedContent: [String: Int] = [:]
     /// Whether embeddings are ready for search
     private var embeddingsReady = false
     private var embeddingBuildGeneration = 0
@@ -74,9 +83,52 @@ final class SearchIndexService {
         "\(result.imageSummary) \(result.patterns.map(\.name).joined(separator: " ")) \(result.imageContext)"
     }
 
+    private nonisolated static let wordsEndingInS: Set<String> = [
+        "always", "canvas", "lens", "news", "series", "species", "windows",
+    ]
+
+    /// The singular of a plural English word, or the word itself.
+    nonisolated static func singular(_ word: String) -> String {
+        guard word.count > 3, word.hasSuffix("s"), !wordsEndingInS.contains(word),
+              !["ss", "us", "is"].contains(where: word.hasSuffix) else { return word }
+        if word.hasSuffix("ies"), word.count > 4 { return word.dropLast(3) + "y" }
+        if ["sses", "shes", "ches", "xes", "zes"].contains(where: word.hasSuffix) { return String(word.dropLast(2)) }
+        return String(word.dropLast())
+    }
+
+    /// Every spelling that counts as the same word as `term`.
+    private nonisolated static func forms(of term: String) -> Set<String> {
+        let base = singular(term)
+        var forms: Set<String> = [term, base, base + "s", base + "es"]
+        if base.hasSuffix("y") { forms.insert(base.dropLast() + "ies") }
+        return forms.filter { singular($0) == base }
+    }
+
+    private nonisolated static func wordPairs(_ tokens: [String]) -> [Int] {
+        let words = tokens.map(singular)
+        return zip(words, words.dropFirst()).map { first, second in
+            var hasher = Hasher()
+            hasher.combine(first)
+            hasher.combine(second)
+            return hasher.finalize()
+        }
+    }
+
+    private static func contentHash(of item: MediaItem) -> Int {
+        var hasher = Hasher()
+        if let result = item.analysisResult {
+            hasher.combine(result.imageSummary)
+            hasher.combine(result.imageContext)
+            hasher.combine(result.patterns.map(\.name))
+        }
+        hasher.combine(item.isVideo ? item.embeddedVideoMetadata : nil)
+        return hasher.finalize()
+    }
+
     // MARK: - Index Building
 
-    /// Build the full index from all items. Call once at startup.
+    /// Match the index to `items`. Only new, changed and removed items are processed, so this
+    /// can run whenever the library changes. `resetEmbeddings` starts over for another library.
     func buildIndex(items: [MediaItem], resetEmbeddings: Bool = false) {
         if resetEmbeddings {
             embeddingBuild?.cancel()
@@ -84,24 +136,28 @@ final class SearchIndexService {
             embeddingBuildGeneration += 1
             pendingEmbeddingChanges = nil
             itemEmbeddings.removeAll()
+            embeddedContent.removeAll()
+            indexedContent.removeAll()
             embeddingsReady = false
         }
-        postings = [:]
-        docLengths = [:]
-        tokensByItem = [:]
-        totalDocLength = 0
-        vocabularyChanged = true
 
-        for item in items {
+        var changed = false
+        let currentIDs = Set(items.map(\.id))
+        for id in Set(docLengths.keys).union(indexedContent.keys).subtracting(currentIDs) {
+            removeDocument(itemId: id)
+            changed = true
+        }
+        for item in items where indexedContent[item.id] != Self.contentHash(of: item) {
             indexItem(item)
+            changed = true
         }
 
-        itemEmbeddings = itemEmbeddings.filter { docLengths[$0.key] != nil }
+        guard changed else { return }
         finalizeIndex()
         print("[SearchIndex] Built index: \(docCount) docs, \(postings.count) unique tokens")
     }
 
-    /// Build embeddings for all items in the background. Non-blocking.
+    /// Build missing and outdated embeddings in the background. Non-blocking.
     @discardableResult
     func buildEmbeddingsInBackground(items: [MediaItem]) -> Task<Void, Never>? {
         guard Self.wordEmbedding != nil else {
@@ -110,12 +166,14 @@ final class SearchIndexService {
         }
 
         // Extract text data on main actor (SwiftData models are @MainActor)
-        var textData: [(id: String, text: String)] = []
+        var textData: [(id: String, content: Int, text: String)] = []
         for item in items {
             guard let result = item.analysisResult else { continue }
-            let text = Self.searchableText(from: result)
-            textData.append((id: item.id, text: text))
+            let content = Self.contentHash(of: item)
+            guard embeddedContent[item.id] != content else { continue }
+            textData.append((item.id, content, Self.searchableText(from: result)))
         }
+        guard !textData.isEmpty || !embeddingsReady else { return nil }
 
         embeddingBuild?.cancel()
         embeddingBuildGeneration += 1
@@ -132,19 +190,21 @@ final class SearchIndexService {
                 }
             }
 
-            await self?.finishEmbeddingBuild(embeddings, generation: buildGeneration)
+            let content = Dictionary(textData.map { ($0.id, $0.content) }) { _, last in last }
+            await self?.finishEmbeddingBuild(embeddings, content: content, generation: buildGeneration)
         }
         embeddingBuild = task
         return task
     }
 
-    private func finishEmbeddingBuild(_ embeddings: [String: [Double]], generation: Int) {
+    private func finishEmbeddingBuild(_ embeddings: [String: [Double]], content: [String: Int], generation: Int) {
         guard !Task.isCancelled, embeddingBuildGeneration == generation else { return }
         // Keep newer incremental vectors and omit items deleted after the snapshot.
         let changedIDs = pendingEmbeddingChanges ?? []
-        let changedEmbeddings = itemEmbeddings.filter { changedIDs.contains($0.key) && docLengths[$0.key] != nil }
-        itemEmbeddings = embeddings.filter { !changedIDs.contains($0.key) && docLengths[$0.key] != nil }
-        itemEmbeddings.merge(changedEmbeddings) { _, current in current }
+        for (id, hash) in content where !changedIDs.contains(id) && docLengths[id] != nil {
+            itemEmbeddings[id] = embeddings[id]
+            embeddedContent[id] = hash
+        }
         pendingEmbeddingChanges = nil
         embeddingBuild = nil
         embeddingsReady = true
@@ -160,6 +220,7 @@ final class SearchIndexService {
 
         if let result = item.analysisResult, docLengths[item.id] != nil {
             itemEmbeddings[item.id] = Self.averageWordVectors(Self.searchableText(from: result))
+            embeddedContent[item.id] = Self.contentHash(of: item)
         }
         finalizeIndex()
     }
@@ -173,26 +234,33 @@ final class SearchIndexService {
     private func removeDocument(itemId: String) {
         pendingEmbeddingChanges?.insert(itemId)
         itemEmbeddings.removeValue(forKey: itemId)
+        embeddedContent.removeValue(forKey: itemId)
+        indexedContent.removeValue(forKey: itemId)
+        wordPairsByItem.removeValue(forKey: itemId)
         replaceDocument(itemId: itemId, termFreqs: [:])
     }
 
     private func indexItem(_ item: MediaItem) {
+        indexedContent[item.id] = Self.contentHash(of: item)
         var termFreqs: [String: Double] = [:]
+        var pairs = Set<Int>()
         if let result = item.analysisResult {
-            let patternTokens = result.patterns.flatMap { Self.tokenize($0.name) }
+            let patterns = result.patterns.map { Self.tokenize($0.name) }
+            let patternTokens = patterns.flatMap { $0 }
             let summaryTokens = Self.tokenize(result.imageSummary)
             let contextTokens = Self.tokenize(result.imageContext)
+            for tokens in patterns + [summaryTokens, contextTokens] { pairs.formUnion(Self.wordPairs(tokens)) }
             for token in patternTokens { termFreqs[token, default: 0] += patternWeight }
             for token in summaryTokens { termFreqs[token, default: 0] += summaryWeight }
             for token in contextTokens { termFreqs[token, default: 0] += contextWeight }
         }
         if let metadata = item.embeddedVideoMetadata {
-            for values in metadata.values {
-                for token in values.flatMap(Self.tokenize) {
-                    termFreqs[token, default: 0] += embeddedMetadataWeight
-                }
+            for tokens in metadata.values.joined().map(Self.tokenize) {
+                pairs.formUnion(Self.wordPairs(tokens))
+                for token in tokens { termFreqs[token, default: 0] += embeddedMetadataWeight }
             }
         }
+        wordPairsByItem[item.id] = pairs.isEmpty ? nil : pairs
 
         replaceDocument(itemId: item.id, termFreqs: termFreqs)
     }
@@ -243,61 +311,61 @@ final class SearchIndexService {
         let queryTerms = Self.tokenize(query)
         guard !queryTerms.isEmpty else { return [:] }
 
-        // Stage 1: BM25 keyword search with AND logic
-        var bm25Scores: [String: Double] = [:]
-        var termMatches: [String: Int] = [:]
-
-        for term in queryTerms {
-            var matchedIds = Set<String>()
-
-            if let list = postings[term] {
-                let idf = idfScore(documentFrequency: list.count)
-                for (itemId, tf) in list {
-                    bm25Scores[itemId, default: 0] += bm25Term(tf: tf, docLength: docLengths[itemId] ?? 0, idf: idf)
-                    matchedIds.insert(itemId)
+        // Stage 1: BM25 keyword search with AND logic. Every spelling and completion of a word
+        // counts towards that one word, so repeating it can't make up for a missing one, and
+        // a rare completion doesn't outrank the word itself.
+        var results: [String: Double] = [:]
+        for (index, term) in queryTerms.enumerated() {
+            var frequencies: [String: Double] = [:]
+            let forms = Self.forms(of: term)
+            for token in forms.union(tokensWithPrefix(term)) {
+                let weight = forms.contains(token) ? 1 : prefixWeight
+                for (itemId, tf) in postings[token] ?? [:] {
+                    frequencies[itemId, default: 0] += tf * weight
                 }
             }
 
-            let prefixMatches = tokensWithPrefix(term)
-            for matchedToken in prefixMatches {
-                guard matchedToken != term, let list = postings[matchedToken] else { continue }
-                let idf = idfScore(documentFrequency: list.count)
-                for (itemId, tf) in list {
-                    bm25Scores[itemId, default: 0] += bm25Term(tf: tf, docLength: docLengths[itemId] ?? 0, idf: idf) * 0.7
-                    matchedIds.insert(itemId)
-                }
+            let idf = idfScore(documentFrequency: frequencies.count)
+            var matches: [String: Double] = [:]
+            for (itemId, tf) in frequencies where index == 0 || results[itemId] != nil {
+                matches[itemId] = (results[itemId] ?? 0)
+                    + bm25Term(tf: tf, docLength: docLengths[itemId] ?? 0, idf: idf)
             }
-
-            for id in matchedIds {
-                termMatches[id, default: 0] += 1
-            }
+            results = matches
         }
 
-        let requiredTermCount = queryTerms.count
-        var results: [String: Double] = [:]
-        for (id, score) in bm25Scores where termMatches[id] == requiredTermCount {
-            results[id] = score
+        let queryVec = embeddingsReady && (queryTerms.count > 1 || results.count < embeddingFallbackThreshold)
+            ? Self.averageWordVectors(query) : nil
+
+        // Rank items that use the words together, or are about the same thing, higher.
+        if queryTerms.count > 1 {
+            let pairs = Self.wordPairs(queryTerms)
+            for (itemId, score) in results {
+                let itemPairs = wordPairsByItem[itemId] ?? []
+                let together = Double(pairs.count(where: itemPairs.contains)) / Double(pairs.count)
+                results[itemId] = score * (1 + together + max(0, similarity(queryVec, itemId: itemId) ?? 0))
+            }
         }
 
         // Stage 2: Embedding similarity — only when BM25 found few/no keyword matches
-        if embeddingsReady, results.count < embeddingFallbackThreshold,
-           let queryVec = Self.averageWordVectors(query) {
-            let dim = queryVec.count
-            for (itemId, itemVec) in itemEmbeddings {
-                // Skip items already found by BM25
-                if results[itemId] != nil { continue }
-                guard itemVec.count == dim else { continue }
-
-                var dot = 0.0
-                vDSP_dotprD(queryVec, 1, itemVec, 1, &dot, vDSP_Length(dim))
-                if dot >= embeddingSimilarityThreshold {
-                    // Add with a lower score so BM25 matches always rank first
-                    results[itemId] = dot * 0.5
+        if results.count < embeddingFallbackThreshold, queryVec != nil {
+            // Stay below every keyword match, whose score can be close to zero for common words.
+            let ceiling = min(results.values.min() ?? 1, 1) * 0.5
+            for itemId in itemEmbeddings.keys where results[itemId] == nil {
+                if let similarity = similarity(queryVec, itemId: itemId), similarity >= embeddingSimilarityThreshold {
+                    results[itemId] = similarity * ceiling
                 }
             }
         }
 
         return results
+    }
+
+    private func similarity(_ vector: [Double]?, itemId: String) -> Double? {
+        guard let vector, let itemVector = itemEmbeddings[itemId], itemVector.count == vector.count else { return nil }
+        var dot = 0.0
+        vDSP_dotprD(vector, 1, itemVector, 1, &dot, vDSP_Length(vector.count))
+        return dot
     }
 
     // MARK: - BM25 Scoring

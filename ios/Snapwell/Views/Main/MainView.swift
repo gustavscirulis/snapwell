@@ -223,6 +223,7 @@ struct MainView: View {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled else { return }
                 searchService.buildIndex(items: allItems)
+                searchService.buildEmbeddingsInBackground(items: allItems)
             }
         }
         .onChange(of: keySyncService.isConfigured) { _, isConfigured in

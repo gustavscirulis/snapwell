@@ -22,7 +22,7 @@ Note the iOS project does **not** use XcodeGen — `ios/Snapwell.xcodeproj/proje
 
 **iCloud handling is critical** — files may exist as `.icloud` placeholders. All loading code must detect placeholders, trigger downloads with `startDownloadingUbiquitousItem()`, and wait for completion.
 
-**Library refresh** reads iOS media sidecars in bounded background batches and applies changes on the model context's actor. Both apps resolve memberships from a Space lookup for the sync pass. If the Space store cannot be read, defer media reconciliation until it is available. iOS foreground refresh rebuilds search when synced searchable content changes. Incremental analysis and backfill update the index directly.
+**Library refresh** reads iOS media sidecars in bounded background batches and applies changes on the model context's actor. Both apps resolve memberships from a Space lookup for the sync pass. If the Space store cannot be read, defer media reconciliation until it is available. `Shared/SearchIndexService.swift` compares content hashes, so a rebuild only processes new, changed and removed items. Analysis and backfill update the index directly.
 
 **iOS preview cache** uses the full source URL and target width for disk keys. Fullscreen originals bypass the JPEG disk cache to preserve quality and transparency.
 
@@ -51,7 +51,7 @@ curves and the shrink/fade fallback for an offscreen return target remain in pla
 
 **iOS AppState**: UI state lives in `AppState` (`@Observable @MainActor`), not scattered `@State` on views. Match this pattern for new state.
 
-**Analysis coordination**: AI analysis logic lives in `AnalysisCoordinator` (iOS) and `ImportService` (Mac), NOT in views.
+**Analysis coordination**: AI analysis logic lives in `AnalysisCoordinator` (iOS) and `ImportService` (Mac), NOT in views. Both run one item at a time and check `MediaItem.isRemoved` after every wait, because a deleted model can't be read. Mac imports return before analysis starts; `ImportService` works through one backlog, skips unreadable files and stops on failures that affect every item. `repeatIfBusy` repeats an analysis when guidance arrives during it.
 
 **Apple Intelligence analysis**: `AIProvider.appleIntelligence` persists as `apple_intelligence` with the fixed model identifier `system`. `SystemAppleIntelligenceAnalyzer` is an injectable boundary around Foundation Models availability and vision prompting. On SDK 27 it passes `CGImage` attachments to `LanguageModelSession` and maps a generated structured response into the existing `AnalysisResult`; older SDKs compile the unavailable adapter while deployment targets remain iOS 17 and macOS 15. The adapter bypasses Base64 encoding, API keys, model discovery, HTTP, and network retries.
 
@@ -189,6 +189,9 @@ uses the same confidence filtering, sidecar writes, search indexing, per-space g
 sampled video-frame merge paths as remote providers.
 
 ## Search and thumbnail loading
+
+Each query word must match, as the same word in singular or plural or as the start of a word. All its
+matches count as one word. Neighbouring words and similar meaning then raise an item's rank.
 
 Imports read descriptive video tags with AVFoundation. Title, description, keywords, comment,
 artist, album and genre values are stored verbatim in the optional `embeddedVideoMetadata`

@@ -173,7 +173,7 @@
 		2BC6070D4921036591CAB048 /* MediaItemTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MediaItemTests.swift; sourceTree = "<group>"; };
 		54ADC2195271038AAEE8E275 /* SidecarCodableTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SidecarCodableTests.swift; sourceTree = "<group>"; };
 		F0A1B2C3D4E5F60718293A4C /* SidecarWriteServiceIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SidecarWriteServiceIntegrationTests.swift; sourceTree = "<group>"; };
-		5CFAB07291230EAED58390B4 /* SearchIndexService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchIndexService.swift; sourceTree = "<group>"; };
+		5CFAB07291230EAED58390B4 /* SearchIndexService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/SearchIndexService.swift"; sourceTree = SOURCE_ROOT; };
 		6DD0DAB918AE6C43203687B1 /* AIAnalysisParsingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AIAnalysisParsingTests.swift; sourceTree = "<group>"; };
 		71A78C6996F3AEB37B949CCE /* AnalysisResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisResult.swift; sourceTree = "<group>"; };
 		7283BD792D4DC7DA66FA0273 /* ImageImportServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImageImportServiceTests.swift; sourceTree = "<group>"; };
@@ -388,6 +388,7 @@
 				812A579F434C4546A932F09C /* EmbeddedVideoMetadataBackfill.swift */,
 				EA8764363557AF5DA12B065F /* ShareStagingStore.swift */,
 				D894A2B17FC6B7AAFEC4146E /* AnalysisRecovery.swift */,
+				5CFAB07291230EAED58390B4 /* SearchIndexService.swift */,
 				8AB59D214811584D3E635E52 /* spaces.json */,
 				073B33B3DD3195CABB30C8C9 /* SharedSidecarTests.swift */,
 				812A579F434C4546A932F094 /* EmbeddedVideoMetadataTests.swift */,
@@ -477,7 +478,6 @@
 				B100000020 /* iCloudDownloadMonitor.swift */,
 				B100000025 /* ShareImportService.swift */,
 				FC24EBA6AD6068C4ADA26030 /* SyncService.swift */,
-				5CFAB07291230EAED58390B4 /* SearchIndexService.swift */,
 				B100000008 /* ThumbnailCache.swift */,
 				B100000031 /* ImageImportService.swift */,
 				B100000033 /* MediaDeleteService.swift */,
