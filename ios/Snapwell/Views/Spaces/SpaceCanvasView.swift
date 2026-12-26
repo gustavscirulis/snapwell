@@ -611,17 +611,19 @@ private struct CanvasResizeHandle: View {
     var body: some View {
         let isResizing = interaction.resizingId == id
         let rect = isResizing ? interaction.resizedRect : rect
+        let translation = interaction.heldIds.contains(id) ? interaction.translation : .zero
         CanvasCornerArc(
             corner: .bottomTrailing, cornerRadius: CanvasGeometry.cornerRadius(width: rect.width) * camera.zoom
         )
         .stroke(.white, style: StrokeStyle(lineWidth: isResizing ? 7 : 5, lineCap: .round))
         .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+        .opacity(interaction.heldIds.isEmpty ? 1 : 0)
+        // Only the fade. The handle has to move exactly as its picture does.
+        .animation(.easeOut(duration: 0.15), value: interaction.heldIds.isEmpty)
         .frame(width: 44, height: 44)
         .scaleEffect(1 / camera.zoom)
         .frame(width: 0, height: 0)
-        .offset(x: rect.maxX, y: rect.maxY)
-        .opacity(interaction.heldIds.isEmpty ? 1 : 0)
-        .animation(.easeOut(duration: 0.15), value: interaction.heldIds.isEmpty)
+        .offset(x: rect.maxX + translation.width, y: rect.maxY + translation.height)
         .accessibilityHidden(true)
     }
 }
