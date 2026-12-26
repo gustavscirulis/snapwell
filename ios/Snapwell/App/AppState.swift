@@ -59,8 +59,14 @@ struct CanvasHistory {
 final class AppState {
     let gridColumns: GridColumnPreferences
     let libraryShuffle: LibraryShufflePreferences
+    /// The comments shown in the full-screen viewer.
+    let comments: ImageCommentSession
 
-    init(gridColumns: GridColumnPreferences? = nil, libraryShuffle: LibraryShufflePreferences? = nil) {
+    init(
+        gridColumns: GridColumnPreferences? = nil, libraryShuffle: LibraryShufflePreferences? = nil,
+        commentStore: ImageCommentStore? = nil
+    ) {
+        comments = ImageCommentSession(store: commentStore ?? .shared)
         self.gridColumns = gridColumns ?? GridColumnPreferences(device: .current)
         self.libraryShuffle = libraryShuffle ?? LibraryShufflePreferences()
     }
@@ -111,6 +117,11 @@ final class AppState {
     func dismissAPIKeyNudgeIfConfigured(isConfigured: Bool) {
         guard isConfigured, activeNudge == .apiKey else { return }
         activeNudge = nil
+    }
+
+    /// The search that `host` shows results of. Before iOS 26, search is part of the All tab.
+    func searchQuery(for host: DetailHost?, usesSearchTab: Bool) -> String {
+        host == (usesSearchTab ? DetailHost.search : .all) ? searchText : ""
     }
 
     func queuePatternSearch(_ pattern: String) {

@@ -158,6 +158,7 @@ struct FullScreenImageOverlay: View {
     let shareRequestID: Int
     let deleteRequestID: Int
     let topReservedGlobalY: CGFloat
+    let comments: ImageCommentSession
     var onCurrentItemChanged: ((String) -> Void)?
     var onHeroSettledChanged: ((Bool) -> Void)?
     var onClose: () -> Void
@@ -221,6 +222,13 @@ struct FullScreenImageOverlay: View {
 
     @State private var isDeleting = false
 
+    // Comments
+    @State private var commentToDelete: ImageComment?
+    /// Global top edge of the bar where a comment is written, above the keyboard.
+    @State private var composerTop: CGFloat?
+    /// When a touch and hold last picked a spot. Lifting the finger isn't also a tap.
+    @State private var lastHold = Date.distantPast
+
     // Share sheet
     @State private var shareItem: URL?
 
@@ -262,6 +270,7 @@ struct FullScreenImageOverlay: View {
         shareRequestID: Int = 0,
         deleteRequestID: Int = 0,
         topReservedGlobalY: CGFloat = 0,
+        comments: ImageCommentSession,
         onCurrentItemChanged: ((String) -> Void)? = nil,
         onHeroSettledChanged: ((Bool) -> Void)? = nil,
         onClose: @escaping () -> Void,
@@ -279,6 +288,7 @@ struct FullScreenImageOverlay: View {
         self.shareRequestID = shareRequestID
         self.deleteRequestID = deleteRequestID
         self.topReservedGlobalY = topReservedGlobalY
+        self.comments = comments
         self.onCurrentItemChanged = onCurrentItemChanged
         self.onHeroSettledChanged = onHeroSettledChanged
         self.onClose = onClose
@@ -478,6 +488,10 @@ struct FullScreenImageOverlay: View {
             .onChange(of: measuredFrame) { _, frame in updateViewport(frame) }
         }
         .ignoresSafeArea()
+        // Outside the full-screen content, so that it stays above the keyboard.
+        .overlay(alignment: .bottom) { commentControls }
+        .animation(SnapSpring.resolvedStandard, value: comments.isPlacing)
+        .animation(SnapSpring.resolvedStandard, value: comments.draft == nil)
     }
 
     private func updateViewport(_ frame: CGRect) {
@@ -567,6 +581,7 @@ struct FullScreenImageOverlay: View {
             onCurrentItemChanged?(item.id)
             preloadAdjacentImages()
         }
+        .onChange(of: item.id) { comments.reset() }
         .onDisappear {
             closeFlightTask?.cancel()
             loadTask?.cancel()
@@ -677,6 +692,9 @@ struct FullScreenImageOverlay: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: zoomedCornerRadius))
+                    .overlay {
+                        if !item.isVideo { ImageCommentPins(session: comments, itemId: item.id) }
+                    }
                     .scaleEffect(isDeleting ? DeleteAnimation.targetScale : 1.0)
                     .opacity(isDeleting ? 0 : 1)
                     .animation(DeleteAnimation.shrinkFade, value: isDeleting)
@@ -691,6 +709,12 @@ struct FullScreenImageOverlay: View {
                     DetailMetadataSection(
                         item: item,
                         compact: compactMetadata,
+                        image: displayImage,
+                        comments: item.isVideo ? [] : comments.store.comments(on: item.id),
+                        onOpenComment: { comment in
+                            comments.open(comment)
+                            revealComment(with: scroll)
+                        },
                         chapterInset: compactMetadata ? (screen.width - metadataWidth) / 2 : 0,
                         player: player, scroll: scroll, chapterFrame: $chapterFrame,
                         onRetryAnalysis: { onRetryAnalysis?(item) },
@@ -714,6 +738,12 @@ struct FullScreenImageOverlay: View {
                     )
                 }
             }
+            .background(alignment: .top) {
+                CommentScrollTarget(
+                    comment: comments.openComment(on: item.id),
+                    imageTop: heroFrame.minY, imageHeight: finalFrame.height, viewportHeight: screen.height
+                )
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .scrollDisabled(isZoomed)
@@ -730,7 +760,26 @@ struct FullScreenImageOverlay: View {
                 .onEnded { value in
                     handleDoubleTap(at: value.location)
                 }
+                .exclusively(before: SpatialTapGesture().onEnded { value in
+                    handleTap(at: value.location, imageFrame: displayedImageFrame(finalFrame, heroFrame: heroFrame))
+                })
         )
+        .simultaneousGesture(holdGesture(imageFrame: displayedImageFrame(finalFrame, heroFrame: heroFrame)))
+        .imageCommentBubble(
+            session: comments, itemId: item.id, topInset: localTopReservedInset,
+            onDelete: { commentToDelete = $0 }
+        )
+        .onAppear {
+            // A search result can open at a comment far down a tall image.
+            if comments.openComment(on: item.id) != nil { revealComment(with: scroll) }
+        }
+        .alert("Delete this comment?", isPresented: Binding(
+            get: { commentToDelete != nil },
+            set: { if !$0 { commentToDelete = nil } }
+        ), presenting: commentToDelete) { comment in
+            Button("Delete", role: .destructive) { comments.delete(comment) }
+            Button("Cancel", role: .cancel) {}
+        }
         .sheet(isPresented: Binding(
             get: { shareItem != nil },
             set: { if !$0 { shareItem = nil } }
@@ -742,7 +791,111 @@ struct FullScreenImageOverlay: View {
         }
         // Dismiss visual effects
         .scaleEffect(effectiveDismissOffset > 0 ? dismissScale : 1.0)
-        .offset(y: effectiveDismissOffset)
+        .offset(y: effectiveDismissOffset - composerLift(imageFrame: displayedImageFrame(finalFrame, heroFrame: heroFrame)))
+        .animation(SnapSpring.resolvedStandard, value: composerTop)
+    }
+
+    // MARK: - Comments
+
+    /// Where the image is in the viewport, after scrolling, zooming and panning.
+    private func displayedImageFrame(_ frame: CGRect, heroFrame: CGRect) -> CGRect {
+        let size = CGSize(width: frame.width * zoomScale, height: frame.height * zoomScale)
+        return CGRect(
+            x: screenSize.width / 2 + effectiveZoomPanOffset.width - size.width / 2,
+            y: heroFrame.minY + frame.height / 2 + effectiveZoomPanOffset.height - contentOffset - size.height / 2,
+            width: size.width, height: size.height
+        )
+    }
+
+    private func handleTap(at location: CGPoint, imageFrame: CGRect) {
+        guard phase == .settled, !isNavigating, !isDeleting, !item.isVideo, displayImage != nil,
+              Date.now.timeIntervalSince(lastHold) > 0.7 else { return }
+        guard imageFrame.contains(location) else {
+            // The details below the image have their own buttons.
+            if comments.isPlacing { comments.dismiss() }
+            return
+        }
+        if comments.isPlacing {
+            addComment(at: location, imageFrame: imageFrame)
+        } else if isOnPin(location, imageFrame: imageFrame) {
+            // The pin's own button opens it.
+        } else if !comments.dismiss(), !comments.comments(on: item.id).isEmpty {
+            withAnimation(SnapSpring.resolvedStandard) { comments.togglePins() }
+        }
+    }
+
+    private func addComment(at location: CGPoint, imageFrame: CGRect) {
+        guard imageFrame.width > 0, imageFrame.height > 0 else { return }
+        comments.add(at: CGPoint(
+            x: (location.x - imageFrame.minX) / imageFrame.width,
+            y: (location.y - imageFrame.minY) / imageFrame.height
+        ), itemId: item.id)
+        impactFeedback.impactOccurred()
+    }
+
+    private func isOnPin(_ location: CGPoint, imageFrame: CGRect) -> Bool {
+        comments.showsPins && comments.comments(on: item.id).contains { comment in
+            // The pin stands up and to the right of its spot.
+            CGRect(
+                x: imageFrame.minX + comment.x * imageFrame.width - 10,
+                y: imageFrame.minY + comment.y * imageFrame.height - 35, width: 45, height: 45
+            ).contains(location)
+        }
+    }
+
+    /// Touch and hold adds a comment under the finger.
+    private func holdGesture(imageFrame: CGRect) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.45)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { value in
+                if case .second(true, let touch?) = value { hold(at: touch.startLocation, imageFrame: imageFrame) }
+            }
+            .onEnded { value in
+                if case .second(true, let touch?) = value { hold(at: touch.startLocation, imageFrame: imageFrame) }
+                // The finger may have rested long after the comment was added.
+                if comments.draft != nil { lastHold = .now }
+            }
+    }
+
+    private func hold(at location: CGPoint, imageFrame: CGRect) {
+        guard comments.draft == nil, phase == .settled, !isNavigating, !isDeleting, !gestureActive,
+              !item.isVideo, displayImage != nil,
+              imageFrame.contains(location), !isOnPin(location, imageFrame: imageFrame) else { return }
+        lastHold = .now
+        addComment(at: location, imageFrame: imageFrame)
+    }
+
+    /// How far the image moves up so that the keyboard doesn't cover the spot being commented on.
+    private func composerLift(imageFrame: CGRect) -> CGFloat {
+        guard let draft = comments.draft, draft.itemId == item.id, let composerTop else { return 0 }
+        let spot = viewportGlobalFrame.minY + imageFrame.minY + draft.y * imageFrame.height
+        return max(0, spot - (composerTop - 40))
+    }
+
+    private func revealComment(with scroll: ScrollViewProxy) {
+        Task { @MainActor in
+            // The scroll target moves to the comment first.
+            try? await Task.sleep(for: .milliseconds(30))
+            withAnimation(SnapSpring.resolvedStandard) {
+                scroll.scrollTo(CommentScrollTarget.id, anchor: .top)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var commentControls: some View {
+        if phase == .settled {
+            if comments.draft != nil {
+                ImageCommentComposer(session: comments)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { composerTop = $0 }
+                    .onDisappear { composerTop = nil }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if comments.isPlacing {
+                ImageCommentHint()
+                    .padding(.bottom, 24)
+                    .transition(.opacity)
+            }
+        }
     }
 
     /// Copy file to temp directory so share sheet shows "Send a Copy" only (no iCloud collaboration).
@@ -809,6 +962,9 @@ struct FullScreenImageOverlay: View {
                 if isZoomed {
                     gestureMode = .zoomPan
                     zoomPanLastOffset = zoomPanOffset
+                } else if comments.draft != nil {
+                    // Stay on the image that is being commented on.
+                    gestureMode = .scroll
                 } else if abs(tx) > abs(ty) + 4 {
                     gestureMode = .swipe
                 } else if ty > 0 && contentOffset <= 0.5 {
@@ -1150,6 +1306,7 @@ struct FullScreenImageOverlay: View {
 
     private func close() {
         guard !isClosing else { return }
+        comments.reset()
         navigationGeneration += 1
         isNavigating = false
         player?.pause()

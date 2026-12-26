@@ -11,6 +11,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
+- [mac-image-comments] Comment on a part of an image to remember why you saved it. Press C or right-click in full screen, then find the image again by searching for your words. Comments sync between your devices, and connected AI apps can read them.
 - [macos-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
 - [macos-video-screens] Choose the most screens AI looks at in each video. Descriptions cover the whole video, and chapters start only where something changes. Choose 0 to analyze videos on your device only.
 - [macos-analysis-states] See placeholders while an item is analyzed for the first time, keep its details readable while it's analyzed again, and see why an analysis failed with a button to try again.
@@ -55,6 +56,8 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
+- [ios-image-comments] Comment on a part of an image to remember why you saved it. Touch and hold in full screen, then find the image again by searching for your words. Comments sync between your devices.
+- [ios-search-keyboard] Close the keyboard when you open a search result, so it doesn't cover the image.
 - [ios-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
 - [ios-video-screens] Choose the most screens AI looks at in each video. Descriptions cover the whole video, and chapters start only where something changes. Choose 0 to analyze videos on your device only.
 - [ios-analysis-states] See placeholders while an item is analyzed for the first time, keep its details readable while it's analyzed again, and see why an analysis failed with a button to try again.

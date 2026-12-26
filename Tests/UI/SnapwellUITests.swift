@@ -938,7 +938,11 @@ final class SnapwellUITests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
             firstGridMedia.exists && abs(firstGridMedia.frame.width - width) < 2
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed)
+        let result = XCTWaiter.wait(for: [ready], timeout: 30)
+        XCTAssertEqual(
+            result, .completed,
+            "Expected width \(width), found \(firstGridMedia.exists ? firstGridMedia.frame.width : 0)"
+        )
     }
 
     private func openGridSettings() {

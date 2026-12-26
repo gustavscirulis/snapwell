@@ -129,6 +129,7 @@ struct GridItemView: View, Equatable {
         if isDownloading { parts.append("Downloading preview") }
         if isOnlineOnly { parts.append("Original in iCloud") }
         if loadFailed { parts.append("Preview unavailable, click to retry") }
+        if let matchingComment { parts.append("Comment: \(matchingComment.text)") }
         return parts.joined(separator: ", ")
     }
 
@@ -168,6 +169,13 @@ struct GridItemView: View, Equatable {
         guard effectiveHover else { return false }
         guard itemIsVideo else { return true }
         return !usesFloatingHoverOverlay
+    }
+
+    /// The comment a search found here. Items without comments don't follow what is typed.
+    private var matchingComment: ImageComment? {
+        guard !itemIsVideo, ImageCommentStore.shared.comments[item.id] != nil, !appState.searchText.isEmpty
+        else { return nil }
+        return ImageCommentStore.shared.match(on: item.id, query: appState.searchText)
     }
 
     private var cardContent: some View {
@@ -290,6 +298,8 @@ struct GridItemView: View, Equatable {
                                 removal: .opacity
                             )
                         )
+                    } else if let matchingComment {
+                        ImageCommentCaption(text: matchingComment.text, query: appState.searchText)
                     } else if item.analysisError == nil, let patterns = item.analysisResult?.patterns, !patterns.isEmpty {
                         // The video overlay owns its pills from hover entry, before playback.
                         // Image pills stay mounted so reversing hover preserves their motion.

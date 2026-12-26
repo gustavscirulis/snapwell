@@ -25,13 +25,18 @@ final class AppState {
     var selectedIds: Set<String> = []
     var anchorId: String?
 
-    init() {
+    /// The comments shown in the full-screen viewer.
+    let comments: ImageCommentSession
+
+    init(commentStore: ImageCommentStore? = nil) {
+        comments = ImageCommentSession(store: commentStore ?? .shared)
         // Restore persisted state
         if let savedId = UserDefaults.standard.string(forKey: "lastActiveSpaceId") {
             sidebarSelection = .space(savedId)
         } else {
             sidebarSelection = .all
         }
+        comments.onChange = { [weak self] in self?.pushCommentChange($0) }
     }
 
     var sidebarSelection: SidebarItem = .all {
@@ -178,6 +183,12 @@ final class AppState {
         clearRedoStack()
     }
 
+    /// `inverse` takes the change back.
+    func pushCommentChange(_ inverse: ImageCommentChange) {
+        pushUndoBatch(.comment(inverse))
+        clearRedoStack()
+    }
+
     func pushCanvasBatch(_ previous: CanvasPlacements, spaceId: String) {
         guard !previous.isEmpty else { return }
         pushUndoBatch(.canvas(spaceId: spaceId, placements: previous))
@@ -245,6 +256,7 @@ enum UndoBatch {
     case spaceDeletion(DeletedSpaceInfo)
     /// The places that items had on a Space's canvas.
     case canvas(spaceId: String, placements: CanvasPlacements)
+    case comment(ImageCommentChange)
 }
 
 struct ToastMessage: Identifiable {
