@@ -18,9 +18,9 @@ struct ImagePaletteTests {
     }
 
     private func image(_ stripes: [(CGFloat, CGFloat, CGFloat)]) throws -> CGImage {
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try #require(CGContext(
-            data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
-            space: try #require(CGColorSpace(name: CGColorSpace.sRGB)),
+            data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: space,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         let width = 200 / CGFloat(stripes.count)
         for (index, stripe) in stripes.enumerated() {
