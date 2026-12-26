@@ -81,6 +81,7 @@
 		7B3D823B41D4223644A23D84 /* KeychainService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59524C28B7B62DA5FE4E975 /* KeychainService.swift */; };
 		7C02F233D4BAB81633122C9A /* SpaceSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54E8AC928A5EEE78B6D497A3 /* SpaceSidebarView.swift */; };
 		7D1C43299B71590C1F337F9B /* PatternPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 671652013DB560D8AC7275C1 /* PatternPill.swift */; };
+		7EEF9B7B93743DE79B50C9EA /* SharedThumbnailWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05DCB4C0609329CDC27F3FD9 /* SharedThumbnailWriter.swift */; };
 		802EBBEE38CB48F64FA32830 /* TopCroppedImageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3D3F4EFB292605BF8E91629 /* TopCroppedImageTests.swift */; };
 		80FFA7A9C484A238776E138F /* LibraryBridgeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C624BADC6C5E91916387A1E /* LibraryBridgeClient.swift */; };
 		8174165A5186645E5E802A8A /* SelectionBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F938968574835B665B90D405 /* SelectionBadge.swift */; };
@@ -101,6 +102,7 @@
 		9D495EAFBB3071D9A9ECDFD9 /* DownloadRequester.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2B92AB4A042AE063B57528D /* DownloadRequester.swift */; };
 		9F26E16B3DA67B76309E1F45 /* MasonryLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBC8CC064B2D4EB68504D126 /* MasonryLayout.swift */; };
 		A0BB9CE0730962F0AF0F2DDD /* VideoFrameExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0827E9C9154032E2226CD578 /* VideoFrameExtractor.swift */; };
+		A0EA890D692E87571222BD3A /* LocalToiCloudMigrationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B05F41C4CE464EBAAA49BD4 /* LocalToiCloudMigrationService.swift */; };
 		A89A6653616507CB5D889444 /* DeveloperSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC20EE1BCCCE5080F3399A35 /* DeveloperSettingsTab.swift */; };
 		AA17A763460A41CAC2603FD8 /* SpaceIconSuggestionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E0B14B50F0EC6D671E7175C /* SpaceIconSuggestionCoordinator.swift */; };
 		AA45DBFA5D53A201D9BED8D6 /* clip.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 7840A06C95F9F89879490F1D /* clip.mp4 */; };
@@ -193,6 +195,7 @@
 		022B0663C2AE4FA4E7A4B03A /* SidecarWriteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidecarWriteService.swift; sourceTree = "<group>"; };
 		02C0BF1B9D332485EFBF3B48 /* SpaceSymbolCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceSymbolCatalog.swift; sourceTree = "<group>"; };
 		04691EE917E1FF08178F89E3 /* VideoPreviewManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPreviewManager.swift; sourceTree = "<group>"; };
+		05DCB4C0609329CDC27F3FD9 /* SharedThumbnailWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedThumbnailWriter.swift; sourceTree = "<group>"; };
 		060B0097BD18A40E4A337A58 /* KeySyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeySyncService.swift; sourceTree = "<group>"; };
 		0827E9C9154032E2226CD578 /* VideoFrameExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoFrameExtractor.swift; sourceTree = "<group>"; };
 		0A3497899F44E88E1193F268 /* SnapwellUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SnapwellUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -201,6 +204,7 @@
 		0FE69AE98FC89CC5DF5E49B2 /* GridDragExportPayloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridDragExportPayloadTests.swift; sourceTree = "<group>"; };
 		16D75151835942334CFA4B10 /* Snapwell.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Snapwell.entitlements; sourceTree = "<group>"; };
 		179E8A286C0CDB56CA52FE20 /* MasonryLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasonryLayoutTests.swift; sourceTree = "<group>"; };
+		1B05F41C4CE464EBAAA49BD4 /* LocalToiCloudMigrationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalToiCloudMigrationService.swift; sourceTree = "<group>"; };
 		1B8B132E7958F30D1D689F0D /* ImportServiceIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportServiceIntegrationTests.swift; sourceTree = "<group>"; };
 		1C5AE4D137F33E896695E5B8 /* AutomationEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationEnvironment.swift; sourceTree = "<group>"; };
 		1C7A5B1901598744946F10D4 /* RemoteMediaDownload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMediaDownload.swift; sourceTree = "<group>"; };
@@ -650,6 +654,8 @@
 				DDC51089799C3A318B3FAA5A /* ContainerScanner.swift */,
 				C2B92AB4A042AE063B57528D /* DownloadRequester.swift */,
 				45E7243DBB2086E5040DE7D7 /* ICloudFile.swift */,
+				1B05F41C4CE464EBAAA49BD4 /* LocalToiCloudMigrationService.swift */,
+				05DCB4C0609329CDC27F3FD9 /* SharedThumbnailWriter.swift */,
 				022B0663C2AE4FA4E7A4B03A /* SidecarWriteService.swift */,
 			);
 			path = Sync;
@@ -880,6 +886,7 @@
 				178362F9751AC1E51CA5B3AC /* LibraryShufflePreferences.swift in Sources */,
 				142177D5A2A11F4BD39BDC66 /* LibraryShuffleToggle.swift in Sources */,
 				F18AE83EC1B782AA4F5F4ADE /* LibraryUnavailableView.swift in Sources */,
+				A0EA890D692E87571222BD3A /* LocalToiCloudMigrationService.swift in Sources */,
 				17D5FA97C9A91FB55145BF50 /* MCPMessageHandler.swift in Sources */,
 				07382A9A30D6DE351E339126 /* MCPSettingsTab.swift in Sources */,
 				DC2D46F1FBC0A1D809870B07 /* MasonryGridView.swift in Sources */,
@@ -900,6 +907,7 @@
 				8174165A5186645E5E802A8A /* SelectionBadge.swift in Sources */,
 				1378BCD1011B8782BC0D3D4B /* SettingsView.swift in Sources */,
 				0AA848F3AAF9089E7D181261 /* ShareStagingStore.swift in Sources */,
+				7EEF9B7B93743DE79B50C9EA /* SharedThumbnailWriter.swift in Sources */,
 				5BAB6938FF3D205B60EDD13B /* SidecarWriteService.swift in Sources */,
 				C405A1465B5CFE3995C4BC0E /* SnapwellApp.swift in Sources */,
 				C27D8CB78BDC6241B3F6C4AD /* Space.swift in Sources */,

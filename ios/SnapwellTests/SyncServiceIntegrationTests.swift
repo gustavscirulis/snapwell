@@ -125,6 +125,17 @@ struct SyncServiceIntegrationTests {
         #expect(items.isEmpty)
     }
 
+    @Test("iCloud sidecars without an original are reported separately from pending downloads")
+    @MainActor func syncReportsMissingMedia() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        try IntegrationTestSupport.writeSidecarJSON(IntegrationTestSupport.makeSidecar(id: "left-over"), to: tempRoot)
+        try IntegrationTestSupport.writeSidecarPlaceholder(id: "pending", to: tempRoot)
+        let service = SyncService(isUsingiCloud: true, downloadRequester: SpyDownloadRequester())
+
+        #expect(await service.sync(rootURL: tempRoot, context: context) == 2)
+        #expect(service.missingMediaIDs == ["left-over"])
+    }
+
     @Test("Sync honors independent preview and original retention", arguments: [false, true], [false, true])
     @MainActor func syncImportsMediaPlaceholder(keepOriginals: Bool, keepPreviews: Bool) async throws {
         let sidecar = IntegrationTestSupport.makeSidecar(id: "placeholder-media")

@@ -9,18 +9,25 @@ struct PickerLoadResult {
 }
 
 private enum PickerStaging {
-    private static let supportedExtensions: Set<String> = ["mp4", "mov", "m4v", "avi", "webm"]
-
     static func copyVideo(from source: URL, suggestedExtension: String? = nil) -> URL? {
+        let sourceExtension = source.pathExtension.lowercased()
+        let suggested = suggestedExtension?.lowercased() ?? ""
+        let ext = MediaFormats.videos.contains(sourceExtension) ? sourceExtension : suggested
+        guard MediaFormats.videos.contains(ext) else { return nil }
+        return copy(source, extension: ext)
+    }
+
+    /// The import reads the real format from the file, so its name doesn't matter here.
+    static func copyImage(from source: URL) -> URL? {
+        copy(source, extension: source.pathExtension)
+    }
+
+    private static func copy(_ source: URL, extension ext: String) -> URL? {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("SnapwellPicker", isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let sourceExtension = source.pathExtension.lowercased()
-            let suggested = suggestedExtension?.lowercased() ?? ""
-            let ext = supportedExtensions.contains(sourceExtension) ? sourceExtension : suggested
-            guard supportedExtensions.contains(ext) else { return nil }
-            let destination = directory.appendingPathComponent("\(UUID().uuidString).\(ext)")
+            let destination = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
             try FileManager.default.copyItem(at: source, to: destination)
             return destination
         } catch {
@@ -65,19 +72,8 @@ struct PhotosPickerWrapper: UIViewControllerRepresentable {
                         } else {
                             failures += 1
                         }
-                    } else if provider.hasItemConformingToTypeIdentifier(UTType.gif.identifier) {
-                        if let data = await provider.loadGIFData(),
-                           let image = UIImage(data: data) {
-                            items.append(.image(image, gifData: data))
-                        } else {
-                            failures += 1
-                        }
-                    } else if provider.canLoadObject(ofClass: UIImage.self) {
-                        if let image = await loadImage(from: provider) {
-                            items.append(.image(image))
-                        } else {
-                            failures += 1
-                        }
+                    } else if let image = await loadImage(from: provider) {
+                        items.append(.image(image))
                     } else {
                         failures += 1
                     }
@@ -89,12 +85,17 @@ struct PhotosPickerWrapper: UIViewControllerRepresentable {
             }
         }
 
-        private func loadImage(from provider: NSItemProvider) async -> UIImage? {
-            await withCheckedContinuation { continuation in
-                provider.loadObject(ofClass: UIImage.self) { object, _ in
-                    continuation.resume(returning: object as? UIImage)
+        /// A provider can offer a still beside an animated GIF, so ask for the GIF first.
+        private func loadImage(from provider: NSItemProvider) async -> URL? {
+            for type in [UTType.gif, .image] where provider.hasItemConformingToTypeIdentifier(type.identifier) {
+                let staged: URL? = await withCheckedContinuation { continuation in
+                    provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { source, _ in
+                        continuation.resume(returning: source.flatMap(PickerStaging.copyImage))
+                    }
                 }
+                if let staged { return staged }
             }
+            return nil
         }
 
         private func loadVideo(from provider: NSItemProvider) async -> URL? {
@@ -152,12 +153,12 @@ struct DocumentPickerWrapper: UIViewControllerRepresentable {
                         } else {
                             failures += 1
                         }
-                    } else if let data = await Task.detached(priority: .userInitiated, operation: {
+                    } else if let image = await Task.detached(priority: .userInitiated, operation: {
                         let accessed = url.startAccessingSecurityScopedResource()
                         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                        return try? Data(contentsOf: url)
-                    }).value, let image = UIImage(data: data) {
-                        items.append(.image(image, gifData: data.isGIF ? data : nil))
+                        return PickerStaging.copyImage(from: url)
+                    }).value {
+                        items.append(.image(image))
                     } else {
                         failures += 1
                     }

@@ -12,6 +12,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [mac-old-library-move] Keep every original when an old library can't be moved completely, for example because the disk is full, and try again at the next launch.
 - [mac-sync-reliability] Pick up changes from other devices that arrive while you are editing or importing on your Mac.
 - [mac-activation-speed] Switch back to Snapwell faster with a large library, because only changed files are read again.
+- [mac-local-items-to-icloud] Move items saved while iCloud was unavailable into your iCloud library once it's back.
 - [mcp-server] Connect Claude, ChatGPT and other AI apps to your library with the built-in MCP server, so they can search it, view it, add images, GIFs and videos from web links, X posts or files on your Mac, and organise items into Spaces. Set it up in Settings > MCP. They can't delete anything.
 - [import-queue] Drop images, GIFs or videos into the `queue` folder in your Snapwell storage folder, and Snapwell imports them automatically.
 - [animated-gifs] Hover over a downloaded GIF to preview it, or open it to play full screen. Existing GIFs work too.
@@ -32,6 +33,10 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
+- [ios-original-photos] Keep photos in their original format when importing from Photos, Files or the share sheet, instead of converting them to much larger PNG files. Originals keep the details your camera saved, such as date and location.
+- [ios-share-several] Save every photo and video you share at once, keep the web page they came from, and report links that can't be opened.
+- [ios-local-items-to-icloud] Move all items saved without iCloud into your iCloud library, including MOV videos, even when one item is missing its file.
+- [ios-sync-responsiveness] Keep scrolling smooth while a large library syncs, and stop checking endlessly for files that aren't in the library.
 - [animated-gifs-ios] Play GIFs full screen, preview them with an iPad pointer, and keep animation when importing from Photos, Files, or the share sheet.
 
 - [library-sync-and-search-ios] Keep fullscreen images at original quality and preserve transparency. Improve large-library sync and keep search current when analysis finishes during indexing.

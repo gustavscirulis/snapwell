@@ -13,9 +13,11 @@ class FileSystemManager: ObservableObject {
     @Published var iCloudContainerActive = false
     @Published var isUsingiCloud = false
     @Published var error: String?
+    /// Goes up when local items join the open iCloud library, so it can be read again.
+    @Published private(set) var migrationCount = 0
+    private var isMigrating = false
 
     private let iCloudContainerID = "iCloud.co.SnapWell"
-    private let migrationKey = "localToiCloudMigrationComplete_v1"
 
     var imagesDir: URL? { rootURL?.appendingPathComponent("images") }
     var metadataDir: URL? { rootURL?.appendingPathComponent("metadata") }
@@ -35,12 +37,17 @@ class FileSystemManager: ObservableObject {
             isAccessGranted = true
             return
         }
+        guard !isCheckingAccess else { return }
         isCheckingAccess = true
 
         Task.detached { [weak self] in
             guard let self else { return }
             let fm = FileManager.default
             let containerURL = fm.url(forUbiquityContainerIdentifier: self.iCloudContainerID)
+            // Move items saved without iCloud first, or the first sync would drop them from the library.
+            if let containerURL {
+                _ = await self.migrateLocalLibrary(to: containerURL.appendingPathComponent("Documents", isDirectory: true))
+            }
 
             await MainActor.run {
                 if let containerURL {
@@ -64,11 +71,11 @@ class FileSystemManager: ObservableObject {
     // MARK: - Silent iCloud Migration
 
     /// Check if iCloud became available and silently migrate local data.
-    /// Safe to call repeatedly — guarded by UserDefaults flag and state checks.
+    /// Safe to call repeatedly. Also retries items that an earlier launch couldn't move.
     func checkAndMigrateToiCloud(context: ModelContext) {
         guard !AutomationEnvironment.isEnabled else { return }
-        // Only relevant when currently using local storage
-        guard !isUsingiCloud else { return }
+        guard isAccessGranted else { return }
+        let wasUsingiCloud = isUsingiCloud
 
         Task.detached { [weak self] in
             guard let self else { return }
@@ -80,21 +87,32 @@ class FileSystemManager: ObservableObject {
             }
 
             let iCloudRoot = containerURL.appendingPathComponent("Documents", isDirectory: true)
-            let localRoot = await self.localStorageURL
+            if wasUsingiCloud {
+                let localRoot = await self.localStorageURL
+                guard LocalToiCloudMigrationService.hasLibrary(at: localRoot) else { return }
+            }
 
             // Run migration
-            guard await LocalToiCloudMigrationService.migrate(
-                from: localRoot,
-                to: iCloudRoot
-            ) else { return }
+            guard await self.migrateLocalLibrary(to: iCloudRoot) else { return }
 
             // Switch to iCloud
             await MainActor.run {
+                guard !wasUsingiCloud else {
+                    self.migrationCount += 1
+                    return
+                }
                 self.rootURL = iCloudRoot
                 self.isUsingiCloud = true
                 self.iCloudContainerActive = true
                 print("[FileSystemManager] Switched to iCloud storage")
             }
         }
+    }
+
+    private func migrateLocalLibrary(to iCloudRoot: URL) async -> Bool {
+        guard !isMigrating else { return false }
+        isMigrating = true
+        defer { isMigrating = false }
+        return await LocalToiCloudMigrationService.migrate(from: localStorageURL, to: iCloudRoot)
     }
 }

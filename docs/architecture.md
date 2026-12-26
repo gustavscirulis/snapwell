@@ -160,6 +160,9 @@ without these directories, including when it contains only Spaces. Import create
 when needed. Retry and returning to the foreground recheck the active library.
 
 `ShareStagingStore` publishes media before its sidecar; the extension reports save failures.
+Imports from Photos, Files and the share sheet keep the original bytes and extension of the formats in
+`MediaFormats` (`OriginalImage` reads the real format and displayed size); other images become PNG.
+The extension saves every shared photo and video and follows links only when no media is attached.
 `ShareImportService` retains the staged pair until the destination sidecar commits, preserves
 existing enriched sidecars and leaves conflicting media staged for recovery. Automation hosts
 only import explicitly supplied temporary staging folders, never the real App Group.
@@ -167,9 +170,14 @@ Destination media is published through a temporary file before metadata is publi
 Retries can finish a media-only import without its staged media and wait for evicted destination
 files to download before inspecting them. Staged metadata is removed last after publication.
 
-Local-to-cloud migration keeps local sources and its completion flag unset after read/copy/merge
-failures or remote placeholders. The app switches its active root only after migration succeeds.
-Retries repair partial copies. Newer local analysis updates only
+Local-to-cloud migration removes the local files of every item it copied, even when another one failed,
+so a retry can't bring back an item deleted from iCloud since. Items that can't move (missing original, damaged file, sidecar still in
+iCloud) stay local and are retried without blocking the rest; the completion flag stays unset meanwhile.
+Until iCloud's `spaces.json` can be read, local Spaces wait in the journal of pending Space edits.
+At launch iOS migrates before opening iCloud, then opens it even if some items must be retried;
+a running app switches its active root unless nothing could move. Mac migrates items from
+Application Support before its first sync. Both use `LocalToiCloudMigrationService`.
+Originals are copied under a temporary name, so an interrupted copy is never taken for a complete one. Newer local analysis updates only
 analysis fields, preserving remote memberships/source metadata. Cleanup removes copied item files
 and merged spaces only; unrelated files, pending imports and trash remain local.
 

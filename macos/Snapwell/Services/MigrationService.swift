@@ -39,6 +39,16 @@ enum MigrationService {
         UserDefaults.standard.set(true, forKey: migrationKey)
     }
 
+    /// Items added while iCloud was unavailable are in Application Support. Move them into the
+    /// iCloud library before sync compares it with the store. Unmoved items are retried next launch.
+    static func moveLocalLibraryToiCloud(storage: MediaStorageService = .shared) async {
+        guard storage.isUsingiCloud, !AutomationEnvironment.isEnabled else { return }
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let local = appSupport.appendingPathComponent("Snapwell", isDirectory: true)
+        guard LocalToiCloudMigrationService.hasLibrary(at: local) else { return }
+        await LocalToiCloudMigrationService.migrate(from: local, to: storage.baseURL)
+    }
+
     // MARK: - Migrate from Application Support
 
     /// Not complete when a file couldn't be moved. The old folders then stay for the next launch.

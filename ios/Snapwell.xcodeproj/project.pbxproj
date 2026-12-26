@@ -19,6 +19,7 @@
 		D500000001 /* ICloudFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = E500000001 /* ICloudFile.swift */; };
 		D500000002 /* ContainerScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E500000002 /* ContainerScanner.swift */; };
 		D500000003 /* DownloadRequester.swift in Sources */ = {isa = PBXBuildFile; fileRef = E500000003 /* DownloadRequester.swift */; };
+		D500000004 /* SharedThumbnailWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E500000004 /* SharedThumbnailWriter.swift */; };
 		D500000011 /* IntegrationTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E500000011 /* IntegrationTestSupport.swift */; };
 		D500000012 /* SyncServiceIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E500000012 /* SyncServiceIntegrationTests.swift */; };
 		00B9B3A1CE6741B63334035B /* AIAnalysisParsingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DD0DAB918AE6C43203687B1 /* AIAnalysisParsingTests.swift */; };
@@ -164,6 +165,7 @@
 		E500000001 /* ICloudFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudFile.swift; sourceTree = "<group>"; };
 		E500000002 /* ContainerScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerScanner.swift; sourceTree = "<group>"; };
 		E500000003 /* DownloadRequester.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadRequester.swift; sourceTree = "<group>"; };
+		E500000004 /* SharedThumbnailWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedThumbnailWriter.swift; sourceTree = "<group>"; };
 		E500000011 /* IntegrationTestSupport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IntegrationTestSupport.swift; sourceTree = "<group>"; };
 		E500000012 /* SyncServiceIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SyncServiceIntegrationTests.swift; sourceTree = "<group>"; };
 		0D3694D12FDBE22980A4E2CF /* KeySyncServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KeySyncServiceTests.swift; sourceTree = "<group>"; };
@@ -412,6 +414,8 @@
 				E500000001 /* ICloudFile.swift */,
 				E500000002 /* ContainerScanner.swift */,
 				E500000003 /* DownloadRequester.swift */,
+				B1MIGR0001 /* LocalToiCloudMigrationService.swift */,
+				E500000004 /* SharedThumbnailWriter.swift */,
 				B100000044 /* SidecarWriteService.swift */,
 			);
 			name = "Shared Sync";
@@ -473,7 +477,6 @@
 				B100000020 /* iCloudDownloadMonitor.swift */,
 				B100000025 /* ShareImportService.swift */,
 				FC24EBA6AD6068C4ADA26030 /* SyncService.swift */,
-				B1MIGR0001 /* LocalToiCloudMigrationService.swift */,
 				5CFAB07291230EAED58390B4 /* SearchIndexService.swift */,
 				B100000008 /* ThumbnailCache.swift */,
 				B100000031 /* ImageImportService.swift */,
@@ -800,6 +803,7 @@
 				D500000001 /* ICloudFile.swift in Sources */,
 				D500000002 /* ContainerScanner.swift in Sources */,
 				D500000003 /* DownloadRequester.swift in Sources */,
+				D500000004 /* SharedThumbnailWriter.swift in Sources */,
 				A100000001 /* SnapwellApp.swift in Sources */,
 				A100000002 /* ContentView.swift in Sources */,
 				A100000004 /* Space.swift in Sources */,

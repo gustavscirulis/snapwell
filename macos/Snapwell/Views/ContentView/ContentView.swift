@@ -315,6 +315,7 @@ struct ContentView: View {
 
             MediaStorageService.shared.emptyOldTrash()
             MigrationService.migrateIfNeeded(context: modelContext)
+            await MigrationService.moveLocalLibraryToiCloud()
             await DataCleanupService.migrateVideoDimensions(context: modelContext)
 
             // Sync items that arrived via iCloud while app was closed
