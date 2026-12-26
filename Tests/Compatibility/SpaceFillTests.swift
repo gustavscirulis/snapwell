@@ -54,36 +54,13 @@ struct SpaceFillPlanTests {
         #expect(due(start.addingTimeInterval(100_000)) == start)
     }
 
-    @Test("An item someone removes before it was recorded stays out")
-    func quickRemoval() {
-        var observer = SpaceFillObserver()
-        #expect(observer.notice([item(isMember: true)], entries: [:], now: start).isEmpty)
-        #expect(observer.notice([item(isMember: false)], entries: [:], now: start + 5).isEmpty)
-        #expect(observer.undecided == ["a"])
-        let changes = observer.notice([item(isMember: false)], entries: [:], now: start + 40)
-        #expect(changes["a"]?.status == .removed)
-        #expect(observer.undecided.isEmpty)
-    }
-
-    @Test("A file that arrives late doesn't look like someone's edit")
-    func lateFile() {
-        var observer = SpaceFillObserver()
-        let entries = ["a": entry(.added, "new")]
-        #expect(observer.notice([item(isMember: false)], entries: entries, now: start).isEmpty)
-        #expect(observer.notice([item(isMember: true)], entries: entries, now: start + 60).isEmpty)
-        #expect(observer.notice([item(isMember: true)], entries: entries, now: start + 6000).isEmpty)
-    }
-
-    @Test("Lasting differences are recorded", arguments: [
-        (true, nil, SpaceFillEntry.Status.kept), (true, .noMatch, .kept), (true, .removed, .kept),
-        (false, .added, .removed), (false, .kept, .removed),
-    ] as [(Bool, SpaceFillEntry.Status?, SpaceFillEntry.Status)])
-    func lasting(isMember: Bool, before: SpaceFillEntry.Status?, after: SpaceFillEntry.Status) {
-        var observer = SpaceFillObserver()
-        let entries = before.map { ["a": entry($0)] } ?? [:]
-        #expect(observer.notice([item(isMember: isMember)], entries: entries, now: start).isEmpty)
-        let changes = observer.notice([item(isMember: isMember)], entries: entries, now: start + 601)
-        #expect(changes["a"]?.status == after)
+    @Test("A person's choice wins over a later decision, and the latest choice wins")
+    func newest() {
+        let removed = entry(.removed, at: 10)
+        #expect(SpaceFillRecord.newest(entry(.noMatch, at: 20), removed) == removed)
+        #expect(SpaceFillRecord.newest(removed, entry(.added, at: 20)) == removed)
+        #expect(SpaceFillRecord.newest(removed, entry(.kept, at: 20)).status == .kept)
+        #expect(SpaceFillRecord.newest(entry(.added, at: 10), entry(.noMatch, at: 20)).status == .noMatch)
     }
 }
 
@@ -172,7 +149,7 @@ struct SpaceMatcherTests {
 
     @Test("Requests stay within both limits and keep every item")
     func batches() {
-        let limits = SpaceMatcher.Limits(items: 3, characters: 1000, descriptionCharacters: 500)
+        let limits = SpaceMatcher.Limits(items: 3, characters: 1000, descriptionCharacters: 500, ruleCharacters: 100)
         let candidates = [100, 100, 100, 100, 480, 480, 5000].enumerated().map { candidate("\($0)", length: $1) }
         let batches = SpaceMatcher.batches(candidates, limits: limits)
         #expect(batches.map(\.count) == [3, 2, 1, 1])
@@ -222,6 +199,9 @@ struct SpaceFillerTests {
         var fits: Set<String> = []
         var asked: [[String]] = []
         var failure: Error?
+        /// Items that the provider refuses to answer for.
+        var refused: Set<String> = []
+        var isUsingiCloud = false
         var whileAsking: () -> Void = {}
         private(set) var filler: SpaceFiller!
 
@@ -235,15 +215,21 @@ struct SpaceFillerTests {
 
         func relaunch() {
             let root = root
+            let isUsingiCloud = isUsingiCloud
             filler = SpaceFiller(
                 store: SpaceFillStore(
-                    library: { SpaceFillFiles(root: root, isUsingiCloud: false) }, defaults: defaults
+                    library: {
+                        SpaceFillFiles(root: root, isUsingiCloud: isUsingiCloud, downloadRequester: NoDownloads())
+                    }, defaults: defaults
                 ),
                 defaults: defaults, delay: .zero, now: { [unowned self] in now },
                 matcher: { [unowned self] _, candidates, _ in
                     if let failure { throw failure }
                     asked.append(candidates.map(\.id))
                     whileAsking()
+                    if candidates.contains(where: { refused.contains($0.id) }) {
+                        throw AIAnalysisService.AnalysisError.invalidResponse
+                    }
                     return Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, fits.contains($0.id)) })
                 }
             )
@@ -251,6 +237,8 @@ struct SpaceFillerTests {
 
         @discardableResult
         func add(_ id: String, inSpace: Bool = false, analyzedAt: Date? = analyzed) -> MediaItem {
+            // Edits to an item without files are dropped, because another device deleted it.
+            try? Data().write(to: root.appendingPathComponent("images/\(id).png"))
             let item = MediaItem(id: id, mediaType: .image, filename: "\(id).png", width: 1, height: 1)
             context.insert(item)
             if let analyzedAt {
@@ -368,9 +356,105 @@ struct SpaceFillerTests {
         fixture.fits = ["cat"]
         await fixture.describe("Cats")
         cat.removeSpace(id: fixture.space.id)
-        await fixture.run()
-        fixture.now += 700
+        fixture.filler.membershipEdited("cat", from: ["space"], to: [])
+        #expect(fixture.filler.store.records["space"]?.entries["cat"]?.status == .removed)
         await fixture.describe("All cats")
+        #expect(fixture.members.isEmpty)
+    }
+
+    @Test("An item that was there first and is removed stays out after a relaunch")
+    func removedEarlierItem() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let cat = fixture.add("cat", inSpace: true)
+        fixture.fits = ["cat"]
+        await fixture.describe("Cats")
+        cat.removeSpace(id: fixture.space.id)
+        fixture.filler.membershipEdited("cat", from: ["space"], to: [])
+        fixture.relaunch()
+        await fixture.describe("All cats")
+        #expect(fixture.members.isEmpty)
+        #expect(fixture.asked.isEmpty)
+    }
+
+    @Test("An item someone adds again is theirs, so a new description leaves it")
+    func addedAgain() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        fixture.add("cat")
+        fixture.fits = ["cat"]
+        await fixture.describe("Cats")
+        fixture.filler.membershipEdited("cat", from: ["space"], to: [])
+        fixture.filler.membershipEdited("cat", from: [], to: ["space"])
+        fixture.fits = []
+        await fixture.describe("Dogs")
+        #expect(fixture.members == ["cat"])
+    }
+
+    @Test("Item files that arrive after the rule file don't count as edits")
+    func lateItemFiles() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let cat = fixture.add("cat")
+        fixture.fits = ["cat"]
+        await fixture.describe("Cats")
+        // As on another device that has the rule file, but not yet the item's.
+        cat.removeSpace(id: fixture.space.id)
+        fixture.now += 100_000
+        await fixture.run()
+        #expect(fixture.filler.store.records["space"]?.entries["cat"]?.status == .added)
+        cat.addSpace(fixture.space)
+        fixture.fits = []
+        await fixture.describe("Dogs")
+        #expect(fixture.members.isEmpty)
+    }
+
+    @Test("One item that the provider can't answer for doesn't hold up the others, and isn't asked about forever")
+    func refusedItem() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let ids = (0..<8).map { "item-\($0)" }
+        for id in ids { fixture.add(id) }
+        fixture.fits = Set(ids)
+        fixture.refused = ["item-3"]
+        await fixture.describe("Everything")
+        #expect(fixture.members == Set(ids).subtracting(["item-3"]))
+        #expect(fixture.filler.problem == nil)
+        let requests = fixture.asked.count
+        fixture.now += 100_000
+        await fixture.run()
+        #expect(fixture.asked.count == requests)
+    }
+
+    @Test("A provider that never answers is given up on after a few requests")
+    func nothingWorks() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let ids = (0..<100).map { "item-\($0)" }
+        for id in ids { fixture.add(id) }
+        fixture.refused = Set(ids)
+        await fixture.describe("Everything")
+        #expect(fixture.asked.count == 6)
+        #expect(fixture.filler.problem != nil)
+    }
+
+    @Test("On a new device, nothing is filled before iCloud had time to list the rule file")
+    func unlistedRule() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        fixture.isUsingiCloud = true
+        fixture.relaunch()
+        fixture.add("cat")
+        fixture.fits = ["cat"]
+        await fixture.describe("Cats")
+        #expect(fixture.asked.isEmpty)
+        let theirs = SpaceFillRecord(entries: ["cat": entry(.removed)])
+        let file = fixture.root.appendingPathComponent("space-rules/space.json")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try SpaceFillFile.merging(theirs, into: nil).write(to: file)
+        fixture.now += 61
+        await fixture.run()
+        #expect(fixture.asked.isEmpty)
         #expect(fixture.members.isEmpty)
     }
 

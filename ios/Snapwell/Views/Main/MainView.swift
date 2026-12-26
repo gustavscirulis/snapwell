@@ -731,6 +731,7 @@ struct MainView: View {
         if let rootURL = fileSystem.rootURL {
             SidecarWriteService.writeSpaceMembership(for: item, previous: previousSpaceIDs, rootURL: rootURL)
         }
+        SpaceFiller.shared.membershipEdited(item.id, from: previousSpaceIDs, to: item.orderedSpaceIDs)
 
         if shouldReanalyze {
             analysisCoordinator.analyzeItems([item], allItems: allItems)

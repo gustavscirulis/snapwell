@@ -27,10 +27,11 @@ struct SpaceMatcher: Sendable {
         let items: Int
         let characters: Int
         let descriptionCharacters: Int
+        let ruleCharacters: Int
 
         /// Models on the device have room for about 4,000 tokens, instructions and answer included.
-        static let onDevice = Limits(items: 5, characters: 6000, descriptionCharacters: 1500)
-        static let cloud = Limits(items: 20, characters: 40000, descriptionCharacters: 4000)
+        static let onDevice = Limits(items: 5, characters: 6000, descriptionCharacters: 1500, ruleCharacters: 1000)
+        static let cloud = Limits(items: 20, characters: 40000, descriptionCharacters: 4000, ruleCharacters: 4000)
 
         static func limits(for provider: AIProvider) -> Limits {
             provider.isLocalProvider ? onDevice : cloud
@@ -87,7 +88,7 @@ struct SpaceMatcher: Sendable {
             ]
         }
         let data = try JSONSerialization.data(
-            withJSONObject: ["belongs": rule, "items": items], options: [.sortedKeys, .withoutEscapingSlashes]
+            withJSONObject: ["belongs": String(rule.prefix(limits.ruleCharacters)), "items": items], options: [.sortedKeys, .withoutEscapingSlashes]
         )
         return String(decoding: data, as: UTF8.self)
     }
@@ -167,6 +168,21 @@ struct SpaceMatcher: Sendable {
                 throw AIAnalysisService.AnalysisError.invalidAnalysisFormat(provider: provider.rawValue, model: model)
             }
             return decisions
+        }
+    }
+
+    /// Whether other items would fail in the same way. An answer that's refused, empty or malformed, or
+    /// a request that is too long, says something about these items only.
+    static func affectsEveryItem(_ error: Error) -> Bool {
+        if (error as NSError).domain == NSURLErrorDomain { return true }
+        #if os(macOS)
+        if let error = error as? OllamaError { return error != .invalidResponse }
+        #endif
+        guard let error = error as? AIAnalysisService.AnalysisError else { return false }
+        switch error {
+        case .invalidResponse, .invalidAnalysisFormat, .parseFailed: return false
+        case .apiError(let code, _, _): return code != 400 && code != 413
+        default: return true
         }
     }
 

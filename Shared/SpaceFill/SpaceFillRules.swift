@@ -34,6 +34,7 @@ struct SpaceFillEntry: Equatable, Sendable {
     var revision: String?
     var at: TimeInterval
 
+    /// Made by Snapwell, not by a person.
     var isDecision: Bool { status == .added || status == .noMatch }
 }
 
@@ -42,6 +43,7 @@ struct SpaceFillRecord: Equatable, Sendable {
     var entries: [String: SpaceFillEntry] = [:]
 
     /// The latest change to the rule and to each item wins. `first` wins a tie.
+    /// A person's choice always wins over a decision, also a later one from a device that didn't know of it.
     static func newest(_ first: SpaceFillRecord, _ second: SpaceFillRecord) -> SpaceFillRecord {
         SpaceFillRecord(
             rule: second.rule.editedAt > first.rule.editedAt ? second.rule : first.rule,
@@ -50,6 +52,7 @@ struct SpaceFillRecord: Equatable, Sendable {
     }
 
     static func newest(_ first: SpaceFillEntry, _ second: SpaceFillEntry) -> SpaceFillEntry {
+        if first.isDecision != second.isDecision { return first.isDecision ? second : first }
         return second.at > first.at ? second : first
     }
 }
@@ -100,75 +103,9 @@ enum SpaceFillFile {
     }
 }
 
-/// Notices what people change by hand in one Space. It works from the membership itself, so it also
-/// sees edits from other devices, older versions and AI apps.
-///
-/// An item's own file and the Space's rule file arrive from other devices in any order, so a
-/// difference only counts once it has lasted for a while.
-struct SpaceFillObserver {
-    /// Long enough for a sync to finish adding items to a Space it has just added.
-    static let settlingPeriod: TimeInterval = 30
-
-    private struct Difference {
-        let status: SpaceFillEntry.Status
-        let since: TimeInterval
-        let period: TimeInterval
-    }
-
-    /// Items seen in the Space without Snapwell having added them.
-    private var seenMembers: Set<String> = []
-    private var differences: [String: Difference] = [:]
-
-    /// Items that shouldn't be checked until it's clear whether a person changed them.
-    var undecided: Set<String> { Set(differences.keys) }
-
-    var nextDate: Date? {
-        differences.values.map { Date(timeIntervalSince1970: $0.since + $0.period) }.min()
-    }
-
-    /// Returns the changes that have lasted long enough to record.
-    mutating func notice(
-        _ items: [SpaceFillPlan.Item], entries: [String: SpaceFillEntry], now: Date
-    ) -> [String: SpaceFillEntry] {
-        let time = now.timeIntervalSince1970
-        var current: [String: Difference] = [:]
-        var changes: [String: SpaceFillEntry] = [:]
-        for item in items {
-            let entry = entries[item.id]
-            let status: SpaceFillEntry.Status
-            var period = SpaceFillPlan.otherDeviceGracePeriod
-            switch (entry?.status, item.isMember) {
-            case (nil, true), (.noMatch, true), (.removed, true):
-                seenMembers.insert(item.id)
-                status = .kept
-            case (nil, false), (.noMatch, false):
-                guard seenMembers.contains(item.id) else { continue }
-                status = .removed
-                period = Self.settlingPeriod
-            case (.added, false), (.kept, false):
-                status = .removed
-            case (.added, true), (.kept, true), (.removed, false):
-                seenMembers.remove(item.id)
-                continue
-            }
-            let previous = differences[item.id]
-            let since = previous?.status == status ? previous?.since ?? time : time
-            if time - since >= period {
-                changes[item.id] = SpaceFillEntry(status: status, at: max(time, (entry?.at ?? 0) + 0.001))
-                seenMembers.remove(item.id)
-            } else {
-                current[item.id] = Difference(status: status, since: since, period: period)
-            }
-        }
-        differences = current
-        return changes
-    }
-}
-
 /// Decides which items to check. Has no side effects.
 enum SpaceFillPlan {
-    /// How long the device that analyzed an item or changed a rule gets to do the work itself, and
-    /// how long files from one change can take to arrive.
+    /// How long the device that analyzed an item or changed a rule gets to do the work itself.
     static let otherDeviceGracePeriod: TimeInterval = 600
 
     struct Item: Equatable, Sendable {

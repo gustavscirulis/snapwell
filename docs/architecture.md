@@ -111,13 +111,19 @@ Space's analysis guidance.
 - `SpaceFiller` does the work, one request at a time, when a description changes, after an analysis, and
   after each launch, activation or iOS sync. Items it adds aren't analyzed again with the Space's guidance.
 - `space-rules/{spaceId}.json` holds the description and one entry per item: `added`, `noMatch`, `kept` or
-  `removed`. The latest change to each wins. It stays out of `spaces.json` for the same reason as canvas
+  `removed`. The latest change to each wins, but a person's `kept` or `removed` always wins over a decision. It stays out of `spaces.json` for the same reason as canvas
   layouts, and unsaved changes are kept in `UserDefaults` in the same way.
 - Snapwell only takes out items that it added, and only when a new description doesn't fit them. Turning
   it off changes nothing in the Space.
-- Edits by hand are found by comparing the membership with the entries, so edits from other devices, older
-  versions and AI apps count too. Files arrive in any order, so `SpaceFillObserver` waits until a
-  difference has lasted before it records `kept` or `removed`.
+- The views report edits by hand, including Undo and AI apps, to `membershipEdited`. They are never guessed
+  from a difference between files, because those arrive from iCloud in any order. An edit in a version
+  that doesn't report it is still respected: an `added` item that left the Space isn't checked again, and
+  neither is an item in the Space that Snapwell didn't add.
+- For a minute after opening an iCloud library, a Space without a rule file isn't filled, because the file
+  may not be listed yet.
+- A request that fails because of its items is split until the item is found, which is then skipped. Other
+  failures stop the work and are tried again later. An item is asked about at most twice per launch for
+  the same description and analysis.
 - The device that analyzed an item or changed a description checks it. Other devices step in after 10
   minutes without progress, so the same work is rarely paid for twice.
 

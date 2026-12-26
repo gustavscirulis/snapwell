@@ -23,6 +23,9 @@ final class SpaceFillStore {
     @ObservationIgnored private var retryDelay: Duration = .seconds(5)
     @ObservationIgnored private let library: @MainActor () -> SpaceFillFiles?
     @ObservationIgnored private var openRoot: URL?
+    @ObservationIgnored private var openedAt = Date.distantPast
+    /// Spaces that iCloud may still have a file for.
+    @ObservationIgnored private(set) var unlisted: Set<String> = []
     @ObservationIgnored private let defaults: UserDefaults
 
     init(library: @escaping @MainActor () -> SpaceFillFiles?, defaults: UserDefaults = .standard) {
@@ -33,7 +36,7 @@ final class SpaceFillStore {
     }
 
     /// The library can move to iCloud while the app is open.
-    private func files() -> SpaceFillFiles? {
+    private func files(now: Date = .now) -> SpaceFillFiles? {
         guard let files = library() else { return nil }
         if files.root != openRoot {
             if openRoot != nil {
@@ -41,6 +44,7 @@ final class SpaceFillStore {
                 readable = []
             }
             openRoot = files.root
+            openedAt = now
         }
         return files
     }
@@ -50,16 +54,21 @@ final class SpaceFillStore {
     func isActive(_ spaceId: String) -> Bool { rule(for: spaceId).isActive }
 
     /// Reads the file again and keeps the newest of each change.
-    func load(_ spaceId: String) {
-        guard let files = files() else {
+    func load(_ spaceId: String, now: Date = .now) {
+        guard let files = files(now: now) else {
             readable.remove(spaceId)
             return
         }
         let known = SpaceFillRecord.newest(records[spaceId] ?? SpaceFillRecord(), unsavedRecord(spaceId))
         var merged = known
         var isReadable = true
+        unlisted.remove(spaceId)
         switch files.read(spaceId: spaceId) {
-        case .missing: break
+        case .missing:
+            // Soon after launch on a new device, the file may exist without being listed yet.
+            if files.isUsingiCloud, now.timeIntervalSince(openedAt) < CanvasFile.unlistedGracePeriod {
+                unlisted.insert(spaceId)
+            }
         case .record(let saved): merged = SpaceFillRecord.newest(saved, known)
         case .waiting, .unreadable: isReadable = false
         }
@@ -70,7 +79,7 @@ final class SpaceFillStore {
     }
 
     func setRule(text: String, isOn: Bool, for spaceId: String, now: Date = .now) {
-        load(spaceId)
+        load(spaceId, now: now)
         let current = rule(for: spaceId)
         guard text != current.text || isOn != current.isOn else { return }
         // Later than any earlier edit, even if another device's clock is ahead.
@@ -95,7 +104,7 @@ final class SpaceFillStore {
         records[spaceId] = SpaceFillRecord.newest(records[spaceId] ?? SpaceFillRecord(), change)
         let queuedAt = unsaved[spaceId]?.queuedAt ?? now
         let pending = SpaceFillRecord.newest(unsavedRecord(spaceId), change)
-        if files()?.write(pending, spaceId: spaceId, queuedAt: queuedAt, now: now) == true {
+        if files(now: now)?.write(pending, spaceId: spaceId, queuedAt: queuedAt, now: now) == true {
             if unsaved.removeValue(forKey: spaceId) != nil { keepUnsaved() }
         } else if let data = try? SpaceFillFile.merging(pending, into: nil) {
             unsaved[spaceId] = UnsavedRecord(queuedAt: queuedAt, record: data)
@@ -108,13 +117,13 @@ final class SpaceFillStore {
     /// Tries again to save what is waiting, including changes from an earlier launch.
     func saveUnsavedChanges(now: Date = .now) {
         for (spaceId, change) in unsaved {
-            guard files()?.write(
+            guard files(now: now)?.write(
                 unsavedRecord(spaceId), spaceId: spaceId, queuedAt: change.queuedAt, now: now
             ) == true else { continue }
             unsaved[spaceId] = nil
             keepUnsaved()
             // The file can hold changes this device hasn't seen yet.
-            load(spaceId)
+            load(spaceId, now: now)
         }
         retryLater()
     }

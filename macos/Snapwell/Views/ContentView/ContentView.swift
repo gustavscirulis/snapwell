@@ -1092,6 +1092,7 @@ struct ContentView: View {
             let previous = item.orderedSpaceIDs
             item.setMembership(targetSpaces)
             MetadataSidecarService.shared.writeSpaceMembership(for: item, previous: previous)
+            spaceFiller.membershipEdited(item.id, from: previous, to: item.orderedSpaceIDs)
         }
         modelContext.saveOrLog()
         syncWatcher.endLocalChange()
@@ -1291,6 +1292,7 @@ struct ContentView: View {
 
         for (item, previous) in zip(itemsToUpdate, snapshot) {
             MetadataSidecarService.shared.writeSpaceMembership(for: item, previous: previous.previousSpaceIds)
+            spaceFiller.membershipEdited(item.id, from: previous.previousSpaceIds, to: item.orderedSpaceIDs)
         }
         syncWatcher.endLocalChange()
 
@@ -1333,6 +1335,10 @@ struct ContentView: View {
         appState.pushSpaceChangeBatch(changes.map {
             SpaceChangeInfo(itemId: $0.itemId, previousSpaceIds: $0.previousSpaceIds)
         })
+        for change in changes {
+            guard let item = allItems.first(where: { $0.id == change.itemId }) else { continue }
+            spaceFiller.membershipEdited(item.id, from: change.previousSpaceIds, to: item.orderedSpaceIDs)
+        }
         let guided = Set(spaces.filter { $0.useCustomPrompt && $0.customPrompt != nil }.map(\.id))
         let ids = Set(changes.filter { $0.addedSpaceId.map(guided.contains) ?? false }.map(\.itemId))
         let items = allItems.filter { ids.contains($0.id) }

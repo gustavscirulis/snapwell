@@ -21,6 +21,17 @@ final class SpaceFiller {
         let total: Int
     }
 
+    private struct Attempt: Hashable {
+        let spaceId: String
+        let itemId: String
+        let revision: String
+        let analyzedAt: Date?
+    }
+
+    private static let maxAttempts = 2
+    /// Without a single answer in between, something else is wrong than one of the items.
+    private static let maxFailedRequests = 6
+
     typealias Matcher = @MainActor (String, [SpaceMatchCandidate], SpaceMatchProvider) async throws -> [String: Bool]
 
     static let fillingKey = "fillingSpaceIds"
@@ -42,7 +53,9 @@ final class SpaceFiller {
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var needsRun = false
     @ObservationIgnored private var laterRun: Task<Void, Never>?
-    @ObservationIgnored private var observers: [String: SpaceFillObserver] = [:]
+    /// How often an item was asked about without getting a decision that settles it.
+    @ObservationIgnored private var attempts: [Attempt: Int] = [:]
+    @ObservationIgnored private var failedRuns = 0
     /// Items analyzed by this device, which checks them without waiting for another one.
     @ObservationIgnored private var analyzedHere: Set<String> = []
     @ObservationIgnored private var lastDecisionHere: [String: TimeInterval] = [:]
@@ -85,9 +98,23 @@ final class SpaceFiller {
         store.setRule(text: text, isOn: isOn, for: spaceId, now: now())
         let rule = store.rule(for: spaceId)
         guard rule != previous else { return }
+        attempts = attempts.filter { $0.key.spaceId != spaceId }
         if rule.isActive { filling.insert(spaceId) } else { filling.remove(spaceId) }
         problem = nil
         update()
+    }
+
+    /// Call when a person, or an AI app on their behalf, changed an item's Spaces, but not when a
+    /// whole Space is deleted or restored.
+    func membershipEdited(_ id: String, from previous: [String], to current: [String]) {
+        for spaceId in Set(previous).symmetricDifference(current) {
+            store.load(spaceId, now: now())
+            // Nothing to remember for a Space that never filled itself.
+            guard store.rule(for: spaceId).editedAt > 0 || !store.readable.contains(spaceId) else { continue }
+            let time = max(now().timeIntervalSince1970, (entries(of: spaceId)[id]?.at ?? 0) + 0.001)
+            let entry = SpaceFillEntry(status: current.contains(spaceId) ? .kept : .removed, at: time)
+            store.record([id: entry], for: spaceId, now: now())
+        }
     }
 
     /// The items Snapwell added that are still in the Space.
@@ -122,24 +149,31 @@ final class SpaceFiller {
         laterRun = nil
         store.saveUnsavedChanges(now: now())
         let spaces = (try? library.context.fetch(FetchDescriptor<Space>(sortBy: [SortDescriptor(\.order)]))) ?? []
-        for space in spaces { store.load(space.id) }
+        for space in spaces { store.load(space.id, now: now()) }
         let active = spaces.map(\.id).filter { store.isActive($0) && store.readable.contains($0) }
         for id in progress.keys where !active.contains(id) { progress[id] = nil }
-        for id in observers.keys where !active.contains(id) { observers[id] = nil }
 
         var next: Date?
         for spaceId in active {
+            guard !store.unlisted.contains(spaceId) else {
+                let later = now() + CanvasFile.unlistedGracePeriod
+                next = min(next ?? later, later)
+                continue
+            }
             do {
                 let due = try await fill(spaceId, in: library)
                 next = [next, due].compactMap { $0 }.min()
                 progress[spaceId] = nil
+                failedRuns = 0
             } catch {
                 progress = [:]
-                if !(error is CancellationError) {
-                    print("[SpaceFill] Stopped: \(error)")
-                    problem = error.localizedDescription
-                }
-                // The next space would fail for the same reason. Any later change tries again.
+                guard !(error is CancellationError) else { return }
+                // The next Space would fail for the same reason.
+                print("[SpaceFill] Stopped: \(error)")
+                problem = error.localizedDescription
+                failedRuns += 1
+                // Any change tries again too, so this only covers an app that stays open and unused.
+                if failedRuns <= 4 { next = now() + 60 * pow(4, Double(failedRuns - 1)) } else { next = nil }
                 break
             }
         }
@@ -161,28 +195,22 @@ final class SpaceFiller {
         let items = try library.context.fetch(FetchDescriptor<MediaItem>())
         let started = now()
         let planned = items.map { planItem($0, spaceId: spaceId) }
-        var observer = observers[spaceId] ?? SpaceFillObserver()
-        let edits = observer.notice(planned, entries: entries(of: spaceId), now: started)
-        observers[spaceId] = observer
-        store.record(edits, for: spaceId, now: started)
-
         let rule = store.rule(for: spaceId)
         let revision = rule.revision
         let entries = entries(of: spaceId)
-        let undecided = observer.undecided
         let unchecked = planned.filter {
-            !undecided.contains($0.id)
-                && SpaceFillPlan.needsCheck($0, entry: entries[$0.id], revision: revision)
+            SpaceFillPlan.needsCheck($0, entry: entries[$0.id], revision: revision)
+                && attempts[attempt($0, spaceId, revision), default: 0] < Self.maxAttempts
         }
         guard !unchecked.isEmpty else {
             filling.remove(spaceId)
-            return observer.nextDate
+            return nil
         }
 
         let lastDecision = entries.values.filter(\.isDecision).map(\.at).max()
         let lastDecisionElsewhere = lastDecision.flatMap { $0 > lastDecisionHere[spaceId] ?? 0 ? $0 : nil }
         var ready: Set<String> = []
-        var next = observer.nextDate
+        var next: Date?
         for item in unchecked {
             let due = SpaceFillPlan.dueDate(
                 for: item, rule: rule, lastDecisionElsewhere: lastDecisionElsewhere, now: started
@@ -200,18 +228,45 @@ final class SpaceFiller {
         let candidates = items.filter { ready.contains($0.id) }
             .sorted { $0.createdAt > $1.createdAt }.compactMap(candidate)
         progress[spaceId] = Progress(checked: 0, total: candidates.count)
-        for batch in SpaceMatcher.batches(candidates, limits: .limits(for: provider.provider)) {
+        let plannedByID = Dictionary(planned.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var batches = SpaceMatcher.batches(candidates, limits: .limits(for: provider.provider))
+        var failures = 0
+        while !batches.isEmpty {
+            let batch = batches.removeFirst()
             let asked = now()
-            let decisions = try await matcher(rule.trimmedText, batch, provider)
+            var decisions: [String: Bool] = [:]
+            do {
+                decisions = try await matcher(rule.trimmedText, batch, provider)
+                failures = 0
+            } catch {
+                failures += 1
+                guard !(error is CancellationError), !Task.isCancelled, !SpaceMatcher.affectsEveryItem(error),
+                      failures < Self.maxFailedRequests else { throw error }
+                print("[SpaceFill] \(batch.count) item(s) failed: \(error)")
+                if batch.count > 1 {
+                    // Find the item that the provider can't answer for, so the others aren't held up.
+                    let half = batch.count / 2
+                    batches.insert(contentsOf: [Array(batch[..<half]), Array(batch[half...])], at: 0)
+                    continue
+                }
+                if let item = plannedByID[batch[0].id] {
+                    attempts[attempt(item, spaceId, revision)] = Self.maxAttempts
+                }
+            }
             try Task.checkCancellation()
-            store.load(spaceId)
+            store.load(spaceId, now: now())
             guard let space = space(spaceId, in: library.context) else { return nil }
             guard store.isActive(spaceId), store.rule(for: spaceId).revision == revision else {
                 needsRun = true
                 return nil
             }
-            apply(decisions, to: space, revision: revision, askedAt: asked, in: library)
-            problem = nil
+            for candidate in batch {
+                if let item = plannedByID[candidate.id] { attempts[attempt(item, spaceId, revision), default: 0] += 1 }
+            }
+            if !decisions.isEmpty {
+                apply(decisions, to: space, revision: revision, askedAt: asked, in: library)
+                problem = nil
+            }
             progress[spaceId]?.checked += batch.count
         }
         filling.remove(spaceId)
@@ -244,11 +299,15 @@ final class SpaceFiller {
             )
         }
         if !changed.isEmpty { library.context.saveOrLog() }
-        // Items first. Without its entry an added item only counts as someone's own choice.
+        // Items first. An added item without an entry only counts as someone's own choice.
         for change in changed { library.saveMembership(change.item, change.previous) }
         store.record(decided, for: spaceId, now: now())
         lastDecisionHere[spaceId] = max(lastDecisionHere[spaceId] ?? 0, decided.values.map(\.at).max() ?? 0)
         for observer in changeObservers.values { observer(false) }
+    }
+
+    private func attempt(_ item: SpaceFillPlan.Item, _ spaceId: String, _ revision: String) -> Attempt {
+        Attempt(spaceId: spaceId, itemId: item.id, revision: revision, analyzedAt: item.analyzedAt)
     }
 
     private func entries(of spaceId: String) -> [String: SpaceFillEntry] {
