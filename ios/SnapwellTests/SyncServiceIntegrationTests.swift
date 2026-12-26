@@ -225,6 +225,28 @@ struct SyncServiceIntegrationTests {
         #expect(result.provider == "synced")
     }
 
+    @Test("Chapters found on device sync without a description", arguments: [false, true])
+    @MainActor func syncImportsLocalVideoMoments(existingItem: Bool) async throws {
+        let id = "local-moments"
+        if existingItem {
+            context.insert(MediaItem(id: id, mediaType: .video, filename: "\(id).mov", width: 800, height: 600, duration: 20))
+            context.saveOrLog()
+        }
+        let moments = [VideoMoment(seconds: 4, title: "Scene 1", detail: "", keywords: "checkout")]
+        try IntegrationTestSupport.writeSidecarJSON(
+            IntegrationTestSupport.makeSidecar(id: id, type: "video", imageContext: "", moments: moments,
+                                               imageSummary: "Scene 1", analyzedAt: .now, duration: 20),
+            to: tempRoot
+        )
+        try IntegrationTestSupport.createDummyMedia(id: id, ext: "mov", in: tempRoot)
+
+        await SyncService().sync(rootURL: tempRoot, context: context)
+
+        let item = try #require(try context.fetch(FetchDescriptor<MediaItem>()).first)
+        #expect(item.analysisResult?.moments == moments)
+        #expect(item.matchingMoments("checkout").map(\.seconds) == [4])
+    }
+
     @Test("Sidecar with spaceIds assigns Spaces to new item")
     @MainActor func syncAssignsSpaceToNewItem() async throws {
         let space = Space(id: "sp-1", name: "Screenshots", order: 0)

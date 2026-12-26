@@ -119,6 +119,11 @@ struct SidecarMetadata: Codable, Sendable {
         try container.encodeIfPresent(embeddedVideoMetadata, forKey: .embeddedVideoMetadata)
     }
 
+    /// Videos analyzed on device can have moments but no description.
+    var hasAnalysis: Bool {
+        imageContext?.isEmpty == false || moments != nil
+    }
+
     var normalizedSpaceIDs: [String] {
         spaceIds ?? []
     }

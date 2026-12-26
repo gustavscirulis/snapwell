@@ -614,10 +614,10 @@ final class SyncWatcher {
 
         item.setMembership(spaces(for: data.sidecar.normalizedSpaceIDs, in: spacesByID))
 
-        if let imageContext = data.sidecar.imageContext, !imageContext.isEmpty {
+        if data.sidecar.hasAnalysis {
             let patterns = (data.sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
             item.analysisResult = AnalysisResult(
-                imageContext: imageContext,
+                imageContext: data.sidecar.imageContext ?? "",
                 imageSummary: data.sidecar.imageSummary ?? "",
                 patterns: patterns,
                 moments: data.sidecar.moments,
@@ -686,7 +686,7 @@ final class SyncWatcher {
         }
 
         // Sync analysis results if the remote sidecar has newer or missing-locally analysis
-        if let imageContext = update.imageContext, !imageContext.isEmpty {
+        if update.hasAnalysis {
             let shouldSync: Bool
             if item.analysisResult == nil {
                 shouldSync = true
@@ -701,7 +701,7 @@ final class SyncWatcher {
             if shouldSync {
                 let patterns = (update.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
                 item.analysisResult = AnalysisResult(
-                    imageContext: imageContext,
+                    imageContext: update.imageContext ?? "",
                     imageSummary: update.imageSummary ?? "",
                     patterns: patterns,
                     moments: update.moments,

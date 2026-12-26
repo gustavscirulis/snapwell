@@ -119,6 +119,11 @@ struct SidecarMetadata: Codable, Sendable {
         try container.encodeIfPresent(embeddedVideoMetadata, forKey: .embeddedVideoMetadata)
     }
 
+    /// Videos analyzed on device can have moments but no description.
+    var hasAnalysis: Bool {
+        imageContext?.isEmpty == false || moments != nil
+    }
+
     var normalizedSpaceIDs: [String] {
         spaceIds ?? []
     }
@@ -383,10 +388,10 @@ final class SyncService {
                     item.setMembership(resolvedSpaces)
 
                     // Assign analysis result
-                    if let imageContext = sidecar.imageContext, !imageContext.isEmpty {
+                    if sidecar.hasAnalysis {
                         let patterns = (sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
                         item.analysisResult = AnalysisResult(
-                            imageContext: imageContext,
+                            imageContext: sidecar.imageContext ?? "",
                             imageSummary: sidecar.imageSummary ?? "",
                             patterns: patterns,
                             moments: sidecar.moments,
@@ -596,8 +601,7 @@ final class SyncService {
         }
 
         // Update analysis if the remote sidecar has newer or missing-locally analysis
-        let hasAnalysis = sidecar.imageContext != nil && !(sidecar.imageContext?.isEmpty ?? true)
-        if hasAnalysis {
+        if sidecar.hasAnalysis {
             let shouldSync: Bool
             if item.analysisResult == nil {
                 shouldSync = true
@@ -613,7 +617,7 @@ final class SyncService {
                 searchContentChanged = true
                 let patterns = (sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
                 item.analysisResult = AnalysisResult(
-                    imageContext: sidecar.imageContext!,
+                    imageContext: sidecar.imageContext ?? "",
                     imageSummary: sidecar.imageSummary ?? "",
                     patterns: patterns,
                     moments: sidecar.moments,
