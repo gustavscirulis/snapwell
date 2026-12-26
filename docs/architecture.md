@@ -297,6 +297,25 @@ Apple Intelligence tests inject analyzer fixtures instead of invoking the system
 uses the same confidence filtering, sidecar writes, search indexing, per-space guidance, and
 sampled video-frame merge paths as remote providers.
 
+## Similar items
+
+`SimilarItemsSection`, headed "Related", is a masonry grid below the fullscreen metadata on both platforms, with the library's
+column preference and up to 8 matches. `ItemTraits.closest` compares the words and whole names in each item's patterns
+and summary. It weighs rare ones most and leaves out finishing details such as cursors and shadows. Items without
+analysis have no matches, and the section is hidden when nothing passes the threshold.
+
+A match must also look similar. `ImageLooks` measures each downloaded thumbnail in the background after launch, one at a
+time: a Vision feature print for style and composition, plus colors and tone. Results stay in Caches and nothing leaves
+the device. Pairs that differ too much in lightness or color are dropped. The rest are scored on description, print and
+color relative to what is usual for both items, because plain screens otherwise match everything. Until at least 50
+items and half the library are measured, or where Vision isn't available, the description decides alone.
+
+Items hidden from All Media only appear beside items that share a Space with them. Opening a match
+places it after the current item in the viewer's own list, so going back returns to where the user was. It
+can come from outside the open Space or search. On Mac, hovering uses the library grid's lift, pattern pills, and GIF
+and video playback, without its delete button. Videos play inside the tile, because the grid's floating preview sits
+under the open item.
+
 ## Search and thumbnail loading
 
 Each query word must match, as the same word in singular or plural or as the start of a word. All its
