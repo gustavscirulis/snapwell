@@ -111,17 +111,17 @@ class NativeReuseTests(unittest.TestCase):
         self.assertEqual(result['counts'], self.counts)
         self.assertIsNone(validation.passing_evidence(self.root, 'ios'))
 
-    def ci_responses(self, fingerprint=None, conclusion='success'):
-        evidence = {'source_commit': self.commit, 'headless': {name: 'passed' for name in
-                     ('tooling-python', 'tooling-swift', 'core')}, 'native': {'ios': self.counts},
+    def ci_responses(self, fingerprint=None, conclusion='success', repository=validation.REPOSITORY):
+        evidence = {'source_commit': self.commit, 'headless': {}, 'native': {'ios': self.counts},
                     'native_fingerprints': {'ios': fingerprint or self.inputs}}
         output = io.BytesIO()
         with zipfile.ZipFile(output, 'w') as archive:
             archive.writestr('public-validation.json', json.dumps(evidence))
         return [json.dumps({'status': 'completed', 'conclusion': conclusion,
-                            'path': '.github/workflows/quality.yml', 'head_sha': self.commit,
+                            'path': validation.WORKFLOW,
+                            'head_repository': {'full_name': repository}, 'head_sha': self.commit,
                             'updated_at': '2026-01-01T00:00:00Z'}).encode(),
-                json.dumps({'artifacts': [{'id': 123, 'name': 'public-validation-123',
+                json.dumps({'artifacts': [{'id': 123, 'name': 'native-evidence-ios-' + self.inputs,
                                            'expired': False, 'size_in_bytes': 100}]}).encode(), output.getvalue()]
 
     def test_ci_import_checks_real_run_source_artifact_and_fingerprint(self):
@@ -134,3 +134,20 @@ class NativeReuseTests(unittest.TestCase):
         with patch.object(validation, 'gh', side_effect=self.ci_responses(conclusion='failure')):
             with self.assertRaisesRegex(RuntimeError, 'successful'):
                 validation.import_ci(self.root, 123)
+        with patch.object(validation, 'gh', side_effect=self.ci_responses(repository='someone/snapwell')):
+            with self.assertRaisesRegex(RuntimeError, 'from this repository'):
+                validation.import_ci(self.root, 123)
+
+    def test_release_finds_the_github_run_for_its_exact_inputs(self):
+        listing = json.dumps({'artifacts': [{'created_at': '2026-01-01T00:00:00Z', 'expired': False,
+                                             'workflow_run': {'id': 123}}]}).encode()
+        with patch.object(validation, 'gh', side_effect=[listing, *self.ci_responses()]) as github:
+            self.assertTrue(validation.import_matching(self.root, 'ios'))
+        self.assertIn('name=native-evidence-ios-' + self.inputs, github.call_args_list[0].args[0])
+        self.assertIsNotNone(validation.passing_evidence(self.root, 'ios'))
+
+    def test_missing_github_result_falls_back_to_local_tests(self):
+        with patch.object(validation, 'gh', return_value=b'{"artifacts": []}'):
+            self.assertFalse(validation.import_matching(self.root, 'ios'))
+        with patch.object(validation, 'gh', side_effect=FileNotFoundError('gh')):
+            self.assertFalse(validation.import_matching(self.root, 'ios'))

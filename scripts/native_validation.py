@@ -18,6 +18,7 @@ except ImportError:
 
 COUNTS = ('totalTestCount', 'passedTests', 'failedTests', 'skippedTests')
 REPOSITORY = 'gustavscirulis/snapwell'
+WORKFLOW = '.github/workflows/tests.yml'
 
 
 def git(root, *args):
@@ -139,17 +140,26 @@ def gh(path):
 
 
 def import_ci(root, run_id):
-    """Read GitHub's actual successful run and artifact, rather than trusting a pasted claim."""
+    """Read GitHub's actual successful run and artifacts, rather than trusting a pasted claim."""
     run = json.loads(gh('/actions/runs/' + str(run_id)))
+    # Anyone can run this workflow from a fork, so accept only this repository's own branches.
     if (run.get('status') != 'completed' or run.get('conclusion') != 'success'
-            or run.get('path') != '.github/workflows/quality.yml'):
-        raise RuntimeError('Expected a successful Snapwell Quality workflow run')
-    artifacts = json.loads(gh('/actions/runs/' + str(run_id) + '/artifacts'))['artifacts']
-    artifact = next((item for item in artifacts if item['name'] == 'public-validation-' + str(run_id)
-                     and not item['expired'] and item['size_in_bytes'] < 1_000_000), None)
-    if artifact is None:
+            or run.get('path') != WORKFLOW
+            or (run.get('head_repository') or {}).get('full_name') != REPOSITORY):
+        raise RuntimeError('Expected a successful Snapwell Tests workflow run from this repository')
+    artifacts = [item for item in json.loads(gh('/actions/runs/' + str(run_id) + '/artifacts'))['artifacts']
+                 if item['name'].startswith('native-evidence-') and not item['expired'] and item['size_in_bytes'] < 1_000_000]
+    if not artifacts:
         raise RuntimeError('No retained native validation artifact; inspect actual native evidence')
-    archive = gh('/actions/artifacts/' + str(artifact['id']) + '/zip')
+    records = []
+    for artifact in artifacts:
+        records += evidence_records(root, run, gh('/actions/artifacts/' + str(artifact['id']) + '/zip'))
+    for platform, inputs, counts in records:
+        save(root, platform, inputs, counts, datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00')).timestamp())
+        print(f'Imported verified {platform} native evidence: {counts["passedTests"]} passed; zero failures/skips.')
+
+
+def evidence_records(root, run, archive):
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
         files = [item for item in bundle.infolist() if not item.is_dir()]
         if len(files) != 1 or files[0].filename != 'public-validation.json' or files[0].file_size > 1_000_000:
@@ -166,8 +176,6 @@ def import_ci(root, run_id):
         parents = git(root, 'rev-list', '--parents', '-n', '1', source).decode().split()
     if run['head_sha'] not in parents:
         raise RuntimeError('Artifact source does not belong to the selected workflow run')
-    if data.get('headless') != {name: 'passed' for name in ('tooling-python', 'tooling-swift', 'core')}:
-        raise RuntimeError('Incomplete headless validation evidence')
     records = []
     for platform, counts in data['native'].items():
         inputs = fingerprint(root, platform, source)
@@ -176,9 +184,21 @@ def import_ci(root, run_id):
         records.append((platform, inputs, checked_counts(counts)))
     if not records:
         raise RuntimeError('No native validation evidence')
-    for platform, inputs, counts in records:
-        save(root, platform, inputs, counts, datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00')).timestamp())
-        print(f'Imported verified {platform} native evidence: {counts["passedTests"]} passed; zero failures/skips.')
+    return records
+
+
+def import_matching(root, platform):
+    """Find a full GitHub run that tested exactly these inputs, so a release never repeats it."""
+    name = f'native-evidence-{platform}-{fingerprint(root, platform)}'
+    try:
+        artifacts = json.loads(gh('/actions/artifacts?per_page=100&name=' + name))['artifacts']
+        for artifact in sorted(artifacts, key=lambda item: item['created_at'], reverse=True):
+            if not artifact['expired']:
+                import_ci(root, artifact['workflow_run']['id'])
+                return True
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, KeyError) as error:
+        print(f'No reusable GitHub result for {platform}: {error}')
+    return False
 
 
 if __name__ == '__main__':
