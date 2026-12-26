@@ -13,6 +13,8 @@ struct SearchResult {
 @MainActor
 final class SearchIndexService {
     private(set) var generation = 0
+    /// The comments on an item. Each app connects this to its `ImageCommentStore`.
+    @ObservationIgnored var commentTexts: @MainActor (String) -> [String] = { _ in [] }
     var isEmpty: Bool { docLengths.isEmpty }
 
     // MARK: - BM25 Parameters
@@ -65,6 +67,8 @@ final class SearchIndexService {
 
     // MARK: - Field Weights
 
+    /// Someone's own words say most about why they'd look for an item.
+    private let commentWeight = 3.0
     private let patternWeight = 3.0
     private let summaryWeight = 2.0
     private let contextWeight = 1.0
@@ -81,6 +85,10 @@ final class SearchIndexService {
     /// Compose searchable text from analysis result fields.
     private nonisolated static func searchableText(from result: AnalysisResult) -> String {
         "\(result.imageSummary) \(result.patterns.map(\.name).joined(separator: " ")) \(result.imageContext)"
+    }
+
+    private func searchableText(of item: MediaItem) -> String {
+        ([item.analysisResult.map(Self.searchableText)].compactMap { $0 } + commentTexts(item.id)).joined(separator: " ")
     }
 
     private nonisolated static let wordsEndingInS: Set<String> = [
@@ -104,6 +112,34 @@ final class SearchIndexService {
         return forms.filter { singular($0) == base }
     }
 
+    /// Whether `text` has each word of `query`, by the same rules as a search.
+    nonisolated static func containsEveryWord(of query: String, in text: String) -> Bool {
+        let terms = tokenize(query).map { (term: $0, forms: forms(of: $0)) }
+        let words = tokenize(text)
+        return !terms.isEmpty && terms.allSatisfy { term, forms in
+            words.contains { forms.contains($0) || $0.hasPrefix(term) }
+        }
+    }
+
+    /// `text` with the words that match `query` in bold.
+    nonisolated static func highlighting(_ query: String, in text: String) -> AttributedString {
+        let terms = tokenize(query).map { (term: $0, forms: forms(of: $0)) }
+        var result = AttributedString()
+        var rest = Substring(text)
+        while let first = rest.unicodeScalars.first {
+            let isWord = CharacterSet.alphanumerics.contains(first)
+            let end = rest.unicodeScalars.firstIndex { CharacterSet.alphanumerics.contains($0) != isWord } ?? rest.endIndex
+            var run = AttributedString(String(rest[..<end]))
+            let word = rest[..<end].lowercased()
+            if isWord, terms.contains(where: { $0.forms.contains(word) || word.hasPrefix($0.term) }) {
+                run.inlinePresentationIntent = .stronglyEmphasized
+            }
+            result += run
+            rest = rest[end...]
+        }
+        return result
+    }
+
     private nonisolated static func wordPairs(_ tokens: [String]) -> [Int] {
         let words = tokens.map(singular)
         return zip(words, words.dropFirst()).map { first, second in
@@ -114,7 +150,7 @@ final class SearchIndexService {
         }
     }
 
-    private static func contentHash(of item: MediaItem) -> Int {
+    private func contentHash(of item: MediaItem) -> Int {
         var hasher = Hasher()
         if let result = item.analysisResult {
             hasher.combine(result.imageSummary)
@@ -122,6 +158,7 @@ final class SearchIndexService {
             hasher.combine(result.patterns.map(\.name))
         }
         hasher.combine(item.isVideo ? item.embeddedVideoMetadata : nil)
+        hasher.combine(commentTexts(item.id))
         return hasher.finalize()
     }
 
@@ -147,7 +184,7 @@ final class SearchIndexService {
             removeDocument(itemId: id)
             changed = true
         }
-        for item in items where indexedContent[item.id] != Self.contentHash(of: item) {
+        for item in items where indexedContent[item.id] != contentHash(of: item) {
             indexItem(item)
             changed = true
         }
@@ -168,10 +205,11 @@ final class SearchIndexService {
         // Extract text data on main actor (SwiftData models are @MainActor)
         var textData: [(id: String, content: Int, text: String)] = []
         for item in items {
-            guard let result = item.analysisResult else { continue }
-            let content = Self.contentHash(of: item)
+            let text = searchableText(of: item)
+            guard !text.isEmpty else { continue }
+            let content = contentHash(of: item)
             guard embeddedContent[item.id] != content else { continue }
-            textData.append((item.id, content, Self.searchableText(from: result)))
+            textData.append((item.id, content, text))
         }
         guard !textData.isEmpty || !embeddingsReady else { return nil }
 
@@ -218,9 +256,10 @@ final class SearchIndexService {
         itemEmbeddings.removeValue(forKey: item.id)
         indexItem(item)
 
-        if let result = item.analysisResult, docLengths[item.id] != nil {
-            itemEmbeddings[item.id] = Self.averageWordVectors(Self.searchableText(from: result))
-            embeddedContent[item.id] = Self.contentHash(of: item)
+        let text = searchableText(of: item)
+        if !text.isEmpty, docLengths[item.id] != nil {
+            itemEmbeddings[item.id] = Self.averageWordVectors(text)
+            embeddedContent[item.id] = contentHash(of: item)
         }
         finalizeIndex()
     }
@@ -241,7 +280,7 @@ final class SearchIndexService {
     }
 
     private func indexItem(_ item: MediaItem) {
-        indexedContent[item.id] = Self.contentHash(of: item)
+        indexedContent[item.id] = contentHash(of: item)
         var termFreqs: [String: Double] = [:]
         var pairs = Set<Int>()
         if let result = item.analysisResult {
@@ -259,6 +298,10 @@ final class SearchIndexService {
                 pairs.formUnion(Self.wordPairs(tokens))
                 for token in tokens { termFreqs[token, default: 0] += embeddedMetadataWeight }
             }
+        }
+        for tokens in commentTexts(item.id).map(Self.tokenize) {
+            pairs.formUnion(Self.wordPairs(tokens))
+            for token in tokens { termFreqs[token, default: 0] += commentWeight }
         }
         wordPairsByItem[item.id] = pairs.isEmpty ? nil : pairs
 

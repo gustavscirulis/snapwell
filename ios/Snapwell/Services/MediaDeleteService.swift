@@ -100,6 +100,7 @@ enum MediaDeleteService {
         let fm = FileManager.default
         let cutoff = Date().addingTimeInterval(-interval)
 
+        var purged: Set<String> = []
         let trashDirs = [
             rootURL.appendingPathComponent(".trash/images"),
             rootURL.appendingPathComponent(".trash/metadata"),
@@ -114,9 +115,11 @@ enum MediaDeleteService {
 
             for file in files {
                 guard let trashed = try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate,
-                      trashed < cutoff else { continue }
-                try? fm.removeItem(at: file)
+                      trashed < cutoff, (try? fm.removeItem(at: file)) != nil else { continue }
+                if dir == trashDirs[0] { purged.formUnion(ImageCommentFiles.itemIds(ofTrashed: [file])) }
             }
         }
+        // Only placeholders and iCloud libraries have hidden files, so looking for both is safe.
+        ImageCommentFiles(root: rootURL, isUsingiCloud: true).removeComments(ofItems: purged)
     }
 }

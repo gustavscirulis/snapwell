@@ -604,6 +604,8 @@ final class LibraryBridgeService {
         let type: String
         let summary: String?
         let patterns: [String]
+        /// What the user wrote about parts of the image, often why they saved it.
+        let comments: [String]?
         let spaces: [String]
         let savedAt: Date
         let sourceUrl: String?
@@ -614,6 +616,8 @@ final class LibraryBridgeService {
             type = item.mediaType.rawValue
             summary = item.analysisResult?.imageSummary
             patterns = item.analysisResult?.patterns.map(\.name) ?? []
+            let texts = ImageCommentStore.shared.comments(on: item.id).map(\.text)
+            comments = texts.isEmpty ? nil : texts
             spaces = item.orderedSpaces.map(\.name)
             savedAt = item.createdAt
             sourceUrl = item.sourceURL
