@@ -29,6 +29,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [mcp-chat-images] AI apps now know how to save an image you attach to a chat, when the app keeps it as a file on your Mac. ChatGPT may ask for permission first.
 - [import-queue] Drop images, GIFs or videos into the `queue` folder in your Snapwell storage folder, and Snapwell imports them automatically.
 - [animated-gifs] Hover over a downloaded GIF to preview it, or open it to play full screen. Existing GIFs work too.
+- [mac-tall-image-top] See the top edge and rounded corners of tall images in full screen, instead of having them hidden behind the toolbar.
 - [mac-grid-hang] Reduce freezes when scrolling deep into a large library.
 
 
