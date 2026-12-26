@@ -85,7 +85,7 @@ struct PageCaptureTests {
     @MainActor func capture() async throws {
         defer { IntegrationTestSupport.cleanup(root) }
         let access = try makeAccess()
-        try access.startAdding()
+        try access.startAdding("dia")
         #expect(try access.connect(token: Self.token))
         let image = try png()
         let path = "/captures/\(UUID().uuidString)"
@@ -117,7 +117,7 @@ struct PageCaptureTests {
     @MainActor func unavailableLibrary() async throws {
         defer { IntegrationTestSupport.cleanup(root) }
         let access = try makeAccess()
-        try access.startAdding()
+        try access.startAdding("dia")
         #expect(try access.connect(token: Self.token))
         let library = root.appendingPathComponent("library", isDirectory: true)
         func importService() -> ImportService {
@@ -142,7 +142,7 @@ struct PageCaptureTests {
     @MainActor func otherSenders(headers: [String: String?]) async throws {
         defer { IntegrationTestSupport.cleanup(root) }
         let access = try makeAccess()
-        try access.startAdding()
+        try access.startAdding("dia")
         let server = makeServer(access)
         let challenge = Data(Self.token.utf8)
         for path in ["/hello", "/connect", "/captures/\(UUID().uuidString)"] {
@@ -150,7 +150,7 @@ struct PageCaptureTests {
             #expect(answer.status == 403)
             #expect(answer.body.isEmpty)
         }
-        #expect(!access.isConnected)
+        #expect(access.addedBrowsers.isEmpty)
         for method in ["GET", "OPTIONS"] {
             #expect(try await send("/hello", to: server, method: method).status == 403)
         }
@@ -165,11 +165,12 @@ struct PageCaptureTests {
         let other: [String: String?] = ["Authorization": "Bearer \(String(repeating: "b", count: 64))"]
         #expect(try await send("/connect", to: server).status == 403)
 
-        try access.startAdding()
+        try access.startAdding("dia")
         #expect(try await send(path, to: server, body: png()).status == 403)
         #expect(try await send("/connect", to: server).status == 200)
         #expect(try await send("/connect", to: server).status == 200)
-        #expect(access.isConnected)
+        #expect(access.addedBrowsers == ["dia"])
+        #expect(!access.isAdding("dia"))
         #expect(access.waitingBrowser == nil)
         #expect(try await send("/connect", to: server, headers: other).status == 403)
         #expect(try await send(path, to: server, body: png(), headers: other).status == 403)
@@ -179,11 +180,18 @@ struct PageCaptureTests {
         #expect(access.waitingBrowser == nil)
         #expect(try await send(path, to: server, body: png(), headers: other).status == 200)
 
+        // The browser that was added first doesn't end the wait for the next one.
+        try access.startAdding("chrome")
+        #expect(try await send("/connect", to: server).status == 200)
+        #expect(access.isAdding("chrome"))
+        #expect(try await send("/connect", to: server, headers: other).status == 200)
+        #expect(access.addedBrowsers == ["dia", "chrome"])
+
         try access.turnOff()
         #expect(try await send("/connect", to: server).status == 403)
         #expect(try await send(path, to: server, body: png()).status == 403)
         // Too late after clicking Add.
-        try access.startAdding(now: .now.addingTimeInterval(-PageCaptureAccess.addingPeriod - 1))
+        try access.startAdding("dia", now: .now.addingTimeInterval(-PageCaptureAccess.addingPeriod - 1))
         #expect(try !access.connect(token: Self.token))
         #expect(access.waitingBrowser != nil)
     }
@@ -268,7 +276,7 @@ struct PageCaptureTests {
     @MainActor func interruptedCapture() async throws {
         defer { IntegrationTestSupport.cleanup(root) }
         let access = try makeAccess()
-        try access.startAdding()
+        try access.startAdding("dia")
         #expect(try access.connect(token: Self.token))
         let server = makeServer(access)
         let path = "/captures/\(UUID().uuidString)"
