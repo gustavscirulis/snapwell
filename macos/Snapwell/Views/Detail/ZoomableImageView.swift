@@ -33,13 +33,7 @@ struct ZoomableImageView: View {
     )
 
     var body: some View {
-        TopCroppedImage(
-            image: image,
-            size: CGSize(width: frameSize.width * zoomScale, height: frameSize.height * zoomScale),
-            cropImage: false
-        )
-            .gifPlayback(gifURL)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+        roundedImage
             .offset(panOffset)
             .frame(width: frameSize.width, height: frameSize.height)
             .contentShape(Rectangle())
@@ -82,6 +76,19 @@ struct ZoomableImageView: View {
                     panLastOffset = panOffset
                 }
             }
+    }
+
+    @ViewBuilder
+    private var roundedImage: some View {
+        let size = CGSize(width: frameSize.width * zoomScale, height: frameSize.height * zoomScale)
+        // Decided by shape, not zoomed size, so the view doesn't switch in the middle of a pinch.
+        if gifURL == nil, frameSize.height > frameSize.width * 2 {
+            RoundedTallImage(image: image, size: size, cornerRadius: 16)
+        } else {
+            TopCroppedImage(image: image, size: size, cropImage: false)
+                .gifPlayback(gifURL)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
     }
 
     // MARK: - Pinch-to-Zoom Gesture
@@ -250,5 +257,45 @@ struct ZoomableImageView: View {
             return -limit - log2(1 + overshoot / 12) * 12
         }
         return value
+    }
+}
+
+/// Rounds the corners of an image that can be many thousands of points tall.
+///
+/// A rounded clip over a full-page capture leaves its corners square, so only a short cap at
+/// each end is rounded. The caps overlap the middle, which keeps the joins invisible.
+private struct RoundedTallImage: View {
+    let image: NSImage
+    let size: CGSize
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        let capHeight = min(cornerRadius * 2, size.height)
+        ZStack(alignment: .topLeading) {
+            strip(from: cornerRadius, height: max(size.height - cornerRadius * 2, 0), clip: Rectangle())
+            strip(from: 0, height: capHeight, clip: UnevenRoundedRectangle(
+                topLeadingRadius: cornerRadius, topTrailingRadius: cornerRadius
+            ))
+            strip(from: size.height - capHeight, height: capHeight, clip: UnevenRoundedRectangle(
+                bottomLeadingRadius: cornerRadius, bottomTrailingRadius: cornerRadius
+            ))
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    private func strip(from top: CGFloat, height: CGFloat, clip: some Shape) -> some View {
+        let drawRect = TopCroppedImage.drawRect(for: image.size, in: size)
+        return Color.clear
+            .frame(width: size.width, height: height)
+            .overlay(alignment: .topLeading) {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: drawRect.width, height: drawRect.height)
+                    .offset(x: drawRect.minX, y: drawRect.minY - top)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(clip)
+            .offset(y: top)
     }
 }

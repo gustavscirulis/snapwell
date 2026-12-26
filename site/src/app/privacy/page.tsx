@@ -37,7 +37,7 @@ export default function PrivacyPage() {
         </Link>
 
         <h1 className="t-h2">Privacy Policy</h1>
-        <p className="mt-4 text-sm text-muted">Last updated — December 25, 2026</p>
+        <p className="mt-4 text-sm text-muted">Last updated — December 26, 2026</p>
 
         <div className="mt-12 space-y-10 text-[15px] leading-relaxed text-muted [&_h2]:mb-3 [&_h2]:text-lg [&_h2]:font-medium [&_h2]:text-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-accent [&_strong]:font-medium [&_strong]:text-foreground/80 [&_ul]:list-disc [&_ul]:space-y-1.5 [&_ul]:pl-5">
           <section>
@@ -111,6 +111,31 @@ export default function PrivacyPage() {
               When a connected app adds media from a public web link, Snapwell
               downloads the file directly from that site, or through X&rsquo;s
               public post service for X posts.
+            </p>
+          </section>
+
+          <section>
+            <h2>Browser extension</h2>
+            <p>
+              The optional Snapwell extension for Chrome and Dia captures a web
+              page <strong>only when you click its button</strong> or press its
+              shortcut. It takes an image of the page, including anything
+              you&rsquo;re signed in to see, and the page&rsquo;s link. It
+              doesn&rsquo;t read other tabs or your browsing history.
+            </p>
+            <p className="mt-3">
+              The extension uses these only to save the page to your Snapwell
+              library, and hands them directly to the Snapwell app on the same
+              Mac. They are not sent to us or shared with anyone. If Snapwell is
+              closed, the extension keeps the capture in your browser for up to
+              30 days until Snapwell can collect it. Once it&rsquo;s in your
+              library, it&rsquo;s treated like any other image, including the AI
+              analysis you&rsquo;ve set up.
+            </p>
+            <p className="mt-3">
+              The extension&rsquo;s use of this information complies with the
+              Chrome Web Store User Data Policy, including the Limited Use
+              requirements.
             </p>
           </section>
 
