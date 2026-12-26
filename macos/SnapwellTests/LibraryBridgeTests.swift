@@ -540,6 +540,7 @@ struct LibraryBridgeTests {
         }
         #expect(names.withLock { $0 } == ["claude-ai"])
         #expect(AIAppActivity.App(clientName: "claude-ai") == .claude)
+        #expect(AIAppActivity.App(clientName: "local-agent-mode-Snapwell") == .claude)
         #expect(AIAppActivity.App(clientName: "codex-mcp-client") == .chatGPT)
         #expect(AIAppActivity.App(clientName: "claude-code") == nil)
     }

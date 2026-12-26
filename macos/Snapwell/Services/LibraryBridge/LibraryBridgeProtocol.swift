@@ -31,10 +31,12 @@ struct AIAppActivity: Sendable {
         case claude, chatGPT
 
         /// The name an app gives when it connects. The ChatGPT app and Codex share one name and
-        /// one settings file. Claude Code is set up separately from the Claude app.
+        /// one settings file. The Claude app also starts a second helper for its agent, named after
+        /// the server. Claude Code is set up separately from the Claude app.
         init?(clientName: String) {
             switch clientName.lowercased() {
             case "claude-ai": self = .claude
+            case let name where name.hasPrefix("local-agent-mode"): self = .claude
             case "codex-mcp-client": self = .chatGPT
             default: return nil
             }
