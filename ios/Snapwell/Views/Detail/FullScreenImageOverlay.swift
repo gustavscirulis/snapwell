@@ -687,14 +687,17 @@ struct FullScreenImageOverlay: View {
                     if phase == .settled, !isNavigating, !isDeleting { mediaStatusView }
                 }
 
-                DetailMetadataSection(
-                    item: item,
-                    compact: compactMetadata,
-                    chapterInset: compactMetadata ? (screen.width - metadataWidth) / 2 : 0,
-                    player: player, scroll: scroll, chapterFrame: $chapterFrame,
-                    onRetryAnalysis: { onRetryAnalysis?(item) },
-                    onSearchPattern: { pattern in searchAndClose(pattern: pattern) }
-                )
+                VStack(spacing: 0) {
+                    DetailMetadataSection(
+                        item: item,
+                        compact: compactMetadata,
+                        chapterInset: compactMetadata ? (screen.width - metadataWidth) / 2 : 0,
+                        player: player, scroll: scroll, chapterFrame: $chapterFrame,
+                        onRetryAnalysis: { onRetryAnalysis?(item) },
+                        onSearchPattern: { pattern in searchAndClose(pattern: pattern) }
+                    )
+                    SimilarItemsSection(item: item, width: metadataWidth, onSelect: showSimilar)
+                }
                 .id(item.id)
                 .frame(width: metadataWidth)
                 .padding(.top, metadataGap)
@@ -1039,6 +1042,20 @@ struct FullScreenImageOverlay: View {
             preloadAdjacentImages()
             isNavigating = false
         }
+    }
+
+    /// Places the item after the current one, so that swiping back returns here.
+    private func showSimilar(_ similar: MediaItem, thumbnail: UIImage?) {
+        let currentID = item.id
+        guard phase == .settled, !isNavigating, !isZoomed, !isDeleting, !gestureActive,
+              similar.id != currentID else { return }
+        var reordered = items.filter { $0.id != similar.id }
+        guard let index = reordered.firstIndex(where: { $0.id == currentID }) else { return }
+        reordered.insert(similar, at: index + 1)
+        items = reordered
+        currentIndex = index
+        if adjacentImages[similar.id] == nil { adjacentImages[similar.id] = thumbnail }
+        navigateTo(index + 1)
     }
 
     // MARK: - Search & Close

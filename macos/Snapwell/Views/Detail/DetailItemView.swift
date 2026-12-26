@@ -441,6 +441,7 @@ struct DetailItemView: View {
         // Metadata begins just below it and is reached by scrolling.
         let imageBottom = heroFrame.minY + imageFrame.height
         let metadataGap = max(56, windowSize.height - imageBottom + 24)
+        let metadataWidth = min(max(windowSize.width - 72, 0), 980)
 
         ScrollView(.vertical) {
             VStack(spacing: 0) {
@@ -490,8 +491,15 @@ struct DetailItemView: View {
                         }
                     }
                 }
-                .frame(width: min(max(windowSize.width - 72, 0), 980))
+                .frame(width: metadataWidth)
                 .padding(.top, metadataGap)
+                .opacity(isZoomed ? 0 : 1)
+                .animation(SnapSpring.fast, value: isZoomed)
+
+                SimilarItemsSection(item: currentItem, width: metadataWidth) { item, _ in
+                    showSimilar(item)
+                }
+                .frame(width: metadataWidth)
                 .padding(.bottom, 64)
                 .opacity(isZoomed ? 0 : 1)
                 .animation(SnapSpring.fast, value: isZoomed)
@@ -701,6 +709,18 @@ struct DetailItemView: View {
             guard !Task.isCancelled else { return }
             completeNavigation(to: newIndex, generation: generation)
         }
+    }
+
+    /// Places the item after the current one, so that going back returns here.
+    private func showSimilar(_ item: MediaItem) {
+        let currentID = currentItem.id
+        guard phase == .settled, !isNavigating, !isZoomed, item.id != currentID else { return }
+        var reordered = items.filter { $0.id != item.id }
+        guard let index = reordered.firstIndex(where: { $0.id == currentID }) else { return }
+        reordered.insert(item, at: index + 1)
+        items = reordered
+        currentIndex = index
+        navigateTo(index + 1)
     }
 
     private func completeNavigation(to newIndex: Int, generation: Int) {

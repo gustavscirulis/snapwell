@@ -90,6 +90,13 @@ struct MainView: View {
         }
     }
 
+    /// A similar item opened from full screen can be outside the Space or search it was opened from.
+    private func detailItems(including id: String?) -> [MediaItem] {
+        let items = detailOverlayItems
+        guard appState.showOverlay, let id, !items.contains(where: { $0.id == id }) else { return items }
+        return appState.libraryShuffle.ordered(allItems)
+    }
+
     private var detailOverlayTitle: String {
         guard let host = appState.detailHost else { return "Snapwell" }
 
@@ -224,6 +231,7 @@ struct MainView: View {
         .onChange(of: appState.searchText) { _, newValue in
             refreshSearchScores(for: newValue)
         }
+        .updatesImageLooks(for: searchService)
         .onChange(of: searchService.generation) { _, _ in
             refreshSearchScores(for: appState.searchText)
         }
@@ -305,7 +313,7 @@ struct MainView: View {
             // Computed once per pass. Each access filters `allItems` (faulting every item's
             // `spaces` relationship) and re-sorts, and body reached it four times.
             let searchItems = searchContentItems
-            let overlayItems = detailOverlayItems
+            let overlayItems = detailItems(including: appState.selectedItemId)
 
             ZStack {
                 tabContent(gridWidth: gridWidth, searchItems: searchItems)
@@ -330,6 +338,8 @@ struct MainView: View {
                         onOverlayClosed: handleOverlayClosed
                     )
                     .environment(appState)
+                    .environment(searchService)
+                    .environment(appState.gridColumns)
                     .zIndex(1)
                 }
             }
