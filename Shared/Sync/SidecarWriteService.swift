@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 /// Merges edits into existing sidecars on both platforms. Edits made while an iCloud file is a
 /// placeholder are journaled locally, then merged into the downloaded JSON before the next sync.
@@ -23,10 +24,43 @@ enum SidecarWriteService {
         var analysis: PendingAnalysis?
     }
 
+    /// The parts of a Space that can be edited on their own.
+    enum SpaceField: String, Codable {
+        case name, order, visibility, guidance, symbol
+
+        var keys: [String] {
+            switch self {
+            case .name: ["name"]
+            case .order: ["order"]
+            case .visibility: ["hideFromAllMedia"]
+            case .guidance: ["customPrompt", "useCustomPrompt"]
+            case .symbol: ["symbolName", "isSymbolManuallySelected"]
+            }
+        }
+    }
+
     private struct PendingSpaceEdit: Codable {
         let id: String
         /// Nil means delete this space.
         let value: SidecarSpace?
+        /// The edited parts, or nil for the whole Space.
+        var fields: Set<SpaceField>?
+        /// An unedited Space that a new file has to list. Ignored when a file already exists.
+        var isForNewFile: Bool?
+        /// A Space from a local library. One with the same ID in the file is newer.
+        var isMigrated: Bool?
+
+        /// Both edits may still be waiting, so parts changed by the earlier one are kept.
+        func following(_ earlier: PendingSpaceEdit?) -> PendingSpaceEdit {
+            guard value != nil, let earlier, earlier.isForNewFile != true, earlier.isMigrated != true else { return self }
+            var combined = self
+            if let fields, earlier.value != nil, let earlierFields = earlier.fields {
+                combined.fields = fields.union(earlierFields)
+            } else {
+                combined.fields = nil
+            }
+            return combined
+        }
     }
 
     private struct PendingGuidance: Codable {
@@ -83,14 +117,17 @@ enum SidecarWriteService {
 
     private static func key(for rootURL: URL) -> String { rootURL.standardizedFileURL.path }
 
-    private static func persist() {
+    @discardableResult
+    private static func persist() -> Bool {
         do {
             try FileManager.default.createDirectory(
                 at: journalURL.deletingLastPathComponent(), withIntermediateDirectories: true
             )
             try encoder.encode(journal).write(to: journalURL, options: .atomic)
+            return true
         } catch {
             print("[SidecarWrite] Failed to save pending edit journal: \(error)")
+            return false
         }
     }
 
@@ -177,6 +214,11 @@ enum SidecarWriteService {
     private static func enqueueItem(
         _ item: MediaItem, rootURL: URL, isUsingiCloud: Bool?, change: (inout PendingItemEdit) -> Void
     ) {
+        // A new sidecar would bring back half of an item that another device deleted.
+        guard !wasDeletedElsewhere(filename: item.filename, id: item.id, rootURL: rootURL) else {
+            discardItemEdit(id: item.id, rootURL: rootURL)
+            return
+        }
         let rootKey = key(for: rootURL)
         var root = journal[rootKey] ?? PendingRoot()
         var edit = root.items[item.id] ?? PendingItemEdit(baseline: baseline(for: item), filename: item.filename)
@@ -196,42 +238,75 @@ enum SidecarWriteService {
         persist()
     }
 
-    static func upsertSpace(_ space: Space, rootURL: URL, isUsingiCloud: Bool? = nil) {
-        upsertSpaces([space], rootURL: rootURL, isUsingiCloud: isUsingiCloud)
+    /// Pass the edited `fields` so that changes to the others from another device are kept.
+    static func upsertSpace(
+        _ space: Space, fields: Set<SpaceField>? = nil, rootURL: URL, isUsingiCloud: Bool? = nil
+    ) {
+        upsertSpaces([space], fields: fields, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
     }
 
     /// Merges each supplied Space by ID, so Spaces from other devices are not dropped.
-    static func upsertSpaces(_ spaces: [Space], rootURL: URL, isUsingiCloud: Bool? = nil) {
-        let edits = spaces.map { space in
-            PendingSpaceEdit(id: space.id, value: SidecarSpace(
-                id: space.id, name: space.name, order: space.order, createdAt: space.createdAt,
-                customPrompt: space.customPrompt, useCustomPrompt: space.useCustomPrompt,
-                hideFromAllMedia: space.hideFromAllMedia,
-                symbolName: space.symbolName,
-                isSymbolManuallySelected: space.isSymbolManuallySelected
-            ))
-        }
-        enqueueSpaces(edits, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
+    static func upsertSpaces(
+        _ spaces: [Space], fields: Set<SpaceField>? = nil, rootURL: URL, isUsingiCloud: Bool? = nil
+    ) {
+        let edits = spaces.map { PendingSpaceEdit(id: $0.id, value: sidecar(for: $0), fields: fields) }
+        enqueueSpaces(edits, context: spaces.first?.modelContext, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
     }
 
-    static func deleteSpace(id: String, rootURL: URL, isUsingiCloud: Bool? = nil) {
-        enqueueSpaces([PendingSpaceEdit(id: id, value: nil)], rootURL: rootURL, isUsingiCloud: isUsingiCloud)
+    /// Call after deleting the Space from `context`.
+    static func deleteSpace(id: String, from context: ModelContext?, rootURL: URL, isUsingiCloud: Bool? = nil) {
+        enqueueSpaces(
+            [PendingSpaceEdit(id: id, value: nil)], context: context, rootURL: rootURL, isUsingiCloud: isUsingiCloud
+        )
     }
 
-    static func writeAllSpaceGuidance(_ text: String?, isEnabled: Bool, rootURL: URL, isUsingiCloud: Bool? = nil) {
+    static func writeAllSpaceGuidance(
+        _ text: String?, isEnabled: Bool, from context: ModelContext?, rootURL: URL, isUsingiCloud: Bool? = nil
+    ) {
         enqueueSpaces(
             [], guidance: PendingGuidance(text: text, isEnabled: isEnabled),
-            rootURL: rootURL, isUsingiCloud: isUsingiCloud
+            context: context, rootURL: rootURL, isUsingiCloud: isUsingiCloud
+        )
+    }
+
+    /// Queues Spaces from a local library until iCloud's list can be read or a new one written.
+    /// Returns whether they are safely stored.
+    static func addMigratedSpaces(_ spaces: [SidecarSpace], rootURL: URL) -> Bool {
+        let rootKey = key(for: rootURL)
+        var root = journal[rootKey] ?? PendingRoot()
+        // Edits that are already waiting are newer.
+        for space in spaces where root.spaces[space.id] == nil {
+            root.spaces[space.id] = PendingSpaceEdit(id: space.id, value: space, isMigrated: true)
+        }
+        if root.spacesQueuedAt == nil { root.spacesQueuedAt = .now }
+        journal[rootKey] = root.isEmpty ? nil : root
+        return persist()
+    }
+
+    private static func sidecar(for space: Space) -> SidecarSpace {
+        SidecarSpace(
+            id: space.id, name: space.name, order: space.order, createdAt: space.createdAt,
+            customPrompt: space.customPrompt, useCustomPrompt: space.useCustomPrompt,
+            hideFromAllMedia: space.hideFromAllMedia,
+            symbolName: space.symbolName,
+            isSymbolManuallySelected: space.isSymbolManuallySelected
         )
     }
 
     private static func enqueueSpaces(
-        _ edits: [PendingSpaceEdit], guidance: PendingGuidance? = nil, rootURL: URL, isUsingiCloud: Bool?
+        _ edits: [PendingSpaceEdit], guidance: PendingGuidance? = nil, context: ModelContext?,
+        rootURL: URL, isUsingiCloud: Bool?
     ) {
         guard !edits.isEmpty || guidance != nil else { return }
         let rootKey = key(for: rootURL)
         var root = journal[rootKey] ?? PendingRoot()
-        for edit in edits { root.spaces[edit.id] = edit }
+        for edit in edits { root.spaces[edit.id] = edit.following(root.spaces[edit.id]) }
+        // A new file has to list every Space, or the next sync would remove the others.
+        if let context, ICloudFile.entryURL(for: rootURL.appendingPathComponent("spaces.json")) == nil {
+            for space in (try? context.fetch(FetchDescriptor<Space>())) ?? [] where root.spaces[space.id] == nil {
+                root.spaces[space.id] = PendingSpaceEdit(id: space.id, value: sidecar(for: space), isForNewFile: true)
+            }
+        }
         if let guidance { root.guidance = guidance }
         if root.spacesQueuedAt == nil { root.spacesQueuedAt = .now }
         if flushSpaces(root, rootURL: rootURL, isUsingiCloud: isUsingiCloud ?? usesICloud(rootURL)) {
@@ -266,19 +341,19 @@ enum SidecarWriteService {
         journal[key(for: rootURL)]?.hasSpaceEdits == true
     }
 
-    static func flushPending(rootURL: URL, isUsingiCloud: Bool? = nil) {
+    static func flushPending(rootURL: URL, isUsingiCloud: Bool? = nil, now: Date = .now) {
         let rootKey = key(for: rootURL)
         guard var root = journal[rootKey] else { return }
         let isUsingiCloud = isUsingiCloud ?? usesICloud(rootURL)
         var changed = false
         for (id, edit) in root.items.sorted(by: { $0.key < $1.key }) {
-            if wasDeletedElsewhere(edit, id: id, rootURL: rootURL)
+            if wasDeletedElsewhere(filename: edit.filename, id: id, rootURL: rootURL)
                 || flushItem(edit, id: id, rootURL: rootURL, isUsingiCloud: isUsingiCloud) {
                 root.items.removeValue(forKey: id)
                 changed = true
             }
         }
-        if root.hasSpaceEdits, flushSpaces(root, rootURL: rootURL, isUsingiCloud: isUsingiCloud) {
+        if root.hasSpaceEdits, flushSpaces(root, rootURL: rootURL, isUsingiCloud: isUsingiCloud, now: now) {
             root.spaces = [:]
             root.guidance = nil
             root.spacesQueuedAt = nil
@@ -287,10 +362,10 @@ enum SidecarWriteService {
         if changed { save(root, for: rootKey) }
     }
 
-    /// The sidecar and original both went away while the edit was waiting.
-    private static func wasDeletedElsewhere(_ edit: PendingItemEdit, id: String, rootURL: URL) -> Bool {
+    /// The sidecar and original are both gone.
+    private static func wasDeletedElsewhere(filename: String?, id: String, rootURL: URL) -> Bool {
         let images = rootURL.appendingPathComponent("images", isDirectory: true)
-        guard let filename = edit.filename, FileManager.default.fileExists(atPath: images.path) else { return false }
+        guard let filename, FileManager.default.fileExists(atPath: images.path) else { return false }
         return ICloudFile.entryURL(for: rootURL.appendingPathComponent("metadata/\(id).json")) == nil
             && ICloudFile.entryURL(for: images.appendingPathComponent(filename)) == nil
     }
@@ -326,7 +401,10 @@ enum SidecarWriteService {
             if ids.isEmpty { json.removeValue(forKey: "spaceIds") }
             else { json["spaceIds"] = ids }
         }
-        if let analysis = edit.analysis {
+        // Another device may have saved a later analysis while this one was waiting.
+        let savedAnalysis = (json["analyzedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+        if let analysis = edit.analysis,
+           state == .notPresent || analysis.analyzedAt.timeIntervalSince(savedAnalysis ?? .distantPast) > -1 {
             json["imageContext"] = analysis.imageContext
             json["imageSummary"] = analysis.imageSummary
             json["patterns"] = analysis.patterns.map { ["name": $0.name, "confidence": $0.confidence] }
@@ -343,7 +421,9 @@ enum SidecarWriteService {
         }
     }
 
-    private static func flushSpaces(_ root: PendingRoot, rootURL: URL, isUsingiCloud: Bool) -> Bool {
+    private static func flushSpaces(
+        _ root: PendingRoot, rootURL: URL, isUsingiCloud: Bool, now: Date = .now
+    ) -> Bool {
         let url = rootURL.appendingPathComponent("spaces.json")
         let state = state(of: url, isUsingiCloud: isUsingiCloud)
         if state == .downloading {
@@ -352,7 +432,7 @@ enum SidecarWriteService {
         }
         // On a new device iCloud may not have listed the file yet. Writing a new one would replace it.
         if state == .notPresent, isUsingiCloud,
-           Date.now.timeIntervalSince(root.spacesQueuedAt ?? .now) < unlistedSpacesGracePeriod {
+           now.timeIntervalSince(root.spacesQueuedAt ?? now) < unlistedSpacesGracePeriod {
             return false
         }
         var json: [String: Any] = [
@@ -376,6 +456,11 @@ enum SidecarWriteService {
         do {
             for edit in root.spaces.values {
                 let previous = spaces.first { $0["id"] as? String == edit.id }
+                if state == .downloaded {
+                    if edit.isForNewFile == true || (edit.isMigrated == true && previous != nil) { continue }
+                    // Reordering names every Space, including one that another device just deleted.
+                    if previous == nil, edit.fields == [.order] { continue }
+                }
                 spaces.removeAll { $0["id"] as? String == edit.id }
                 guard let value = edit.value else { continue }
                 let encoded = try encoder.encode(value)
@@ -383,14 +468,15 @@ enum SidecarWriteService {
                     return false
                 }
                 var merged = previous ?? [:]
-                for (key, fieldValue) in fields {
+                let editedKeys = previous == nil ? nil : edit.fields.map { Set($0.flatMap(\.keys)) }
+                for (key, fieldValue) in fields where editedKeys?.contains(key) != false {
                     if value.symbolName == nil,
                        (key == "symbolName" || key == "isSymbolManuallySelected") {
                         continue
                     }
                     merged[key] = fieldValue
                 }
-                if value.customPrompt == nil { merged.removeValue(forKey: "customPrompt") }
+                if value.customPrompt == nil, editedKeys?.contains("customPrompt") != false { merged.removeValue(forKey: "customPrompt") }
                 spaces.append(merged)
             }
             if let guidance = root.guidance {

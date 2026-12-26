@@ -18,14 +18,17 @@ final class LibraryAvailability {
     private let storedItemCount: () -> Int
     private let defaults: UserDefaults
     private let location: () -> LibraryLocation
+    private let localFileCount: () -> Int
 
     init(
         defaults: UserDefaults = .standard,
         location: @escaping () -> LibraryLocation = LibraryLocation.current,
+        localFileCount: @escaping () -> Int = { LibraryLocation.local.mediaCount },
         storedItemCount: @escaping () -> Int
     ) {
         self.defaults = defaults
         self.location = location
+        self.localFileCount = localFileCount
         self.storedItemCount = storedItemCount
         check()
     }
@@ -36,9 +39,12 @@ final class LibraryAvailability {
     }
 
     func update(for location: LibraryLocation) {
+        let itemCount = storedItemCount()
         state = Self.state(
             of: location, usedICloud: defaults.object(forKey: Self.usesICloudKey) as? Bool,
-            hasStoredItems: storedItemCount() > 0
+            hasStoredItems: itemCount > 0,
+            // A few leftover files don't mean that the library is still local.
+            hasLocalFiles: location.isICloud && itemCount > 0 && localFileCount() >= itemCount
         )
         if state == .available { defaults.set(location.isICloud, forKey: Self.usesICloudKey) }
     }
@@ -50,9 +56,12 @@ final class LibraryAvailability {
     }
 
     /// `usedICloud` is nil until this version has opened the library once.
-    static func state(of location: LibraryLocation, usedICloud: Bool?, hasStoredItems: Bool) -> State {
+    static func state(
+        of location: LibraryLocation, usedICloud: Bool?, hasStoredItems: Bool, hasLocalFiles: Bool = false
+    ) -> State {
         if !location.isICloud, usedICloud == true { return .iCloudUnavailable }
         // Moving from a local library to iCloud starts with folders that don't exist yet.
+        if location.isICloud, usedICloud == nil, hasLocalFiles { return .available }
         guard hasStoredItems, location.isICloud == (usedICloud ?? location.isICloud) else { return .available }
 
         let folders = ["images", "metadata"].map { location.url.appendingPathComponent($0, isDirectory: true) }
@@ -78,7 +87,21 @@ struct LibraryLocation: Equatable, Sendable {
         if let container = fm.url(forUbiquityContainerIdentifier: "iCloud.co.SnapWell") {
             return LibraryLocation(url: container.appendingPathComponent("Documents", isDirectory: true), isICloud: true)
         }
-        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return local
+    }
+
+    static var local: LibraryLocation {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return LibraryLocation(url: appSupport.appendingPathComponent("Snapwell", isDirectory: true), isICloud: false)
+    }
+
+    /// How many originals are here, in the current folder or the one used before iCloud support.
+    var mediaCount: Int {
+        ["images", "media"].reduce(0) { count, folder in
+            let files = try? FileManager.default.contentsOfDirectory(
+                at: url.appendingPathComponent(folder, isDirectory: true),
+                includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+            return count + (files?.count ?? 0)
+        }
     }
 }

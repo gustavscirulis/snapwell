@@ -54,6 +54,23 @@ struct LibraryAvailabilityTests {
         try withFolder(nil) { root in
             let cloud = LibraryLocation(url: root, isICloud: true)
             #expect(LibraryAvailability.state(of: cloud, usedICloud: false, hasStoredItems: true) == .available)
+            // iCloud can be new on the first launch after updating too, with everything still local.
+            #expect(LibraryAvailability.state(
+                of: cloud, usedICloud: nil, hasStoredItems: true, hasLocalFiles: true) == .available)
+        }
+        try withFolder(["images/a.png"]) { #expect(LibraryLocation(url: $0, isICloud: false).mediaCount == 1) }
+    }
+
+    @Test("Leftover local files don't hide a missing iCloud library", arguments: [1, 3])
+    func leftoverLocalFiles(count: Int) throws {
+        try withFolder(nil) { root in
+            let suite = "LibraryAvailabilityTests.\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let availability = LibraryAvailability(
+                defaults: defaults, location: { LibraryLocation(url: root, isICloud: true) },
+                localFileCount: { count }, storedItemCount: { 3 })
+            #expect(availability.state == (count == 3 ? .available : .foldersMissing))
         }
     }
 
@@ -64,7 +81,7 @@ struct LibraryAvailabilityTests {
             let defaults = try #require(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             let local = LibraryLocation(url: root, isICloud: false)
-            let availability = LibraryAvailability(defaults: defaults, location: { local }, storedItemCount: { 3 })
+            let availability = LibraryAvailability(defaults: defaults, location: { local }, localFileCount: { 0 }, storedItemCount: { 3 })
             availability.update(for: LibraryLocation(url: root, isICloud: true))
             #expect(availability.state == .available)
             availability.update(for: local)

@@ -229,8 +229,10 @@ final class SyncWatcher {
     /// deletions. Use on app focus to catch iCloud changes that DispatchSource may have missed.
     func resyncFromDisk() async {
         async let thumbnails: Void = syncThumbnails()
-        await syncSpaces()
+        let addedSpaces = await syncSpaces()
         await thumbnails
+        // A sync that was already running may have marked files as read without the new Spaces.
+        if addedSpaces { knownSidecarIds = [:] }
         await syncMetadata()
     }
 

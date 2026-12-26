@@ -2,7 +2,7 @@ import Foundation
 
 /// Silently migrates local media files to iCloud when iCloud becomes available.
 /// Uses ID-based dedup (UUIDs) so the operation is idempotent and safe to retry.
-/// Copies first, then deletes local copies — no data loss on interruption.
+/// Items are copied first and then removed here, so an interruption loses nothing.
 enum LocalToiCloudMigrationService {
 
     private static let migrationKey = "localToiCloudMigrationComplete_v1"
@@ -15,7 +15,8 @@ enum LocalToiCloudMigrationService {
 
     /// Migrate local files to the iCloud container.
     /// Safe to call multiple times: items are matched by ID, and copies come before deletions.
-    /// Items whose original is missing stay on this device and don't hold back the rest.
+    /// Items that can't move stay on this device and don't hold back the rest.
+    /// Returns false when nothing could move and there is something to retry.
     @discardableResult
     static func migrate(from localRoot: URL, to iCloudRoot: URL, defaults: UserDefaults = .standard) async -> Bool {
         // A device can go back to local storage after an earlier migration, so the flag isn't enough.
@@ -43,48 +44,69 @@ enum LocalToiCloudMigrationService {
         guard let localMedia = localJsons.isEmpty
                 ? [:] : ContainerScanner.scanMedia(localImages, isUsingiCloud: false) else { return false }
 
-        var copied: [(json: URL, media: URL)] = []
-        var incomplete = 0
+        var copied: [URL] = []
+        var moved = 0
+        var missing = 0
+        var failed = 0
 
+        // An item that can't move stays here and is retried without blocking the rest.
         for jsonURL in localJsons {
+            guard !Task.isCancelled else {
+                failed += 1
+                break
+            }
             let id = jsonURL.deletingPathExtension().lastPathComponent
-
+            guard let media = localMedia[id]?.url else {
+                print("[Migration] Kept \(id) on this device because its original is missing")
+                missing += 1
+                continue
+            }
             do {
-                try Task.checkCancellation()
-                guard let media = localMedia[id]?.url else {
-                    print("[Migration] Kept \(id) on this device because its original is missing")
-                    incomplete += 1
-                    continue
-                }
                 let remoteSidecar = iCloudMetadata.appendingPathComponent("\(id).json")
-                let remoteState = ICloudFile.downloadState(of: remoteSidecar, isUsingiCloud: true)
-                if remoteState == .downloading {
-                    return false // Wait for the remote sidecar before resolving conflicts.
-                }
-                if remoteState == .downloaded {
+                switch ICloudFile.downloadState(of: remoteSidecar, isUsingiCloud: true) {
+                case .downloading:
+                    // Wait for the remote sidecar before resolving conflicts.
+                    failed += 1
+                    continue
+                case .downloaded:
                     try mergeItemSidecar(localJSON: jsonURL, iCloudMetadataDir: iCloudMetadata, id: id)
+                case .notPresent:
+                    break
                 }
                 try copyItemToiCloud(
                     id: id, localJSON: jsonURL, localMedia: media,
                     localThumbnails: localThumbnails, iCloudMetadata: iCloudMetadata,
                     iCloudImages: iCloudImages, iCloudThumbnails: iCloudThumbnails
                 )
-                copied.append((jsonURL, media))
-            } catch { return false }
+            } catch {
+                print("[Migration] Kept \(id) on this device: \(error)")
+                failed += 1
+                continue
+            }
+            copied += [jsonURL, media, localThumbnails.appendingPathComponent("\(id).jpg")]
+            moved += 1
 
             // Yield periodically to avoid blocking
-            if copied.count % 10 == 0 { await Task.yield() }
+            if moved % 10 == 0 { await Task.yield() }
         }
 
-        // Merge spaces.json
-        do { try mergeSpaces(from: localRoot, to: iCloudRoot) } catch { return false }
+        // Even when something else failed: a retry would otherwise bring back copied items that
+        // someone has deleted from the iCloud library since. Waiting until here keeps the open
+        // library whole while a running app moves it.
+        for url in copied { try? fm.removeItem(at: url) }
 
-        // Only remove copied files after every write succeeds. Preserve unrelated files and trash.
-        cleanupLocalStorage(localRoot, copied: copied)
+        do {
+            try await mergeSpaces(from: localRoot, to: iCloudRoot)
+            try? fm.removeItem(at: localRoot.appendingPathComponent("spaces.json"))
+        } catch {
+            print("[Migration] Kept the Spaces list on this device: \(error)")
+            failed += 1
+        }
 
-        if incomplete == 0 { defaults.set(true, forKey: migrationKey) }
-        print("[Migration] Migrated \(copied.count) items from local to iCloud")
-        return true
+        if missing == 0, failed == 0 { defaults.set(true, forKey: migrationKey) }
+        print("[Migration] Moved \(moved) items from local to iCloud")
+        // Anything that moved is only in iCloud now, so the caller has to open that library.
+        return failed == 0 || moved > 0
     }
 
     /// Whether local storage still holds something that belongs in the library.
@@ -119,7 +141,12 @@ enum LocalToiCloudMigrationService {
         let dstJSON = iCloudMetadata.appendingPathComponent("\(id).json")
         switch ICloudFile.downloadState(of: dstMedia, isUsingiCloud: true) {
         case .notPresent:
-            try fm.copyItem(at: srcMedia, to: dstMedia)
+            // An interrupted copy must not look like a complete original.
+            let partial = iCloudImages.appendingPathComponent(".migrating-\(srcMedia.lastPathComponent)")
+            try? fm.removeItem(at: partial)
+            defer { try? fm.removeItem(at: partial) }
+            try fm.copyItem(at: srcMedia, to: partial)
+            try fm.moveItem(at: partial, to: dstMedia)
         case .downloading:
             // A confirmed destination ID can stay online. Preserve the local source if
             // the destination has only an original and its identity is unresolved.
@@ -177,7 +204,7 @@ enum LocalToiCloudMigrationService {
 
     // MARK: - Merge Spaces
 
-    private static func mergeSpaces(from localRoot: URL, to iCloudRoot: URL) throws {
+    private static func mergeSpaces(from localRoot: URL, to iCloudRoot: URL) async throws {
         let localSpaces = localRoot.appendingPathComponent("spaces.json")
         let iCloudSpaces = iCloudRoot.appendingPathComponent("spaces.json")
 
@@ -195,12 +222,11 @@ enum LocalToiCloudMigrationService {
 
         guard let localFile else { throw CocoaError(.fileReadCorruptFile) }
 
-        // If no iCloud spaces file, just copy local
-        guard !FileManager.default.fileExists(atPath: iCloudRoot.appendingPathComponent(".spaces.json.icloud").path) else {
-            throw CocoaError(.fileReadNoSuchFile)
-        }
-        guard FileManager.default.fileExists(atPath: iCloudSpaces.path) else {
-            try localData.write(to: iCloudSpaces, options: .atomic)
+        // iCloud may still have a list from another device. These wait with other Space edits.
+        guard ICloudFile.downloadState(of: iCloudSpaces, isUsingiCloud: true) == .downloaded else {
+            guard await SidecarWriteService.addMigratedSpaces(localFile.spaces, rootURL: iCloudRoot) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
             return
         }
         let iCloudData = try Data(contentsOf: iCloudSpaces)
@@ -238,20 +264,5 @@ enum LocalToiCloudMigrationService {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(merged).write(to: iCloudSpaces, options: .atomic)
-    }
-
-    // MARK: - Cleanup
-
-    private static func cleanupLocalStorage(_ localRoot: URL, copied: [(json: URL, media: URL)]) {
-        let fm = FileManager.default
-        for (json, media) in copied {
-            let id = json.deletingPathExtension().lastPathComponent
-            for url in [json, media,
-                        localRoot.appendingPathComponent("thumbnails/\(id).jpg")] {
-                try? fm.removeItem(at: url)
-            }
-        }
-        try? fm.removeItem(at: localRoot.appendingPathComponent("spaces.json"))
-        // Removing a directory recursively here could delete a concurrent import.
     }
 }
