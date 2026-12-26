@@ -291,11 +291,38 @@ struct SpaceCanvasStorageTests {
         store.load("space")
         store.place(shapes, in: "space")
         store.apply(["a": CanvasPlacement(x: 5, y: 6, width: 300, z: 9)], to: "space")
+        #expect(store.hasUnsavedChanges("space"))
+        #expect(!FileManager.default.fileExists(atPath: library.file.path))
         try library.write(#"{"items": {"b": {"x": 77, "y": 1, "width": 120, "z": 4, "editedAt": 10}}}"#)
-        store.load("space")
-        #expect(store.layouts["space"]?["a"]?.x == 5)
-        #expect(store.layouts["space"]?["b"]?.x == 77)
+
+        // The open canvas shows the late arrangement as soon as the edit is merged into it.
+        store.saveUnsavedEdits()
         #expect(!store.hasUnsavedChanges("space"))
+        #expect(store.layouts["space"]?["b"]?.x == 77)
+        let reopened = library.store()
+        reopened.load("space")
+        #expect(reopened.layouts["space"]?["a"]?.x == 5)
+        #expect(reopened.layouts["space"]?["b"]?.x == 77)
+    }
+
+    @Test("A local layout is kept while its iCloud copy downloads")
+    func adoptsWhileDownloading() throws {
+        let local = try Library(), cloud = try Library(isUsingiCloud: true)
+        try local.write(#"{"items": {"a": {"x": 5, "y": 1, "width": 100, "z": 1, "editedAt": 20}}}"#)
+        let placeholder = ICloudFile.placeholderURL(for: cloud.file)
+        try FileManager.default.createDirectory(
+            at: placeholder.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try Data().write(to: placeholder)
+        cloud.store().adoptLayouts(from: local.root)
+
+        try FileManager.default.removeItem(at: placeholder)
+        try cloud.write(#"{"items": {"b": {"x": 77, "y": 1, "width": 120, "z": 4, "editedAt": 10}}}"#)
+        let relaunched = cloud.store()
+        relaunched.saveUnsavedEdits()
+        relaunched.load("space")
+        #expect(relaunched.layouts["space"]?["a"]?.x == 5)
+        #expect(relaunched.layouts["space"]?["b"]?.x == 77)
     }
 
     @Test("Moving pictures doesn't use up the Undo of a deletion")

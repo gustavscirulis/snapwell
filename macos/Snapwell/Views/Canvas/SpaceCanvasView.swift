@@ -45,6 +45,7 @@ final class CanvasInteraction {
         trailingTranslation = .zero
         swing = 0
         resizingId = nil
+        selectionRect = nil
     }
 }
 
@@ -125,12 +126,13 @@ struct SpaceCanvasView: View {
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                if store.state(of: spaceId) == .waitingForICloud { reload() }
+                if store.state(of: spaceId) != .ready { reload() }
             }
         }
         .onChange(of: isGestureActive) { _, isActive in
             // A gesture that ended normally has already let go.
-            if !isActive, !interaction.heldIds.isEmpty || interaction.resizingId != nil { cancelInteraction() }
+            if !isActive, !interaction.heldIds.isEmpty || interaction.resizingId != nil
+                || interaction.selectionRect != nil { cancelInteraction() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             reload()
@@ -324,6 +326,8 @@ struct SpaceCanvasView: View {
     /// An item that was deleted or left the Space must not be deleted or moved unseen later.
     private func removeMissingItemsFromUse() {
         let present = Set(liveItems.map(\.id))
+        interaction.selectableRects = interaction.selectableRects.filter { present.contains($0.key) }
+        interaction.selectionBefore.formIntersection(present)
         if !appState.selectedIds.isSubset(of: present) { appState.selectedIds.formIntersection(present) }
         if !interaction.heldIds.isSubset(of: present) || interaction.resizingId.map(present.contains) == false {
             cancelInteraction()
@@ -377,6 +381,7 @@ struct SpaceCanvasView: View {
 
     private var selectionGesture: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.coordinateSpace))
+            .updating($isGestureActive) { _, isActive, _ in isActive = true }
             .onChanged { value in
                 if interaction.selectionRect == nil {
                     guard hypot(value.translation.width, value.translation.height) >= 3 else { return }
@@ -559,7 +564,8 @@ struct SpaceCanvasView: View {
 
     private func finishResizing(_ id: String, corner: CanvasCorner) {
         let rect = interaction.resizedRect
-        guard rect != interaction.restingRect else {
+        // A click on the corner isn't a resize.
+        guard abs(rect.width - interaction.restingRect.width) > 0.5 else {
             interaction.resizingId = nil
             return
         }

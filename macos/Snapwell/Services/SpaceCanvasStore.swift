@@ -27,6 +27,7 @@ final class SpaceCanvasStore {
     /// Kept on disk, so that quitting doesn't lose them.
     @ObservationIgnored private var unsaved: [String: UnsavedEdit]
     @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var retryDelay: Duration = .seconds(5)
 
     @ObservationIgnored private let sidecars: MetadataSidecarService
     @ObservationIgnored private let defaults: UserDefaults
@@ -114,12 +115,24 @@ final class SpaceCanvasStore {
         let queuedAt = unsaved[spaceId]?.queuedAt ?? now
         let placements = CanvasFile.newest(unsavedPlacements(spaceId), placements)
         if sidecars.writeCanvas(placements, spaceId: spaceId, queuedAt: queuedAt, now: now) {
-            if unsaved.removeValue(forKey: spaceId) != nil { keepUnsavedEdits() }
+            if unsaved.removeValue(forKey: spaceId) != nil {
+                keepUnsavedEdits()
+                showSavedLayout(spaceId)
+            }
         } else if let layout = try? CanvasFile.merging(placements, into: nil) {
             unsaved[spaceId] = UnsavedEdit(queuedAt: queuedAt, layout: layout)
             keepUnsavedEdits()
+            retryDelay = .seconds(5)
             retryLater()
         }
+    }
+
+    /// The file an edit was merged into can hold an arrangement this Mac hasn't seen yet.
+    private func showSavedLayout(_ spaceId: String) {
+        guard let layout = layouts[spaceId], case .placements(let saved) = sidecars.readCanvas(spaceId: spaceId)
+        else { return }
+        let merged = CanvasFile.newest(saved, layout)
+        if merged != layout { layouts[spaceId] = merged }
     }
 
     /// Tries again to save edits that are waiting, including those from an earlier launch.
@@ -130,6 +143,7 @@ final class SpaceCanvasStore {
             ) else { continue }
             unsaved[spaceId] = nil
             keepUnsavedEdits()
+            showSavedLayout(spaceId)
         }
         retryLater()
     }
@@ -144,8 +158,11 @@ final class SpaceCanvasStore {
 
     private func retryLater() {
         guard !unsaved.isEmpty, retry == nil else { return }
+        let delay = retryDelay
+        // A damaged file may never accept the edit, so ask less and less often.
+        retryDelay = min(delay * 2, .seconds(300))
         retry = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled else { return }
             retry = nil
             saveUnsavedEdits()

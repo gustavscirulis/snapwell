@@ -106,11 +106,15 @@ extension MetadataSidecarService {
     /// Merges into the file, so positions from another device are kept. Returns false when the
     /// file can't be merged yet. The caller keeps the edit and tries again.
     func writeCanvas(
-        _ placements: CanvasPlacements, spaceId: String, queuedAt: Date = .distantPast, now: Date = .now
+        _ placements: CanvasPlacements, spaceId: String, queuedAt: Date = .distantPast, now: Date = .now,
+        downloadRequester: any DownloadRequesting = DownloadRequester.shared
     ) -> Bool {
         guard let url = canvasURL(spaceId: spaceId) else { return false }
         let state = ICloudFile.downloadState(of: url, isUsingiCloud: storage.isUsingiCloud)
-        guard state != .downloading else { return false }
+        guard state != .downloading else {
+            downloadRequester.requestDownload(for: url)
+            return false
+        }
         // On a new device iCloud may not have listed the file yet. Writing a new one would replace it.
         if state == .notPresent, storage.isUsingiCloud,
            now.timeIntervalSince(queuedAt) < CanvasFile.unlistedGracePeriod { return false }
