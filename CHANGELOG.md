@@ -11,6 +11,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
+- [mac-fill-spaces] Describe what belongs in a Space, and Snapwell keeps it filled with matching items from your library and new imports. Choose Fill Automatically from the Space's menu. It's off until you turn it on, and anything you add or remove yourself stays that way.
 - [macos-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
 - [macos-video-screens] Choose the most screens AI looks at in each video. Descriptions cover the whole video, and chapters start only where something changes. Choose 0 to analyze videos on your device only.
 - [macos-analysis-states] See placeholders while an item is analyzed for the first time, keep its details readable while it's analyzed again, and see why an analysis failed with a button to try again.
@@ -55,6 +56,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
+- [ios-fill-spaces] Describe what belongs in a Space, and Snapwell keeps it filled with matching items from your library and new imports. Choose Fill Automatically from the Space's menu. It's off until you turn it on, and anything you add or remove yourself stays that way.
 - [ios-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
 - [ios-video-screens] Choose the most screens AI looks at in each video. Descriptions cover the whole video, and chapters start only where something changes. Choose 0 to analyze videos on your device only.
 - [ios-analysis-states] See placeholders while an item is analyzed for the first time, keep its details readable while it's analyzed again, and see why an analysis failed with a button to try again.

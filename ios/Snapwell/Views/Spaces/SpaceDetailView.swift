@@ -57,7 +57,10 @@ struct SpaceDetailView<AddMenu: View>: View {
                     .ignoresSafeArea()
 
                 if spaceItems.isEmpty {
-                    PlaceholderView(icon: "folder", title: "No items in this space", subtitle: "Add items from the All tab")
+                    PlaceholderView(
+                        icon: "folder", title: "No items in this space", subtitle: "Add items from the All tab",
+                        actionTitle: "Fill Automatically…", action: { appState.describedSpaceId = spaceId }
+                    )
                 } else {
                     // Under the canvas while pictures glide back to it, so that it's there when they land.
                     if !showsCanvas {

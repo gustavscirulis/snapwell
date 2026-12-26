@@ -7,6 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5B51006B68A36AF593F3797E /* SpaceFillFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D7A24C2CE53554C9ECF013 /* SpaceFillFiles.swift */; };
+		223A61FF8F34E115ECC1217F /* SpaceFillRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BF1ECAE6A78655243C48E8 /* SpaceFillRules.swift */; };
+		E6ED4E9AA4F7D8856D20D1D1 /* SpaceFillStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9114E716A64FAAE9B584E53 /* SpaceFillStatus.swift */; };
+		AD7831050EC1B15E00C5C11F /* SpaceFillStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE44879CD87E57143095AC97 /* SpaceFillStore.swift */; };
+		1BB3407D85CDA6D79F346C55 /* SpaceFiller.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8BCFE5AA318345E422DED76 /* SpaceFiller.swift */; };
+		E97286D7948AA004E9A39934 /* SpaceMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B94A5EDAC056A0AB0997DEED /* SpaceMatcher.swift */; };
+		5B75CC8746CADB4FC11C7381 /* SpaceFillLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EDF5E07A04FFDBF3026DBB /* SpaceFillLibrary.swift */; };
+		E5FBC83A55D1DA5CE7E1D302 /* SpaceFillSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 884558D097C036FD22DBE767 /* SpaceFillSheet.swift */; };
+		A2092BC0C6C65E831EE0EF7A /* SpaceFillTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D49B76D6E2FB29E4646D7E44 /* SpaceFillTests.swift */; };
 		017D224939BF1C49439BABD5 /* iCloudDownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A6DF0F95690114554EABB8F /* iCloudDownloadManager.swift */; };
 		02B35548858536AF61D12474 /* GIFPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF801679A7BC850F5BAB16C5 /* GIFPlayback.swift */; };
 		03EEC1B4224BE0738B7AD2E3 /* GeneralSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91A46F377914E5568D490D0E /* GeneralSettingsTab.swift */; };
@@ -214,6 +223,15 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		E4D7A24C2CE53554C9ECF013 /* SpaceFillFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillFiles.swift; sourceTree = "<group>"; };
+		F1BF1ECAE6A78655243C48E8 /* SpaceFillRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillRules.swift; sourceTree = "<group>"; };
+		E9114E716A64FAAE9B584E53 /* SpaceFillStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillStatus.swift; sourceTree = "<group>"; };
+		FE44879CD87E57143095AC97 /* SpaceFillStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillStore.swift; sourceTree = "<group>"; };
+		B8BCFE5AA318345E422DED76 /* SpaceFiller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFiller.swift; sourceTree = "<group>"; };
+		B94A5EDAC056A0AB0997DEED /* SpaceMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceMatcher.swift; sourceTree = "<group>"; };
+		B1EDF5E07A04FFDBF3026DBB /* SpaceFillLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillLibrary.swift; sourceTree = "<group>"; };
+		884558D097C036FD22DBE767 /* SpaceFillSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillSheet.swift; sourceTree = "<group>"; };
+		D49B76D6E2FB29E4646D7E44 /* SpaceFillTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillTests.swift; sourceTree = "<group>"; };
 		022B0663C2AE4FA4E7A4B03A /* SidecarWriteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidecarWriteService.swift; sourceTree = "<group>"; };
 		02C0BF1B9D332485EFBF3B48 /* SpaceSymbolCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceSymbolCatalog.swift; sourceTree = "<group>"; };
 		04691EE917E1FF08178F89E3 /* VideoPreviewManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPreviewManager.swift; sourceTree = "<group>"; };
@@ -403,6 +421,7 @@
 			children = (
 				625CBE4FDB9E9D8EE65DF196 /* SpaceIconPicker.swift */,
 				54E8AC928A5EEE78B6D497A3 /* SpaceSidebarView.swift */,
+				884558D097C036FD22DBE767 /* SpaceFillSheet.swift */,
 			);
 			path = Spaces;
 			sourceTree = "<group>";
@@ -484,6 +503,7 @@
 				EFBBF7263CF1EFC629542400 /* ModelDiscoveryService.swift */,
 				3293AF2FF05A0660C95657DD /* OllamaClient.swift */,
 				F47A48B4FF6D5D72C1011071 /* SpaceCanvasLibrary.swift */,
+				B1EDF5E07A04FFDBF3026DBB /* SpaceFillLibrary.swift */,
 				0E0B14B50F0EC6D671E7175C /* SpaceIconSuggestionCoordinator.swift */,
 				B3C7D6BDE64499A922C65B66 /* SpaceIconSuggestionService.swift */,
 				2A866EB28232DDBA8FF6E305 /* SyncWatcher.swift */,
@@ -502,6 +522,7 @@
 				40DBA64410888CC8F685D2CE /* CloudProviderHTTPTests.swift */,
 				C7E89D1311C4EEDCE4E4A3ED /* EmbeddedVideoMetadataTests.swift */,
 				C62D9E93B756197AE7892B12 /* GridColumnPreferencesTests.swift */,
+				D49B76D6E2FB29E4646D7E44 /* SpaceFillTests.swift */,
 				4CCAC88D73B61D316B0131D9 /* LibraryShufflePreferencesTests.swift */,
 				6FB7F4BA31AD0CBBD12DE4EB /* PersistenceIntegrationTests.swift */,
 				38E02427AF0D4BD0A449F910 /* SharedSidecarTests.swift */,
@@ -555,6 +576,7 @@
 			isa = PBXGroup;
 			children = (
 				AAE3C71672121C2397F9F81F /* Canvas */,
+				E9CE39F42450511B9EA3CAB0 /* SpaceFill */,
 				CA25D7D32A9BA87F9F6A43FE /* Sync */,
 				978CE35B28AF730AA311FCB3 /* AnalysisRecovery.swift */,
 				1E41F0830F2E9F59CBE91686 /* AppearanceMode.swift */,
@@ -726,6 +748,19 @@
 				77809EF13AF4AEA437283F25 /* SpaceCanvasStore.swift */,
 			);
 			path = Canvas;
+			sourceTree = "<group>";
+		};
+		E9CE39F42450511B9EA3CAB0 /* SpaceFill */ = {
+			isa = PBXGroup;
+			children = (
+				E4D7A24C2CE53554C9ECF013 /* SpaceFillFiles.swift */,
+				F1BF1ECAE6A78655243C48E8 /* SpaceFillRules.swift */,
+				E9114E716A64FAAE9B584E53 /* SpaceFillStatus.swift */,
+				FE44879CD87E57143095AC97 /* SpaceFillStore.swift */,
+				B8BCFE5AA318345E422DED76 /* SpaceFiller.swift */,
+				B94A5EDAC056A0AB0997DEED /* SpaceMatcher.swift */,
+			);
+			path = SpaceFill;
 			sourceTree = "<group>";
 		};
 		CA25D7D32A9BA87F9F6A43FE /* Sync */ = {
@@ -1005,6 +1040,14 @@
 				ACBD0272DEEEBBDD7011828C /* SpaceCanvasLayout.swift in Sources */,
 				62DD991BB497279275110F21 /* SpaceCanvasStore.swift in Sources */,
 				52562EC8798C1E619A899CE3 /* SpaceCanvasLibrary.swift in Sources */,
+				E5FBC83A55D1DA5CE7E1D302 /* SpaceFillSheet.swift in Sources */,
+				5B75CC8746CADB4FC11C7381 /* SpaceFillLibrary.swift in Sources */,
+				E97286D7948AA004E9A39934 /* SpaceMatcher.swift in Sources */,
+				1BB3407D85CDA6D79F346C55 /* SpaceFiller.swift in Sources */,
+				AD7831050EC1B15E00C5C11F /* SpaceFillStore.swift in Sources */,
+				E6ED4E9AA4F7D8856D20D1D1 /* SpaceFillStatus.swift in Sources */,
+				223A61FF8F34E115ECC1217F /* SpaceFillRules.swift in Sources */,
+				5B51006B68A36AF593F3797E /* SpaceFillFiles.swift in Sources */,
 				2F79E8C32BBD3CDC6A693B9C /* CanvasScrollReader.swift in Sources */,
 				9AD7DA9D03DF24D611BDE9BC /* CanvasInteraction.swift in Sources */,
 				B09996897A0A3591725203AF /* CanvasCamera.swift in Sources */,
@@ -1075,6 +1118,7 @@
 				17D5F53BAEF0F50FC8899046 /* EmbeddedVideoMetadataTests.swift in Sources */,
 				EBC8AC779854105159E5B130 /* ErrorDescriptionTests.swift in Sources */,
 				63D3DAF6A497711E8BFE39FB /* GridColumnPreferencesTests.swift in Sources */,
+				A2092BC0C6C65E831EE0EF7A /* SpaceFillTests.swift in Sources */,
 				2A1ED8EA2ECC3C9137C1B810 /* GridDragExportPayloadTests.swift in Sources */,
 				DD910242877CD99EA317CA5B /* GuidanceFallbackTests.swift in Sources */,
 				D58B4CBAEE46B6D94D43A1AB /* ImportServiceIntegrationTests.swift in Sources */,

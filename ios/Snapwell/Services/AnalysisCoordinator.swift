@@ -330,6 +330,7 @@ final class AnalysisCoordinator {
                 SidecarWriteService.writeAnalysis(for: item, rootURL: configuration.rootURL)
                 searchService.addToIndex(item: item)
                 modelContext.saveOrLog()
+                SpaceFiller.shared.itemAnalyzed(item.id)
                 print("[Analysis] Completed: \(item.id)")
             } catch {
                 if item.isRemoved, !Task.isCancelled {

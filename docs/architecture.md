@@ -11,6 +11,7 @@ All apps read/write the same structure. iOS syncs via iCloud.
 ├── thumbnails/ (generated: {id}.jpg)
 ├── spaces.json (space definitions + guidance config)
 ├── canvas/     (canvas layouts: {spaceId}.json)
+├── space-rules/ (what belongs in a Space that fills itself: {spaceId}.json)
 ├── .trash/     (auto-emptied after 30 days)
 └── queue/      (drop folder, imported by the Mac app)
 ```
@@ -141,6 +142,32 @@ pans, also from a picture, unless the picture is selected or was held first; two
 held picture's menu opens when it is let go without moving, because an open menu takes over the finger. The
 view also turns off swiping back while the canvas is on screen. Tidy Up, Undo and Show All float at the
 bottom.
+
+**Spaces that fill themselves**: a person describes what belongs in a Space, and `Shared/SpaceFill` keeps
+it filled on both platforms. It's off for every Space until someone turns it on, and separate from a
+Space's analysis guidance.
+
+- `SpaceMatcher` sends the description and up to 20 items' existing analyses (5 for models on the device)
+  to the selected AI provider in one request. It sends no images. Items that aren't analyzed yet wait.
+- `SpaceFiller` does the work, one request at a time, when a description changes, after an analysis, and
+  after each launch, activation or iOS sync. Items it adds aren't analyzed again with the Space's guidance.
+- `space-rules/{spaceId}.json` holds the description and one entry per item: `added`, `noMatch`, `kept` or
+  `removed`. The latest change to each wins, but a person's `kept` or `removed` always wins over a decision. It stays out of `spaces.json` for the same reason as canvas
+  layouts, and unsaved changes are kept in `UserDefaults` in the same way.
+- Snapwell only takes out items that it added, and only when a new description doesn't fit them. Turning
+  it off changes nothing in the Space.
+- The views report edits by hand, including Undo and AI apps, to `membershipEdited`. They are never guessed
+  from a difference between files, because those arrive from iCloud in any order. An edit in a version
+  that doesn't report it is still respected: an `added` item that left the Space isn't checked again, and
+  neither is an item in the Space that Snapwell didn't add.
+- For a minute after opening an iCloud library, a Space without a rule file isn't filled, because the file
+  may not be listed yet.
+- A request that fails because of its items is split until the item is found, which is then skipped. Other
+  failures, and three such items in a row, stop the work. It's tried again at the next change, and up to
+  four times by itself, further apart each time. An item that gets no clear decision twice is left alone
+  until the next launch, analysis or description.
+- The device that analyzed an item or changed a description checks it. Other devices step in after 10
+  minutes without progress, so the same work is rarely paid for twice.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while
