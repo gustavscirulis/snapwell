@@ -287,12 +287,6 @@ final class ImageLooks {
     }
 }
 
-#if os(macOS)
-extension Notification.Name {
-    static let thumbnailsRegenerated = Notification.Name("thumbnailsRegenerated")
-}
-#endif
-
 private struct ImageLooksUpdater: ViewModifier {
     let searchService: SearchIndexService
     @State private var arrivals = 0
