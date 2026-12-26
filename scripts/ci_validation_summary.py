@@ -45,8 +45,12 @@ def failures(report):
         if item.get('status') == 'passed' or not path.is_file():
             continue
         lines.append(f'{item["name"]}: {item["status"]}')
-        found = [line.replace(str(Path.cwd()) + '/', '') for line in path.read_text(errors='replace').splitlines()
-                 if re.search(r"error: |✘|Test Case .* failed|BUILD FAILED|TEST FAILED", line)]
+        text = path.read_text(errors='replace')
+        failed = set(re.findall(r"Test Case '(.+?)' failed", text))
+        # Include every try of a failed test, so the log shows whether a second try passed.
+        found = [line.replace(str(Path.cwd()) + '/', '') for line in text.splitlines()
+                 if re.search(r"error: |✘|BUILD FAILED|TEST FAILED", line)
+                 or any(line.startswith(f"Test Case '{name}'") for name in failed)]
         lines += list(dict.fromkeys(found))[:80]
     return lines
 

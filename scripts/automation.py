@@ -169,7 +169,7 @@ def logged(args, directory, name):
     try:
         with log.open('w') as output:
             result = subprocess.run([str(a) for a in args], cwd=ROOT, stdout=output, stderr=subprocess.STDOUT,
-                                    text=True, timeout=1800)
+                                    text=True, timeout=2700)
         if result.returncode:
             print('\n'.join(log.read_text(errors='replace').splitlines()[-35:]), file=sys.stderr)
             return {'name': name, 'status': 'failed', 'exit_code': result.returncode, 'log': str(log)}

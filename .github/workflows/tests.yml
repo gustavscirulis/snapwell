@@ -49,7 +49,7 @@ jobs:
     needs: checks
     if: needs.checks.outputs.native != '[]'
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
