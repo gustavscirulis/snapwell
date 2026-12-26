@@ -21,10 +21,10 @@ function explain() {
   element('save').textContent = button;
 }
 
-function showSaved(isWaiting) {
-  element('title').textContent = isWaiting ? 'Sent to Snapwell' : 'Saved to Snapwell';
-  element('message').textContent = isWaiting
-    ? "It'll appear when Snapwell can add it. Open Snapwell to check." : 'From now on, pages are saved with one click.';
+function showSaved(isSaved) {
+  element('title').textContent = isSaved ? 'Saved to Snapwell' : 'Sent to Snapwell';
+  element('message').textContent = isSaved
+    ? 'From now on, pages are saved with one click.' : "It'll appear when Snapwell can add it. Open Snapwell to check.";
   element('save').hidden = true;
 }
 
@@ -43,7 +43,7 @@ async function trySaving({ connectAgain = false } = {}) {
       if (result.reason !== 'closed' || reason !== 'waiting') reason = result.reason ?? 'failed';
       explain();
     } else {
-      showSaved(result.isWaiting);
+      showSaved(result.isSaved);
     }
   } catch (error) {
     console.error(error);

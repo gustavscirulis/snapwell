@@ -20,15 +20,15 @@ let isCancelled = false;
 class CaptureError extends Error {}
 
 // These also let Snapwell's settings show that the extension is ready.
-chrome.runtime.onInstalled.addListener(() => sendWaiting());
-chrome.runtime.onStartup.addListener(() => sendWaiting());
+chrome.runtime.onInstalled.addListener(sendSoon);
+chrome.runtime.onStartup.addListener(sendSoon);
 // Coming back to the browser from Snapwell.
-chrome.windows.onFocusChanged.addListener(() => sendWaiting());
-chrome.alarms.onAlarm.addListener(() => sendWaiting());
+chrome.windows.onFocusChanged.addListener(sendSoon);
+chrome.alarms.onAlarm.addListener(sendSoon);
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message.type !== 'sendWaiting') return;
   sendWaiting(message)
-    .then((result) => respond({ ...result, isWaiting: statuses.get(message.id) === 'waiting' }))
+    .then(async (result) => respond({ ...result, isSaved: await wasImported(message.id) }))
     .catch(() => respond({ reason: 'failed' }));
   return true; // Responds later.
 });
@@ -62,11 +62,16 @@ chrome.action.onClicked.addListener(async (tab) => {
 
 /** Stores the capture first, so it isn't lost if the browser quits while it's being sent. */
 async function save(result, tab) {
-  await saveCapture(result);
+  try {
+    await saveCapture(result);
+  } catch (error) {
+    console.error(error);
+    throw new CaptureError("There isn't enough space to save this page.");
+  }
   let { reason } = await sendWaiting();
   const waiting = await waitingCaptures();
   if (!waiting.some(({ id }) => id === result.id)) {
-    const isSaved = statuses.get(result.id) === 'saved';
+    const isSaved = await wasImported(result.id);
     await toast(tab, isSaved ? 'Saved to Snapwell' : "Sent to Snapwell. It'll appear when Snapwell can add it.");
     return;
   }
@@ -82,9 +87,18 @@ async function save(result, tab) {
     .catch(() => chrome.tabs.create({ url })); // The page's tab was closed.
 }
 
-/** What Snapwell answered for each capture: "saved" or "waiting". */
-const statuses = new Map();
+/** Whether Snapwell answered "saved", and not "waiting". */
+async function wasImported(id) {
+  return (await chrome.storage.session.get(id))[id] === 'saved';
+}
+
 let lastRun = Promise.resolve();
+let checkIn;
+
+/** For events that can come many times in a row. */
+function sendSoon() {
+  checkIn ??= sendWaiting().finally(() => { checkIn = undefined; });
+}
 
 /** Sends the captures that Snapwell doesn't have yet, after any earlier run. */
 function sendWaiting({ connectAgain = false } = {}) {
@@ -95,12 +109,14 @@ function sendWaiting({ connectAgain = false } = {}) {
 
 async function sendEach(connectAgain) {
   let reason;
+  // Before sending, in case the browser stops this.
+  if ((await waitingCaptures()).length) await chrome.alarms.create('sendWaiting', { periodInMinutes: 1 });
   try {
     if (connectAgain) await forgetSnapwell();
     await connect();
     for (const { id } of await waitingCaptures()) {
       try {
-        statuses.set(id, await sendToSnapwell(await loadCapture(id)));
+        await chrome.storage.session.set({ [id]: await sendToSnapwell(await loadCapture(id)) });
         await removeCapture(id);
       } catch (error) {
         if (error instanceof ConnectionError) throw error;
@@ -111,11 +127,7 @@ async function sendEach(connectAgain) {
   } catch (error) {
     reason = error instanceof ConnectionError ? error.reason : 'failed';
   }
-  if ((await waitingCaptures()).length) {
-    await chrome.alarms.create('sendWaiting', { periodInMinutes: 1 });
-  } else {
-    await chrome.alarms.clear('sendWaiting');
-  }
+  if (!(await waitingCaptures()).length) await chrome.alarms.clear('sendWaiting');
   return { reason };
 }
 

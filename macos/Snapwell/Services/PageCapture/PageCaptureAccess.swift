@@ -5,20 +5,22 @@ import Foundation
 enum PageCapture {
     /// The ID of `extension/` when it's loaded from a folder. The key in its manifest keeps it the same.
     static let developmentExtensionID = "njcbcmccglkccegdephkpohhgnchlmfe"
-    /// The Chrome Web Store assigns this when the extension is first uploaded.
-    static let storeExtensionID: String? = nil
+    /// Assigned by the Chrome Web Store.
+    static let storeExtensionID = "ekdamejdplpmbadgmdnlieldeihcjeea"
+    /// Turn this on in the first release after the extension is in the store.
+    static let isPublished = false
 
     /// Until the extension is in the Chrome Web Store, only development builds can use it.
     static var isAvailable: Bool {
         #if DEBUG
         true
         #else
-        storeExtensionID != nil
+        isPublished
         #endif
     }
 
     static var extensionOrigins: [String] {
-        var ids = [storeExtensionID].compactMap { $0 }
+        var ids = [storeExtensionID]
         #if DEBUG
         ids.append(developmentExtensionID)
         #endif

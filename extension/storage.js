@@ -5,9 +5,9 @@ const MAX_AGE = 30 * 24 * 60 * 60 * 1000;
 export async function saveCapture({ blob, ...details }) {
   const { id } = details;
   const folder = await navigator.storage.getDirectory();
-  await removeOldCaptures(folder);
   await write(folder, `${id}.png`, blob);
   await write(folder, `${id}.json`, JSON.stringify(details));
+  await removeOldCaptures(folder).catch(console.error);
 }
 
 export async function loadCapture(id) {
@@ -23,22 +23,26 @@ export async function waitingCaptures() {
   const captures = [];
   for await (const [name, handle] of folder.entries()) {
     if (!name.endsWith('.json')) continue;
-    captures.push({ id: name.slice(0, -'.json'.length), date: (await handle.getFile()).lastModified });
+    const file = await handle.getFile().catch(() => null); // Sent just now.
+    // An empty one was cut off while it was being stored.
+    if (file?.size) captures.push({ id: name.slice(0, -'.json'.length), date: file.lastModified });
   }
   return captures;
 }
 
 export async function removeCapture(id) {
   const folder = await navigator.storage.getDirectory();
-  await Promise.all([folder.removeEntry(`${id}.png`), folder.removeEntry(`${id}.json`)]);
+  // This order never leaves details without their image.
+  await folder.removeEntry(`${id}.json`);
+  await folder.removeEntry(`${id}.png`);
 }
 
 /** Clears captures that were never collected. */
 async function removeOldCaptures(folder) {
   const files = [];
-  for await (const handle of folder.values()) files.push(await handle.getFile());
+  for await (const handle of folder.values()) files.push(await handle.getFile().catch(() => null));
   for (const file of files) {
-    if (file.lastModified < Date.now() - MAX_AGE) await folder.removeEntry(file.name);
+    if (file && file.lastModified < Date.now() - MAX_AGE) await folder.removeEntry(file.name).catch(() => {});
   }
 }
 

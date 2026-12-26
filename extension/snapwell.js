@@ -74,7 +74,7 @@ async function verifiedKey(port) {
 export async function sendToSnapwell({ id, blob, url }) {
   const { port, token } = await connect();
   const response = await post(port, `/captures/${id}`, {
-    token, body: blob, headers: { 'X-Page-URL': encodeURIComponent(shortened(url)) },
+    token, body: blob, timeout: 60_000, headers: { 'X-Page-URL': encodeURIComponent(shortened(url)) },
   });
   if (response.status === 403) throw new ConnectionError('needsApproval');
   if (!response.ok) throw new Error(`Snapwell couldn't store the capture (${response.status}).`);

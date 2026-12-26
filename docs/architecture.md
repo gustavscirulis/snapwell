@@ -152,7 +152,8 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
 `extension/` saves the whole height of the page in the current tab to the Mac app with one click. It isn't in
 the Chrome Web Store yet, so Settings > Browser shows only in Debug builds. To load it, turn on Developer mode in
 `chrome://extensions`, choose Load unpacked and pick the folder. The `key` in its manifest fixes its ID.
-Before the first release with it, set `PageCapture.storeExtensionID` to the ID the store assigns.
+Before the first release with it, turn on `PageCapture.isPublished`. The store zip leaves out the manifest's `key`, and the store gives it
+`PageCapture.storeExtensionID`.
 
 Capturing:
 
