@@ -68,9 +68,15 @@ function Answer({ action, children }: { action: string; children: React.ReactNod
   );
 }
 
-function Prompt({ children }: { children: React.ReactNode }) {
+function Prompt({
+  className = "mt-6",
+  children,
+}: {
+  className?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <p className="mt-6 ml-auto w-fit max-w-[88%] rounded-xl bg-[#2c2c32] px-4 py-2.5">
+    <p className={`${className} ml-auto w-fit max-w-[88%] rounded-xl bg-[#2c2c32] px-4 py-2.5`}>
       {children}
     </p>
   );
@@ -95,8 +101,7 @@ function Photos({ images }: { images: typeof shelves }) {
   );
 }
 
-/* One app per capability: find, save, organize. The saved image is a link,
-   because saving an image attached to a chat isn't confirmed to work. */
+/* One app per capability: find, save, organize. */
 export function McpVisual() {
   return (
     <div className="mt-12 grid gap-5 lg:grid-cols-3">
@@ -107,19 +112,16 @@ export function McpVisual() {
       </Chat>
 
       <Chat mark={<ChatGPTMark className="h-6 w-6" />} app="ChatGPT">
-        <div className="mt-6 ml-auto w-[280px] max-w-[88%] overflow-hidden rounded-xl bg-[#2c2c32]">
-          <Image
-            src="/mcp/recorder.webp"
-            alt="Round dark buttons around a glowing red record button"
-            width={1308}
-            height={818}
-            quality={90}
-            sizes="560px"
-            className="w-full"
-          />
-          <p className="px-4 pt-2.5 text-[13px] text-muted">Post on x.com</p>
-          <p className="px-4 pt-0.5 pb-3">Save this to Snapwell</p>
-        </div>
+        <Image
+          src="/mcp/recorder.webp"
+          alt="Round dark buttons around a glowing red record button"
+          width={1308}
+          height={818}
+          quality={90}
+          sizes="560px"
+          className="mt-6 ml-auto w-[280px] max-w-[88%] rounded-xl"
+        />
+        <Prompt className="mt-2">Save this to Snapwell</Prompt>
         <Answer action="Added to Snapwell">
           Saved. Snapwell will describe and tag it, so you can find it later.
         </Answer>
