@@ -112,17 +112,20 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
   It must never print anything else to stdout.
 - `LibraryBridgeServer` owns the socket. `LibraryBridgeService` answers from the main SwiftData
   context and the app-level `SearchIndexService` shared with the library window. It never deletes
-  anything.
-- `add_media`, `update_spaces` and `create_space` are the only tools that write. `add_media` takes a public HTTPS media link or X post and runs
+  items.
+- `add_media`, `update_spaces`, `create_space` and `delete_space` are the only tools that write. `add_media` takes a public HTTPS media link or X post and runs
   the normal `ImportService` pipeline, including sidecars and analysis. An agent can be steered by
   text it reads, so `RemoteMediaDownload` refuses other schemes, sign-ins, custom ports and any
   address on this Mac or its local network, checks every redirect, sends no cookies and stops at
   100 MB. The same link is never added twice. For files on
   the Mac it accepts no path. Without a link it returns the `queue/` folder, so an agent can only
   add files that it can already read itself.
+  Images attached to a chat take the same route: ChatGPT and Claude don't hand files to local MCP
+  servers, but their agents often get the file's path. The tool text tells them to copy it at once.
 - `update_spaces` moves up to 50 existing items in or out of Spaces, and `create_space` adds an empty
-  one. Renaming, reordering and deleting Spaces stay in the app. Before
-  saving, both download the files they will rewrite, sync the open library window and check that the
+  one. `delete_space` removes one Space and keeps its items, as deleting it in the app does. Renaming
+  and reordering Spaces, and deleting items, stay in the app. Before saving, these tools download the
+  files that must be current (only `spaces.json` for `create_space` and `delete_space`), sync the open library window and check that the
   store matches those files, so they can't undo another device's changes. Without a window they refuse. `ContentView` then adds Undo, Space icons and re-analysis for Spaces with guidance.
 - `ImportQueue` imports supported files from `queue/` once they stop changing, then removes them.
   It works whether or not the MCP server is on. Files that fail stay in the folder, and online-only
