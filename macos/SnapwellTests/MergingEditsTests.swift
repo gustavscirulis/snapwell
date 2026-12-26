@@ -129,6 +129,57 @@ struct MergingEditsTests {
         #expect(service.readSpaces().map(\.id) == ["phone"])
     }
 
+    @Test("Editing one part of a Space keeps what another device changed in the rest")
+    func spaceEditKeepsOtherFields() throws {
+        let service = service(isUsingiCloud: true)
+        let local = space("shared"), deleted = space("deleted", order: 1)
+        try Data().write(to: root.appendingPathComponent(".spaces.json.icloud"))
+        local.hideFromAllMedia = true
+        service.upsertSpace(local, fields: [.visibility])
+        local.order = 5
+        service.writeSpaces([local, deleted], fields: [.order])
+
+        try FileManager.default.removeItem(at: root.appendingPathComponent(".spaces.json.icloud"))
+        let phone = SidecarSpace(
+            id: "shared", name: "Renamed on iPhone", order: 0, createdAt: .now, customPrompt: "Keep", useCustomPrompt: true)
+        try IntegrationTestSupport.writeSpacesJSON(
+            SidecarSpacesFile(spaces: [phone], allSpaceGuidance: nil, useAllSpaceGuidance: false), to: root)
+        service.flushPendingEdits()
+
+        // The other Space was deleted on iPhone, and reordering doesn't bring it back.
+        let saved = try #require(service.readSpaces().first)
+        #expect(service.readSpaces().count == 1)
+        #expect(saved.name == "Renamed on iPhone" && saved.customPrompt == "Keep")
+        #expect(saved.hideFromAllMedia && saved.order == 5)
+    }
+
+    @Test("A waiting analysis doesn't replace a later one from another device")
+    func laterAnalysisWins() throws {
+        let id = UUID().uuidString
+        let item = item(id, spaces: [])
+        let service = service(isUsingiCloud: true)
+        try IntegrationTestSupport.writeSidecarPlaceholder(id: id, to: root)
+        item.analysisResult = AnalysisResult(
+            imageContext: "Mac", imageSummary: "", patterns: [], analyzedAt: .now.addingTimeInterval(-60),
+            provider: "test", model: "test")
+        service.writeAnalysis(for: item)
+
+        try FileManager.default.removeItem(at: ICloudFile.placeholderURL(for: sidecarURL(id)))
+        try IntegrationTestSupport.writeSidecarJSON(
+            IntegrationTestSupport.makeSidecar(id: id, imageContext: "Later, on iPhone", analyzedAt: .now), to: root)
+        service.flushPendingEdits()
+
+        #expect(service.readSidecar(id: id)?.imageContext == "Later, on iPhone")
+        #expect(!service.hasPendingItemEdit(id: id))
+    }
+
+    @Test("Changing the Spaces of an item deleted elsewhere doesn't bring back its sidecar")
+    func membershipOfDeletedItem() {
+        let item = item("gone", spaces: [space("space")])
+        service().writeSpaceMembership(for: item, previous: [])
+        #expect(!FileManager.default.fileExists(atPath: sidecarURL("gone").path))
+    }
+
     @Test("The first spaces.json lists every Space, whichever edit creates it")
     func firstSpacesFileIsComplete() {
         let service = service()
@@ -141,6 +192,8 @@ struct MergingEditsTests {
     @Test("A Spaces list that iCloud hasn't listed yet isn't replaced")
     func unlistedSpacesFile() throws {
         let service = service(isUsingiCloud: true)
+        let renamedOnPhone = space("phone")
+        context.saveOrLog()
         service.upsertSpace(space("mac", order: 1))
         #expect(service.hasPendingSpaceEdits)
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("spaces.json").path))
@@ -150,6 +203,8 @@ struct MergingEditsTests {
             SidecarSpacesFile(spaces: [phone], allSpaceGuidance: nil, useAllSpaceGuidance: false), to: root)
         service.flushPendingEdits()
         #expect(service.readSpaces().map(\.id) == ["phone", "mac"])
+        // The unedited Space was only for a new file, so it doesn't replace the name in this one.
+        #expect(service.readSpaces().first?.name == "Phone" && renamedOnPhone.name == "phone")
         #expect(!service.hasPendingSpaceEdits)
     }
 

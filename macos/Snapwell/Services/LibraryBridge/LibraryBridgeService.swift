@@ -278,7 +278,7 @@ final class LibraryBridgeService {
         let space = Space(name: name, order: (spaces.map(\.order).max() ?? -1) + 1)
         context.insert(space)
         try saveOrRollback()
-        MetadataSidecarService(storage: storage).writeSpaces(from: context)
+        MetadataSidecarService(storage: storage).upsertSpace(space)
         NotificationCenter.default.post(name: .libraryBridgeChangedSpaces, object: [LibraryBridgeSpaceChange]())
         return try json(SpaceCreated(status: "created", space: SpaceSummary(space)))
     }
