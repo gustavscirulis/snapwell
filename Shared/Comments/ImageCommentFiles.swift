@@ -61,6 +61,11 @@ struct ImageCommentFiles: Sendable {
         return String(name[..<separator])
     }
 
+    /// A library that disappeared must not look like one without comments, or be made again.
+    private var isLibraryPresent: Bool {
+        FileManager.default.fileExists(atPath: root.appendingPathComponent("metadata").path)
+    }
+
     private func url(named name: String) -> URL { folder.appendingPathComponent("\(name).json") }
 
     // MARK: - Reading
@@ -80,10 +85,9 @@ struct ImageCommentFiles: Sendable {
     /// Reads the files that differ from `known`. Nil when the library can't be read, which doesn't
     /// mean that there are no comments.
     func scan(known: [String: Stamp] = [:]) -> Scan? {
+        guard isLibraryPresent else { return nil }
         guard let files = ContainerScanner.scanMetadata(folder, isUsingiCloud: isUsingiCloud) else {
-            let manager = FileManager.default
-            let isLibraryReadable = manager.fileExists(atPath: root.appendingPathComponent("metadata").path)
-            return isLibraryReadable && !manager.fileExists(atPath: folder.path) ? Scan() : nil
+            return FileManager.default.fileExists(atPath: folder.path) ? nil : Scan()
         }
         var scan = Scan()
         for (name, file) in files {
@@ -130,7 +134,13 @@ struct ImageCommentFiles: Sendable {
         guard !comment.itemId.isEmpty, !comment.itemId.contains("/"), !comment.itemId.hasPrefix(".") else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
+        guard isLibraryPresent else { throw CocoaError(.fileNoSuchFile) }
         let url = url(named: Self.name(of: comment))
+        // The version in iCloud may have words that were never read here.
+        guard ICloudFile.downloadState(of: url, isUsingiCloud: isUsingiCloud) != .downloading else {
+            DownloadRequester.shared.requestDownload(for: url)
+            throw CocoaError(.ubiquitousFileUnavailable)
+        }
         // Fields from a later version of Snapwell stay.
         var json = (try? Data(contentsOf: url))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? ["version": 1]
@@ -157,14 +167,18 @@ struct ImageCommentFiles: Sendable {
 
     /// Removes the comments of items that left the trash for good. Until then they stay in place,
     /// so that Undo brings an item back with its comments. An item that is in the library again keeps them.
-    func removeComments(ofItems ids: Set<String>) {
-        guard !ids.isEmpty,
-              let media = ContainerScanner.scanMedia(root.appendingPathComponent("images"), isUsingiCloud: isUsingiCloud),
-              let files = ContainerScanner.scanMetadata(folder, isUsingiCloud: isUsingiCloud) else { return }
+    /// Call before removing the originals, and keep those when this returns false, to try again later.
+    @discardableResult
+    func removeComments(ofItems ids: Set<String>) -> Bool {
+        guard !ids.isEmpty, FileManager.default.fileExists(atPath: folder.path) else { return true }
+        guard let media = ContainerScanner.scanMedia(root.appendingPathComponent("images"), isUsingiCloud: isUsingiCloud),
+              let files = ContainerScanner.scanMetadata(folder, isUsingiCloud: isUsingiCloud) else { return false }
+        var removedAll = true
         for name in files.keys {
             guard let itemId = Self.itemId(fromName: name), ids.contains(itemId), media[itemId] == nil else { continue }
-            try? remove(named: name)
+            do { try remove(named: name) } catch { removedAll = false }
         }
+        return removedAll
     }
 
     /// The items whose original is one of `files` in the trash, including placeholders.

@@ -238,15 +238,12 @@ final class MediaStorageService: Sendable {
 
     func emptyTrash() {
         let fm = FileManager.default
-        var purged: Set<String> = []
         for dir in [trashMediaDir, trashMetadataDir, trashThumbnailDir] {
             if let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-                for file in files where (try? fm.removeItem(at: file)) != nil {
-                    if dir == trashMediaDir { purged.formUnion(ImageCommentFiles.itemIds(ofTrashed: [file])) }
-                }
+                if dir == trashMediaDir, !removeComments(ofTrashed: files) { continue }
+                for file in files { try? fm.removeItem(at: file) }
             }
         }
-        ImageCommentFiles(root: baseURL, isUsingiCloud: isUsingiCloud).removeComments(ofItems: purged)
     }
 
     /// Deletes files that were moved to trash longer ago than the interval. Moving a file keeps
@@ -254,17 +251,22 @@ final class MediaStorageService: Sendable {
     func emptyOldTrash(olderThan interval: TimeInterval = 30 * 24 * 3600) {
         let fm = FileManager.default
         let cutoff = Date().addingTimeInterval(-interval)
-        var purged: Set<String> = []
 
         for dir in [trashMediaDir, trashMetadataDir, trashThumbnailDir] {
             guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.addedToDirectoryDateKey]) else { continue }
-            for file in files {
-                guard let trashed = try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate,
-                      trashed < cutoff, (try? fm.removeItem(at: file)) != nil else { continue }
-                if dir == trashMediaDir { purged.formUnion(ImageCommentFiles.itemIds(ofTrashed: [file])) }
+            let expired = files.filter { file in
+                guard let trashed = try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
+                else { return false }
+                return trashed < cutoff
             }
+            if dir == trashMediaDir, !removeComments(ofTrashed: expired) { continue }
+            for file in expired { try? fm.removeItem(at: file) }
         }
-        ImageCommentFiles(root: baseURL, isUsingiCloud: isUsingiCloud).removeComments(ofItems: purged)
+    }
+
+    private func removeComments(ofTrashed files: [URL]) -> Bool {
+        ImageCommentFiles(root: baseURL, isUsingiCloud: isUsingiCloud)
+            .removeComments(ofItems: ImageCommentFiles.itemIds(ofTrashed: files))
     }
 }
 

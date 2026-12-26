@@ -113,6 +113,30 @@ struct ImageCommentTests {
         #expect(store.comments(on: "item-1").count == 1)
     }
 
+    @Test("Saving doesn't make a library that disappeared again")
+    func vanishedLibrary() throws {
+        let library = try Library()
+        let store = library.store()
+        try FileManager.default.removeItem(at: library.root)
+        #expect(throws: Error.self) { try store.apply(.save(comment())) }
+        #expect(!FileManager.default.fileExists(atPath: library.root.path))
+    }
+
+    @Test("A comment that is only in iCloud is waited for and never replaced")
+    func placeholder() throws {
+        let library = try Library()
+        let comment = comment(id: "c")
+        let folder = library.root.appendingPathComponent("comments")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent(".item-1_c.json.icloud"))
+        let files = ImageCommentFiles(root: library.root, isUsingiCloud: true)
+        let scan = try #require(files.scan())
+        #expect(scan.read.isEmpty)
+        #expect(scan.waiting.map(\.lastPathComponent) == ["item-1_c.json"])
+        #expect(throws: Error.self) { try files.write(comment) }
+        #expect(library.names == [".item-1_c.json.icloud"])
+    }
+
     @Test("A damaged file is left alone")
     func damagedFile() async throws {
         let library = try Library()
@@ -242,6 +266,42 @@ struct ImageCommentTests {
         session.draft?.text = " "
         session.save()
         #expect(session.store.comments(on: "item-1").map(\.text) == ["Love this type"])
+    }
+
+    @Test("Opening the editor without typing keeps what another device wrote or deleted")
+    func unchangedEdit() async throws {
+        let library = try Library()
+        let session = ImageCommentSession(store: library.store())
+        var saved = comment()
+        try session.store.apply(.save(saved))
+
+        session.edit(saved)
+        saved.text = "Changed on the iPhone"
+        try session.store.apply(.save(saved))
+        session.dismiss()
+        #expect(session.store.comments(on: "item-1").map(\.text) == ["Changed on the iPhone"])
+
+        session.edit(saved)
+        try session.store.apply(.remove(saved))
+        session.dismiss()
+        #expect(session.store.comments.isEmpty)
+    }
+
+    @Test("A comment that couldn't be saved is saved once the library is back")
+    func retriesUnsaved() throws {
+        let library = try Library()
+        let session = ImageCommentSession(store: library.store())
+        let metadata = library.root.appendingPathComponent("metadata")
+        try FileManager.default.removeItem(at: metadata)
+        session.add(at: .zero, itemId: "item-1")
+        session.draft?.text = "Keep me"
+        session.reset()
+        #expect(session.draft == nil)
+        #expect(library.names.isEmpty)
+
+        try FileManager.default.createDirectory(at: metadata, withIntermediateDirectories: true)
+        session.retryUnsaved()
+        #expect(session.store.comments(on: "item-1").map(\.text) == ["Keep me"])
     }
 
     @Test("A draft that can't be saved stays open")

@@ -20,6 +20,11 @@ final class ImageCommentSession {
     /// The last spot of the image under the pointer, for the shortcut menu.
     @ObservationIgnored var pointer: CGPoint?
 
+    /// The text when editing began.
+    @ObservationIgnored private var originalText = ""
+    /// Comments that couldn't be saved before the viewer moved on.
+    @ObservationIgnored private var unsaved: [ImageComment] = []
+
     init(store: ImageCommentStore) {
         self.store = store
     }
@@ -52,6 +57,7 @@ final class ImageCommentSession {
         isPlacing = false
         openID = nil
         showsPins = true
+        originalText = ""
         draft = ImageComment(itemId: itemId, x: point.x, y: point.y)
     }
 
@@ -65,6 +71,7 @@ final class ImageCommentSession {
     func edit(_ comment: ImageComment) {
         guard finishDraft() else { return }
         openID = nil
+        originalText = comment.text
         draft = comment
     }
 
@@ -103,12 +110,23 @@ final class ImageCommentSession {
 
     /// Call when another image is shown.
     func reset(openID: String? = nil) {
-        // The viewer is moving on, so there is nowhere to keep a draft that couldn't be saved.
-        if !finishDraft() { draft = nil }
+        if !finishDraft(), let comment = trimmedDraft {
+            unsaved.append(comment)
+            draft = nil
+        }
         isPlacing = false
         pointer = nil
         self.openID = openID
         if openID != nil { showsPins = true }
+    }
+
+    /// Call when the library may be available again.
+    func retryUnsaved() {
+        unsaved.removeAll { comment in
+            guard let inverse = try? store.apply(.save(comment)) else { return false }
+            onChange?(inverse)
+            return true
+        }
     }
 
     private var trimmedDraft: ImageComment? {
@@ -120,9 +138,9 @@ final class ImageCommentSession {
     /// Returns false when the draft couldn't be saved. It then stays open.
     private func finishDraft() -> Bool {
         guard let comment = trimmedDraft else { return true }
-        let saved = store.comments(on: comment.itemId).first { $0.id == comment.id }
-        // Clearing the text of a saved comment isn't a way to delete it.
-        if !comment.text.isEmpty, comment.text != saved?.text, !apply(.save(comment)) { return false }
+        // Clearing the text of a saved comment isn't a way to delete it. Text that wasn't changed here
+        // may have been changed or deleted on another device meanwhile.
+        if !comment.text.isEmpty, comment.text != originalText, !apply(.save(comment)) { return false }
         draft = nil
         return true
     }

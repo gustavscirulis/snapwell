@@ -83,12 +83,13 @@ through `MetadataSidecarService` or `SidecarWriteService`. They stay out of the 
 SwiftData model, because analysis can't make them again and versions that don't know them must not drop
 them, and separate files let two devices comment on the same image. Positions are relative to the image,
 from 0 to 1. `ImageCommentStore` holds all comments in memory, reads changed files when the app becomes
-active and every five seconds while an image is open, and asks iCloud for the ones that aren't
-downloaded. An unreadable library keeps what is on screen. When two versions of a file conflict, the
+active, every five seconds while an image is open and every 30 seconds on the Mac, and asks iCloud for the ones that aren't
+downloaded, which can't be edited until then. An unreadable library keeps what is on screen. When two versions of a file conflict, the
 latest edit wins. Deleting an item leaves its comments in place, so that Undo brings them back, and they
-are removed when its original leaves the trash for good. `SearchIndexService.commentTexts` adds them to
+are removed just before its original leaves the trash for good. `SearchIndexService.commentTexts` adds them to
 the search index, and connected AI apps see them in item summaries. `ImageCommentSession` holds what the
-viewer is doing. Leaving a comment that is being written saves it, and only Escape discards it.
+viewer is doing. Leaving a comment that is being written saves it, also when the app goes to the background on iOS or
+quits on the Mac, and only Escape discards it. If it can't be saved, it is tried again while the app is open.
 
 **Space canvas**: both apps can show a Space as a board (`SpaceCanvasView`) where items are moved and
 resized. `Shared/Canvas` holds the layout rules, storage and camera, and each app has its own views and

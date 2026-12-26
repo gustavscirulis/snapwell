@@ -100,7 +100,6 @@ enum MediaDeleteService {
         let fm = FileManager.default
         let cutoff = Date().addingTimeInterval(-interval)
 
-        var purged: Set<String> = []
         let trashDirs = [
             rootURL.appendingPathComponent(".trash/images"),
             rootURL.appendingPathComponent(".trash/metadata"),
@@ -113,13 +112,15 @@ enum MediaDeleteService {
                 includingPropertiesForKeys: [.addedToDirectoryDateKey]
             ) else { continue }
 
-            for file in files {
-                guard let trashed = try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate,
-                      trashed < cutoff, (try? fm.removeItem(at: file)) != nil else { continue }
-                if dir == trashDirs[0] { purged.formUnion(ImageCommentFiles.itemIds(ofTrashed: [file])) }
+            let expired = files.filter { file in
+                guard let trashed = try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
+                else { return false }
+                return trashed < cutoff
             }
+            // Counting placeholders is also safe in a library that isn't in iCloud.
+            if dir == trashDirs[0], !ImageCommentFiles(root: rootURL, isUsingiCloud: true)
+                .removeComments(ofItems: ImageCommentFiles.itemIds(ofTrashed: expired)) { continue }
+            for file in expired { try? fm.removeItem(at: file) }
         }
-        // Only placeholders and iCloud libraries have hidden files, so looking for both is safe.
-        ImageCommentFiles(root: rootURL, isUsingiCloud: true).removeComments(ofItems: purged)
     }
 }

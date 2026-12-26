@@ -247,6 +247,7 @@ struct MainView: View {
                 savingCanvases?.cancel()
                 Task { await loadContent() }
             } else if newPhase == .background {
+                appState.comments.dismiss()
                 finishSavingCanvases()
             }
         }
@@ -919,6 +920,7 @@ struct MainView: View {
             commentStore.adoptComments(from: fileSystem.localStorageURL)
         }
         await commentStore.refresh()
+        appState.comments.retryUnsaved()
         guard !Task.isCancelled, contentLoadID == loadID, rootURL == fileSystem.rootURL else { return }
         SpaceCanvasStore.shared.saveUnsavedEdits()
 

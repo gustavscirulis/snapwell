@@ -36,7 +36,6 @@ struct ZoomableImageView: View {
 
     var body: some View {
         roundedImage
-            .overlay { ImageCommentPins(session: comments, itemId: itemId) }
             .onContinuousHover { hover in
                 guard case .active(let location) = hover, frameSize.width > 0, frameSize.height > 0 else { return }
                 comments.pointer = CGPoint(
@@ -46,6 +45,12 @@ struct ZoomableImageView: View {
             .offset(panOffset)
             .frame(width: frameSize.width, height: frameSize.height)
             .contentShape(Rectangle())
+            // After the content shape, which would make pins outside the unzoomed frame unclickable.
+            .overlay {
+                ImageCommentPins(session: comments, itemId: itemId)
+                    .frame(width: frameSize.width * zoomScale, height: frameSize.height * zoomScale)
+                    .offset(panOffset)
+            }
             .gesture(magnifyGesture)
             .simultaneousGesture(dragGesture, name: "zoomPan", isEnabled: isZoomed)
             .onTapGesture(count: 2) { location in

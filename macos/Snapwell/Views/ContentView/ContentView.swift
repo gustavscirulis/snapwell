@@ -371,7 +371,7 @@ struct ContentView: View {
             MigrationService.migrateIfNeeded(context: modelContext)
             await MigrationService.moveLocalLibraryToiCloud()
             canvasStore.saveUnsavedEdits()
-            await commentStore.refresh()
+            await refreshComments()
             await DataCleanupService.migrateVideoDimensions(context: modelContext)
 
             // Sync items that arrived via iCloud while app was closed
@@ -412,7 +412,7 @@ struct ContentView: View {
                 KeySyncService.syncFromiCloud()
                 await syncWatcher.resyncFromDisk()
                 canvasStore.saveUnsavedEdits()
-                await commentStore.refresh()
+                await refreshComments()
                 ImportQueue.shared.scan(context: modelContext)
                 PageCaptureInbox.shared.start(context: modelContext)
                 PageCaptureServer.shared.update()
@@ -420,6 +420,16 @@ struct ContentView: View {
                 // A long backlog must not hold up the next time the app is activated.
                 Task { await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext) }
             }
+        }
+        .task {
+            // iCloud doesn't say when another device adds a comment.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if NSApp.isActive { await refreshComments() }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            appState.comments.dismiss()
         }
         .onChange(of: appState.selectedIds) { _, selected in
             if !selected.isEmpty { endTextEditing() }
@@ -940,6 +950,11 @@ struct ContentView: View {
     private func deleteSelectedItems() {
         guard !appState.selectedIds.isEmpty else { return }
         deleteItems(appState.selectedIds)
+    }
+
+    private func refreshComments() async {
+        await commentStore.refresh()
+        appState.comments.retryUnsaved()
     }
 
     private func undoLast() {

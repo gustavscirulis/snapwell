@@ -269,11 +269,12 @@ private struct ImageCommentBubble: View {
 
     private func reading(_ comment: ImageComment) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(comment.text)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("comment-body")
+            // Long text scrolls, so that the buttons below it stay on screen.
+            ViewThatFits(in: .vertical) {
+                commentText(comment)
+                ScrollView { commentText(comment) }
+            }
+            .frame(maxHeight: max(viewport.height * 0.4, 80))
             HStack(spacing: 2) {
                 Text(comment.createdAt.formatted(date: .abbreviated, time: .omitted))
                     .font(.caption)
@@ -292,6 +293,14 @@ private struct ImageCommentBubble: View {
         .onTapGesture {}
         .modifier(CommentGlass(cornerRadius: 20))
         .accessibilityElement(children: .contain)
+    }
+
+    private func commentText(_ comment: ImageComment) -> some View {
+        Text(comment.text)
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("comment-body")
     }
 
     private func iconButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
@@ -487,7 +496,7 @@ extension View {
         )) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Check that your Snapwell folder is available, then try again.")
+            Text("Your Snapwell folder isn’t available, or this comment is still downloading from iCloud. Snapwell keeps your text and tries again while it’s open.")
         }
     }
 }
