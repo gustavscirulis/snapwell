@@ -176,20 +176,23 @@ Saving:
   it's saved. The item keeps the capture's ID, so an import that stopped halfway is finished instead of
   repeated. Failed imports are tried again when Snapwell comes to the front, when another capture arrives and
   at launch.
-- If Snapwell is closed, the extension keeps the capture for up to 30 days and tries again every minute. If the
-  user has to do something first, it opens a tab that says what.
+- The extension stores each capture before sending it. If Snapwell is closed, it keeps the capture for up to 30
+  days and tries again every minute. If the user has to do something first, or a capture has waited a day, it
+  opens a tab that says what.
 
 Who can use it:
 
 - Websites can send requests to 127.0.0.1, so the server refuses any request whose `Origin` isn't the
   extension or whose `Host` isn't its own address. It never sends CORS headers.
 - Another extension with access to 127.0.0.1 can fake that `Origin`, and so can any program on the Mac. So each
-  browser also sends a secret that it made itself. Clicking Add lets in the first new secret within an hour;
+  browser also sends a secret that it made itself. Clicking Add lets in the first new secret within 15 minutes;
   any other waits for Allow in Settings. Something that is already trying at that moment could take the place
-  of the user's browser, which then shows up as waiting. All it could do is add images. Turning it off
+  of the user's browser, which then shows up as waiting. All it could do is add
+  images, which takes space and may be analysed. Turning it off
   forgets every browser.
 - A page can be private, so the extension sends nothing until the app has signed a random challenge with a key
-  it remembers. The signature covers the port, so a program on another port can't pass it on. The key is
+  it remembers from the first time it connected. That first time it trusts the first program or other user's
+  Snapwell that lets it in. The signature covers the port, so a program on another port can't pass it on. The key is
   in the app group, so every copy of Snapwell on the Mac is recognised.
 
 ## Common gotchas

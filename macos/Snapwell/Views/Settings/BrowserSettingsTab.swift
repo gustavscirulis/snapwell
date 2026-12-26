@@ -14,7 +14,8 @@ struct BrowserSettingsTab: View {
     @State private var error: String?
 
     private var status: String {
-        if access.isConnected { return "Ready. Click Snapwell in your browser's toolbar to save the whole page." }
+        let isAdding = access.addingUntil.map { $0 > .now } ?? false
+        if access.isConnected, !isAdding { return "Ready. Click Snapwell in your browser's toolbar to save the whole page." }
         #if DEBUG
         if PageCapture.storeExtensionID == nil {
             return "Load the extension folder in your browser to finish."

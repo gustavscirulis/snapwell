@@ -51,7 +51,7 @@ final class PageCaptureAccess {
         .appendingPathComponent("page-capture.json"))
 
     /// How long after clicking Add the first new browser is let in without asking.
-    static let addingPeriod: TimeInterval = 60 * 60
+    static let addingPeriod: TimeInterval = 15 * 60
 
     private struct Stored: Codable {
         /// Proves to the extension that it's talking to Snapwell. It's in the app group so that every
@@ -65,6 +65,8 @@ final class PageCaptureAccess {
 
     private(set) var isOn = false
     private(set) var isConnected = false
+    /// Until when the next new browser is let in.
+    private(set) var addingUntil: Date?
     /// The latest browser that was turned away.
     private(set) var waitingBrowser: Data?
     @ObservationIgnored private let file: URL?
@@ -170,6 +172,7 @@ final class PageCaptureAccess {
 
     private func update(from stored: Stored) {
         isOn = stored.isOn
+        addingUntil = stored.addingUntil
         isConnected = stored.isOn && !stored.browsers.isEmpty
     }
 

@@ -14,14 +14,16 @@ final class PageCaptureInbox {
     }
 
     private let folder: URL?
-    private let importService: ImportService
+    /// Made only once the library is available, because it creates folders and settles where the library is.
+    private lazy var importService = makeImportService()
+    private let makeImportService: @MainActor () -> ImportService
     private var context: ModelContext?
     private var scanTask: Task<Void, Never>?
     private var needsScan = false
 
-    init(folder: URL?, importService: ImportService) {
+    init(folder: URL?, importService: @autoclosure @escaping @MainActor () -> ImportService) {
         self.folder = folder
-        self.importService = importService
+        makeImportService = importService
     }
 
     /// Call only once the library is available. Safe to call again.
@@ -80,7 +82,7 @@ final class PageCaptureInbox {
         let item: MediaItem
         if let existing {
             item = existing
-            if !FileManager.default.fileExists(atPath: sidecar.path) {
+            if ICloudFile.entryURL(for: sidecar) == nil {
                 importService.sidecarService.writeSidecar(for: item)
             }
         } else {
@@ -88,7 +90,7 @@ final class PageCaptureInbox {
                 image, into: context, spaceId: nil, sourceURL: link, id: id, analyze: false)
         }
         // Writing the sidecar doesn't report errors, and an item without one is removed at the next sync.
-        guard FileManager.default.fileExists(atPath: sidecar.path) else { throw CocoaError(.fileWriteUnknown) }
+        guard ICloudFile.entryURL(for: sidecar) != nil else { throw CocoaError(.fileWriteUnknown) }
         return existing == nil ? item : nil
     }
 

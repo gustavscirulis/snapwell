@@ -17,12 +17,15 @@ export async function loadCapture(id) {
   return { ...details, blob: new Blob([image], { type: 'image/png' }) };
 }
 
-/** The IDs of the captures that Snapwell doesn't have yet. */
+/** The captures that Snapwell doesn't have yet. */
 export async function waitingCaptures() {
   const folder = await navigator.storage.getDirectory();
-  const ids = [];
-  for await (const name of folder.keys()) if (name.endsWith('.json')) ids.push(name.slice(0, -'.json'.length));
-  return ids;
+  const captures = [];
+  for await (const [name, handle] of folder.entries()) {
+    if (!name.endsWith('.json')) continue;
+    captures.push({ id: name.slice(0, -'.json'.length), date: (await handle.getFile()).lastModified });
+  }
+  return captures;
 }
 
 export async function removeCapture(id) {

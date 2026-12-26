@@ -113,6 +113,28 @@ struct PageCaptureTests {
         #expect(files("json").isEmpty)
     }
 
+    @Test("A capture that arrives before the library is available waits without touching it")
+    @MainActor func unavailableLibrary() async throws {
+        defer { IntegrationTestSupport.cleanup(root) }
+        let access = try makeAccess()
+        try access.startAdding()
+        #expect(try access.connect(token: Self.token))
+        let library = root.appendingPathComponent("library", isDirectory: true)
+        func importService() -> ImportService {
+            let storage = MediaStorageService(baseURL: library)
+            return ImportService(storage: storage, sidecarService: MetadataSidecarService(storage: storage))
+        }
+        let inbox = PageCaptureInbox(folder: captures, importService: importService())
+        let server = makeServer(access) { inbox.scan() }
+        #expect(try reply(await send("/captures/\(UUID().uuidString)", to: server, body: png())) == .waiting)
+        #expect(!FileManager.default.fileExists(atPath: library.path))
+        #expect(files("json").count == 1)
+
+        let context = ModelContext(try TestContainer.create())
+        await inbox.importCaptures(context: context)
+        #expect(try context.fetchCount(FetchDescriptor<MediaItem>()) == 1)
+    }
+
     @Test("Websites, other extensions and unknown browsers can't save or learn anything", arguments: [
         ["Origin": "https://example.com"], ["Origin": nil], ["Origin": "null"],
         ["Origin": "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba"], ["Host": "example.com:47561"], ["Host": nil]
