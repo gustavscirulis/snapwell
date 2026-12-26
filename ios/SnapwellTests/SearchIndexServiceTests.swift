@@ -267,8 +267,7 @@ struct SearchIndexServiceTests {
         let service = SearchIndexService()
         service.buildIndex(items: [house, twin, courtyard] + others)
 
-        #expect(service.similarItemIDs(to: "house").prefix(2) == ["twin", "courtyard"])
-        #expect(!service.similarItemIDs(to: "house").contains("house"))
+        #expect(service.similarItemIDs(to: "house") == ["twin", "courtyard"])
         #expect(service.similarItemIDs(to: "missing").isEmpty)
 
         service.removeFromIndex(itemId: "twin")
@@ -278,6 +277,19 @@ struct SearchIndexServiceTests {
         courtyard.analysisResult?.patterns = [PatternTag(name: "Formula Bar", confidence: 0.9)]
         service.addToIndex(item: courtyard)
         #expect(!service.similarItemIDs(to: "house").contains("courtyard"))
+    }
+
+    @Test("Finishing details alone don't make items similar")
+    func similarItemsIgnoreIncidentalDetails() throws {
+        let container = try TestContainer.create()
+        let details = ["Mouse Cursor", "Hover State", "Rounded Corners", "Drop Shadow"]
+        let items = ["Volume Slider", "Calendar Grid", "Photo Gallery"].map {
+            makeItem(id: $0, summary: $0, context: "", patterns: details, container: container)
+        }
+        let service = SearchIndexService()
+        service.buildIndex(items: items)
+
+        #expect(service.similarItemIDs(to: "Volume Slider").isEmpty)
     }
 
     @Test("Similar items stay out of hidden Spaces unless the open item is in one of them")

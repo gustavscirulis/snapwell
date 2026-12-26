@@ -65,8 +65,8 @@ final class SearchIndexService {
     private let embeddingSimilarityThreshold: Double = 0.65
     /// Only use embeddings when BM25 returns fewer than this many results
     private let embeddingFallbackThreshold = 3
-    /// Items below this have little more in common than a generic word. Chosen by comparing real analyses.
-    private let relatedItemThreshold = 0.1
+    /// Below this, items share a few common words but not a subject. Chosen by comparing real analyses.
+    private let relatedItemThreshold = 0.17
 
     // MARK: - Field Weights
 
@@ -272,10 +272,15 @@ final class SearchIndexService {
         replaceDocument(itemId: item.id, termFreqs: termFreqs)
     }
 
+    /// Finishing details found on all sorts of items, which say little about what an item is.
+    private nonisolated static let incidentalWords: Set<String> = [
+        "corner", "cursor", "drop", "hover", "mouse", "pointer", "rounded", "shadow", "state",
+    ]
+
     private nonisolated static func traits(of result: AnalysisResult) -> Set<String> {
         var traits: Set<String> = []
         for name in result.patterns.map(\.name) + [result.imageSummary] {
-            let words = tokenize(name).map(singular)
+            let words = tokenize(name).map(singular).filter { !incidentalWords.contains($0) }
             traits.formUnion(words)
             if words.count > 1 { traits.insert(words.joined(separator: " ")) }
         }

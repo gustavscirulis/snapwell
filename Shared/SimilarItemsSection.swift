@@ -8,7 +8,7 @@ typealias SimilarItemThumbnail = UIImage
 #endif
 
 enum SimilarItems {
-    static let limit = 24
+    static let limit = 8
 
     /// The closest matches first. Items hidden from All Media only appear beside items they share a Space with.
     @MainActor
