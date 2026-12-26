@@ -1181,8 +1181,7 @@ struct ContentView: View {
         }
     }
 
-    /// The change is already saved. Match what the same edit in this window does: Undo,
-    /// icons for new Spaces, and new analysis for Spaces with custom guidance.
+    /// The Space is already gone. Add Undo and leave it if it was open.
     private func handleSpaceDeletedByAIApp(_ info: DeletedSpaceInfo) {
         syncWatcher.beginLocalChange()
         syncWatcher.endLocalChange()
@@ -1195,6 +1194,8 @@ struct ContentView: View {
         appState.showToast("Deleted space \"\(info.name)\"")
     }
 
+    /// The change is already saved. Match what the same edit in this window does: Undo,
+    /// icons for new Spaces, and new analysis for Spaces with custom guidance.
     private func handleSpacesChangedByAIApp(_ changes: [LibraryBridgeSpaceChange]) {
         syncWatcher.beginLocalChange()
         syncWatcher.endLocalChange()
