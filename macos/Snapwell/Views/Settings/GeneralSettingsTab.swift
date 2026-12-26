@@ -122,6 +122,7 @@ struct GeneralSettingsTab: View {
             }
 
             Section("Video") {
+                VideoScreensSetting()
                 Toggle("Play video with sound", isOn: $videoAudioEnabled)
             }
         }

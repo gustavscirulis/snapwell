@@ -12,6 +12,7 @@ struct SidecarMetadata: Codable, Sendable {
     let duration: Double?
     let spaceIds: [String]?
     let imageContext: String?
+    let moments: [VideoMoment]?
     let imageSummary: String?
     let patterns: [SidecarPattern]?
     let sourceURL: String?
@@ -28,6 +29,7 @@ struct SidecarMetadata: Codable, Sendable {
         spaceIds: [String]? = nil,
         spaceId: String? = nil,
         imageContext: String?,
+        moments: [VideoMoment]? = nil,
         imageSummary: String?,
         patterns: [SidecarPattern]?,
         sourceURL: String?,
@@ -48,6 +50,7 @@ struct SidecarMetadata: Codable, Sendable {
             self.spaceIds = nil
         }
         self.imageContext = imageContext
+        self.moments = moments
         self.imageSummary = imageSummary
         self.patterns = patterns
         self.sourceURL = sourceURL
@@ -65,6 +68,7 @@ struct SidecarMetadata: Codable, Sendable {
         case spaceIds
         case spaceId
         case imageContext
+        case moments
         case imageSummary
         case patterns
         case sourceURL
@@ -89,6 +93,7 @@ struct SidecarMetadata: Codable, Sendable {
             spaceIds = nil
         }
         imageContext = try container.decodeIfPresent(String.self, forKey: .imageContext)
+        moments = VideoMoment.validated(try? container.decode([VideoMoment].self, forKey: .moments), duration: duration)
         imageSummary = try container.decodeIfPresent(String.self, forKey: .imageSummary)
         patterns = try container.decodeIfPresent([SidecarPattern].self, forKey: .patterns)
         sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
@@ -106,11 +111,23 @@ struct SidecarMetadata: Codable, Sendable {
         try container.encodeIfPresent(duration, forKey: .duration)
         try container.encodeIfPresent(spaceIds, forKey: .spaceIds)
         try container.encodeIfPresent(imageContext, forKey: .imageContext)
+        try container.encodeIfPresent(moments, forKey: .moments)
         try container.encodeIfPresent(imageSummary, forKey: .imageSummary)
         try container.encodeIfPresent(patterns, forKey: .patterns)
         try container.encodeIfPresent(sourceURL, forKey: .sourceURL)
         try container.encodeIfPresent(analyzedAt, forKey: .analyzedAt)
         try container.encodeIfPresent(embeddedVideoMetadata, forKey: .embeddedVideoMetadata)
+    }
+
+    /// Videos analyzed on device can have moments but no description.
+    var hasAnalysis: Bool {
+        imageContext?.isEmpty == false || moments != nil
+    }
+
+    var savedAnalysis: SavedAnalysis {
+        SavedAnalysis(context: imageContext ?? "", summary: imageSummary ?? "",
+                      patterns: (patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) },
+                      moments: moments)
     }
 
     var normalizedSpaceIDs: [String] {
@@ -377,16 +394,8 @@ final class SyncService {
                     item.setMembership(resolvedSpaces)
 
                     // Assign analysis result
-                    if let imageContext = sidecar.imageContext, !imageContext.isEmpty {
-                        let patterns = (sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
-                        item.analysisResult = AnalysisResult(
-                            imageContext: imageContext,
-                            imageSummary: sidecar.imageSummary ?? "",
-                            patterns: patterns,
-                            analyzedAt: sidecar.analyzedAt ?? .now,
-                            provider: "synced",
-                            model: "icloud-sync"
-                        )
+                    if sidecar.hasAnalysis {
+                        item.analysisResult = AnalysisResult.reconciled(sidecar.savedAnalysis, analyzedAt: sidecar.analyzedAt, with: nil)
                     }
 
                     context.insert(item)
@@ -589,33 +598,13 @@ final class SyncService {
         }
 
         // Update analysis if the remote sidecar has newer or missing-locally analysis
-        let hasAnalysis = sidecar.imageContext != nil && !(sidecar.imageContext?.isEmpty ?? true)
-        if hasAnalysis {
-            let shouldSync: Bool
-            if item.analysisResult == nil {
-                shouldSync = true
-            } else if let remoteDate = sidecar.analyzedAt,
-                      let localDate = item.analysisResult?.analyzedAt,
-                      remoteDate > localDate {
-                shouldSync = true
-            } else {
-                shouldSync = false
-            }
-
-            if shouldSync {
+        if sidecar.hasAnalysis {
+            if let result = AnalysisResult.reconciled(sidecar.savedAnalysis, analyzedAt: sidecar.analyzedAt, with: item.analysisResult) {
                 searchContentChanged = true
-                let patterns = (sidecar.patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) }
-                item.analysisResult = AnalysisResult(
-                    imageContext: sidecar.imageContext!,
-                    imageSummary: sidecar.imageSummary ?? "",
-                    patterns: patterns,
-                    analyzedAt: sidecar.analyzedAt ?? .now,
-                    provider: "synced",
-                    model: "icloud-sync"
-                )
+                item.analysisResult = result
             }
-
-            if item.analysisError != nil { item.analysisError = nil }
+            // Scenes without a description don't answer a failed attempt to get one.
+            if item.analysisError != nil, item.analysisResult?.imageContext.isEmpty == false { item.analysisError = nil }
         }
         return searchContentChanged
     }
