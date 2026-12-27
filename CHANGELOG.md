@@ -11,6 +11,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [mac-image-comments] Leave comments on any part of an image. Press C or right-click in full screen. Find the image again by searching for your words. Comments sync between your devices, and connected AI apps can read them.
 - [macos-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove New moves only the one you just added to the Trash, puts the one you had in the same Space and keeps your comments. You can undo it.
 - [mac-open-item-deleted] Fix a crash in full screen when the open item, or the one next to it, is deleted on another device.
+- [mcp-search-deleted-item] Fix a crash when an item is deleted while a connected AI app is searching your library.
 - [mac-redo-analysis-key] See what's missing when you choose Redo Analysis without an AI provider set up.
 - [mac-find-focus] Press Cmd-F to go to the search field at any time, including after opening an item or a search result.
 - [macos-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
