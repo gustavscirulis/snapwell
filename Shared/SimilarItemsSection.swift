@@ -19,6 +19,7 @@ struct SimilarItemsSection: View {
     @Environment(SearchIndexService.self) private var searchService
     @Environment(GridColumnPreferences.self) private var gridColumns
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppState.self) private var appState
     @State private var related: [Match] = []
     @State private var similarColors: [Match] = []
@@ -193,10 +194,8 @@ struct SimilarItemsSection: View {
         let count = gridColumns.columns(availableWidth: width, spacing: spacing)
         let columnWidth = max(1, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
         let assignments = columnAssignments(of: matches, columnWidth: columnWidth, count: count)
-        let tallest = [related, similarColors].map {
-            gridHeight(of: $0, columnWidth: columnWidth, count: count)
-        }.max() ?? 0
-        return HStack(alignment: .top, spacing: spacing) {
+        let height = gridHeight(of: matches, columnWidth: columnWidth, count: count)
+        let columns = HStack(alignment: .top, spacing: spacing) {
             ForEach(0..<count, id: \.self) { column in
                 LazyVStack(spacing: spacing) {
                     ForEach(zip(matches, assignments).filter { $0.1 == column }.map { $0.0 }) { match in
@@ -206,8 +205,11 @@ struct SimilarItemsSection: View {
                 .frame(width: columnWidth)
             }
         }
-        // Keeps the scroll position when the other tab has fewer items.
-        .frame(minHeight: tallest, alignment: .top)
+        // Only the height is animated. When the other tab is shorter, the page then scrolls up smoothly to its end.
+        return Color.clear
+            .frame(height: height)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: matches.map(\.id))
+            .overlay(alignment: .top) { columns }
     }
 
     private func columnAssignments(of matches: [Match], columnWidth: CGFloat, count: Int) -> [Int] {
