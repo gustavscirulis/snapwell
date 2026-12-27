@@ -247,6 +247,11 @@ struct FullScreenImageOverlay: View {
     /// Current item derived from index
     private var item: MediaItem { items[currentIndex] }
 
+    /// Another device can delete the item while it's open. Its values can't be read then.
+    private var isShowingItem: Bool { items.indices.contains(currentIndex) && !item.isRemoved }
+
+    private func isShowing(_ id: String) -> Bool { isShowingItem && item.id == id }
+
     private var displayImage: UIImage? {
         image ?? (item.id == openingItemID ? thumbnailImage : adjacentImages[item.id])
     }
@@ -475,8 +480,8 @@ struct FullScreenImageOverlay: View {
         GeometryReader { geo in
             let measuredFrame = geo.frame(in: .global)
             Group {
-                if items.isEmpty {
-                    Color.clear.onAppear { onClose() }
+                if !isShowingItem {
+                    Color.clear.onAppear(perform: closeAfterRemoval)
                 } else if viewportGlobalFrame.isEmpty {
                     Color.clear
                 } else {
@@ -517,11 +522,11 @@ struct FullScreenImageOverlay: View {
 
             // 2. Adjacent images — only after hero, hidden during close
             if phase == .settled {
-                if currentIndex > 0 {
+                if currentIndex > 0, !items[currentIndex - 1].isRemoved {
                     adjacentItemView(for: items[currentIndex - 1])
                         .offset(x: -screenSize.width + effectiveSwipeOffset)
                 }
-                if currentIndex < items.count - 1 {
+                if currentIndex < items.count - 1, !items[currentIndex + 1].isRemoved {
                     adjacentItemView(for: items[currentIndex + 1])
                         .offset(x: screenSize.width + effectiveSwipeOffset)
                 }
@@ -553,11 +558,11 @@ struct FullScreenImageOverlay: View {
         .task {
             // Let the first geometry pass establish the overlay's global origin.
             await Task.yield()
-            guard !Task.isCancelled, phase == .opening else { return }
+            guard !Task.isCancelled, phase == .opening, isShowingItem else { return }
             withAnimation(SnapSpring.resolvedHero) {
                 heroAtDestination = true
             } completion: {
-                guard phase == .opening else { return }
+                guard phase == .opening, isShowingItem else { return }
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
@@ -569,8 +574,13 @@ struct FullScreenImageOverlay: View {
             }
         }
         .onChange(of: screenSize) { _, _ in prepareHeroImage(for: computeFinalFrame(for: item).size) }
+        .onChange(of: incomingItems.count) {
+            // The items beside this one may have changed.
+            guard phase == .settled, !isNavigating, !isDeleting else { return }
+            preloadAdjacentImages()
+        }
         .onChange(of: orderingGeneration) {
-            guard !isClosing, !isDeleting,
+            guard !isClosing, !isDeleting, isShowingItem,
                   let index = incomingItems.firstIndex(where: { $0.id == item.id }) else { return }
             navigationGeneration += 1
             isNavigating = false
@@ -1157,7 +1167,16 @@ struct FullScreenImageOverlay: View {
 
     // MARK: - Navigation
 
-    private func navigateTo(_ newIndex: Int) {
+    private func dropRemovedItems() {
+        guard !isNavigating, !isDeleting, let live = items.droppingRemoved(keeping: currentIndex) else { return }
+        items = live.items
+        currentIndex = live.index
+    }
+
+    private func navigateTo(_ requestedIndex: Int) {
+        let step = requestedIndex - currentIndex
+        dropRemovedItems()
+        let newIndex = currentIndex + step
         guard newIndex >= 0, newIndex < items.count,
               newIndex != currentIndex, !isNavigating, !isClosing else {
             withAnimation(SnapSpring.resolvedStandard) { swipeOffset = 0 }
@@ -1177,6 +1196,15 @@ struct FullScreenImageOverlay: View {
             swipeOffset = direction * screenSize.width
         } completion: {
             guard phase == .settled, navigationGeneration == generation else { return }
+            guard !items[newIndex].isRemoved else {
+                // It was deleted during the swipe, so stay here.
+                isNavigating = false
+                swipeOffset = 0
+                guard isShowingItem else { return }
+                startLoadingCurrentItem()
+                preloadAdjacentImages()
+                return
+            }
             // Swap without animation
             let t = Transaction(animation: nil)
             withTransaction(t) {
@@ -1194,9 +1222,9 @@ struct FullScreenImageOverlay: View {
 
             onCurrentItemChanged?(items[newIndex].id)
 
+            isNavigating = false
             startLoadingCurrentItem()
             preloadAdjacentImages()
-            isNavigating = false
         }
     }
 
@@ -1205,6 +1233,7 @@ struct FullScreenImageOverlay: View {
         let currentID = item.id
         guard phase == .settled, !isNavigating, !isZoomed, !isDeleting, !gestureActive,
               similar.id != currentID else { return }
+        dropRemovedItems()
         var reordered = items.filter { $0.id != similar.id }
         guard let index = reordered.firstIndex(where: { $0.id == currentID }) else { return }
         reordered.insert(similar, at: index + 1)
@@ -1247,8 +1276,10 @@ struct FullScreenImageOverlay: View {
             }
         }
 
+        dropRemovedItems()
         let deletedIndex = currentIndex
         let deletedItem = items[deletedIndex]
+        let deletedID = deletedItem.id
         let isLastItem = deletedIndex == items.count - 1
 
         withAnimation(DeleteAnimation.shrinkFade) {
@@ -1257,8 +1288,7 @@ struct FullScreenImageOverlay: View {
 
         Task { @MainActor in
             try? await Task.sleep(for: DeleteAnimation.commitDelay)
-            guard !Task.isCancelled, !isClosing, items.indices.contains(deletedIndex),
-                  items[deletedIndex].id == deletedItem.id else { return }
+            guard !Task.isCancelled, !isClosing, currentIndex == deletedIndex, isShowing(deletedID) else { return }
 
             guard onDelete?(deletedItem) == true else {
                 withAnimation(DeleteAnimation.shrinkFade) { isDeleting = false }
@@ -1267,6 +1297,9 @@ struct FullScreenImageOverlay: View {
             loadTask?.cancel()
             pendingFullResImage = nil
             items.remove(at: deletedIndex)
+            // The ones beside it may have been deleted elsewhere in the meantime.
+            let before = items[..<deletedIndex].filter { !$0.isRemoved }.count
+            items.removeAll(where: \.isRemoved)
 
             if items.isEmpty {
                 onHeroSettledChanged?(false)
@@ -1274,9 +1307,7 @@ struct FullScreenImageOverlay: View {
                 return
             }
 
-            if deletedIndex >= items.count {
-                currentIndex = items.count - 1
-            }
+            currentIndex = min(before, items.count - 1)
 
             onCurrentItemChanged?(items[currentIndex].id)
 
@@ -1294,6 +1325,7 @@ struct FullScreenImageOverlay: View {
             }
 
             try? await Task.sleep(for: .milliseconds(200))
+            guard isShowingItem else { return }
 
             startLoadingCurrentItem()
             preloadAdjacentImages()
@@ -1304,8 +1336,20 @@ struct FullScreenImageOverlay: View {
 
     // MARK: - Close
 
+    /// There is nothing left to fly back to the grid.
+    private func closeAfterRemoval() {
+        navigationGeneration += 1
+        closeFlightTask?.cancel()
+        loadTask?.cancel()
+        player?.pause()
+        player = nil
+        comments.reset()
+        onHeroSettledChanged?(false)
+        onClose()
+    }
+
     private func close() {
-        guard !isClosing else { return }
+        guard !isClosing, isShowingItem else { return }
         comments.reset()
         navigationGeneration += 1
         isNavigating = false
@@ -1361,11 +1405,11 @@ struct FullScreenImageOverlay: View {
             // The hero must be laid out at the frozen displayed frame before
             // animating; otherwise insertion and endpoint changes coalesce.
             try? await Task.sleep(for: .milliseconds(20))
-            guard !Task.isCancelled, phase.isClosing, item.id == closingID else { return }
+            guard !Task.isCancelled, phase.isClosing, isShowing(closingID) else { return }
             withAnimation(target == nil ? .easeOut(duration: UIAccessibility.isReduceMotionEnabled ? 0.15 : 0.2) : SnapSpring.resolvedHero) {
                 heroAtDestination = false
             } completion: {
-                guard phase.isClosing, item.id == closingID else { return }
+                guard phase.isClosing, isShowing(closingID) else { return }
                 onClose()
             }
         }
@@ -1398,7 +1442,7 @@ struct FullScreenImageOverlay: View {
         guard pendingFullResImage != nil else { return }
         Task { @MainActor in
             await Task.yield()
-            guard phase == .settled, item.id == itemID, let pendingFullResImage else { return }
+            guard phase == .settled, isShowing(itemID), let pendingFullResImage else { return }
             image = pendingFullResImage
             self.pendingFullResImage = nil
         }
@@ -1437,7 +1481,9 @@ struct FullScreenImageOverlay: View {
     }
 
     private func loadCurrentItem(retry: Bool) async {
+        guard !Task.isCancelled, isShowingItem else { return }
         let currentItem = item
+        let itemID = currentItem.id
         guard let url = currentItem.mediaURL else { mediaLoadStatus = .unavailable; return }
         let monitor = iCloudDownloadMonitor.shared
         let downloads = DownloadRequester.shared
@@ -1456,7 +1502,7 @@ struct FullScreenImageOverlay: View {
                 thumbnail: thumbnail, localOriginal: nil, targetPixelWidth: width,
                 wait: .milliseconds(300), foreground: true
             )
-            guard canFinishLoad(for: currentItem.id) else { return }
+            guard canFinishLoad(for: itemID) else { return }
             if let preview {
                 image = preview
             } else if monitor.state(of: thumbnail) == .downloading {
@@ -1465,7 +1511,7 @@ struct FullScreenImageOverlay: View {
                         thumbnail: thumbnail, localOriginal: nil, targetPixelWidth: width,
                         wait: .seconds(120), foreground: true
                     )
-                    if canFinishLoad(for: currentItem.id), image == nil, player == nil {
+                    if canFinishLoad(for: itemID), image == nil, player == nil {
                         image = preview
                     }
                 }
@@ -1475,13 +1521,13 @@ struct FullScreenImageOverlay: View {
         let delayedStatus = downloading ? Task { @MainActor in
             do { try await Task.sleep(for: .seconds(10)) }
             catch { return }
-            if canFinishLoad(for: currentItem.id) { mediaLoadStatus = .delayed }
+            if canFinishLoad(for: itemID) { mediaLoadStatus = .delayed }
         } : nil
         if downloading {
             await monitor.waitForDownload(of: url, foreground: true, retry: retry)
         }
         delayedStatus?.cancel()
-        guard canFinishLoad(for: currentItem.id) else { return }
+        guard canFinishLoad(for: itemID) else { return }
         guard monitor.isDownloaded(url) else { mediaLoadStatus = .unavailable; return }
         mediaLoadStatus = .idle
 
@@ -1500,7 +1546,7 @@ struct FullScreenImageOverlay: View {
 
         gifURL = currentItem.isGIF ? url : nil
         let original = await ThumbnailCache.shared.loadImage(for: url).image
-        guard canFinishLoad(for: currentItem.id) else { return }
+        guard canFinishLoad(for: itemID) else { return }
         guard let original else { mediaLoadStatus = .unavailable; return }
         if phase == .settled {
             image = original
@@ -1510,12 +1556,14 @@ struct FullScreenImageOverlay: View {
     }
 
     private func canFinishLoad(for id: String) -> Bool {
-        !Task.isCancelled && !isClosing && items.indices.contains(currentIndex) && item.id == id
+        !Task.isCancelled && !isClosing && isShowing(id)
     }
 
     // MARK: - Adjacent Images
 
     private func preloadAdjacentImages() {
+        dropRemovedItems()
+        guard isShowingItem else { return }
         var keepIds: Set<String> = [item.id]
         if currentIndex > 0 { keepIds.insert(items[currentIndex - 1].id) }
         if currentIndex < items.count - 1 { keepIds.insert(items[currentIndex + 1].id) }
@@ -1539,8 +1587,8 @@ struct FullScreenImageOverlay: View {
                 )
                 guard !Task.isCancelled,
                       let preview,
-                      items.indices.contains(currentIndex),
-                      abs((items.firstIndex(where: { $0.id == expectedID }) ?? -100) - currentIndex) == 1 else { return }
+                      let index = items.firstIndex(where: { !$0.isRemoved && $0.id == expectedID }),
+                      abs(index - currentIndex) == 1 else { return }
                 adjacentImages[expectedID] = preview
             }
         }

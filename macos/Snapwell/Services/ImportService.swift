@@ -274,7 +274,7 @@ final class ImportService {
             provider = .appleIntelligence
         }
         guard !provider.requiresAPIKey || KeychainService.exists(service: provider.keychainService) else {
-            if userInitiated { analysisAlertError = "Add an API key in Settings to analyze this video." }
+            if userInitiated { analysisAlertError = "Add an API key in Settings to analyze this \(item.isVideo ? "video" : "image")." }
             print("[Analysis] No API key for \(provider.rawValue), skipping")
             return true
         }
@@ -436,8 +436,10 @@ final class ImportService {
     }
 
     func analyzeUnanalyzedItems(from items: [MediaItem], context: ModelContext) async {
+        // Items deleted since the caller listed them can't be read.
+        backlog.removeAll(where: \.isRemoved)
         let unanalyzed = items.filter {
-            needsAnalysis($0)
+            !$0.isRemoved && needsAnalysis($0)
                 && (!storage.isUsingiCloud || storage.mediaDownloadState(filename: $0.filename) == .downloaded)
         }
         let waiting = Set(backlog.map(\.id))
@@ -475,7 +477,7 @@ final class ImportService {
         context: ModelContext
     ) async {
         for item in items {
-            guard await analyzeItem(item, context: context, downloadIfNeeded: true) else { return }
+            guard await analyzeItem(item, context: context, downloadIfNeeded: true, userInitiated: true) else { return }
         }
 
         await analyzeUnanalyzedItems(from: allItems, context: context)

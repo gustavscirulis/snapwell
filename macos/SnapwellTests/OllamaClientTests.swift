@@ -248,6 +248,48 @@ struct OllamaClientTests {
         #expect(good.analysisResult?.imageSummary == "Photo")
     }
 
+    @Test("Items deleted while the batch waits don't stop the others")
+    @MainActor func deletedItemsLeaveTheBatch() async throws {
+        let tempRoot = try IntegrationTestSupport.makeTempRoot()
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let storage = MediaStorageService(baseURL: tempRoot)
+        let context = ModelContext(try TestContainer.create())
+        let items = ["first", "deleted", "last"].map {
+            MediaItem(id: $0, mediaType: .image, filename: "\($0).png", width: 2, height: 2)
+        }
+        for item in items {
+            context.insert(item)
+            _ = try storage.saveMedia(data: Self.testPNGData(), filename: item.filename)
+        }
+        try context.save()
+
+        let requested = AsyncStream<Void>.makeStream()
+        let gate = DispatchSemaphore(value: 0)
+        let service = ImportService(
+            storage: storage, sidecarService: MetadataSidecarService(storage: storage),
+            analysisService: AIAnalysisService(ollamaClient: makeClient { request in
+                requested.continuation.yield(())
+                guard gate.wait(timeout: .now() + 5) == .success else { throw URLError(.timedOut) }
+                return Self.response(for: request, body: Self.analysisBody)
+            }),
+            providerOverride: .ollama, modelOverride: "gemma3:4b"
+        )
+        let batch = Task { await service.analyzeUnanalyzedItems(from: Array(items.prefix(2)), context: context) }
+        var requests = requested.stream.makeAsyncIterator()
+        #expect(await requests.next() != nil)
+
+        context.delete(items[1])
+        try context.save()
+        gate.signal()
+        gate.signal()
+        // Asked with a list from before the deletion, while the deleted one still waits.
+        await service.analyzeUnanalyzedItems(from: items, context: context)
+        await batch.value
+
+        #expect(items[0].analysisResult?.imageSummary == "Photo")
+        #expect(items[2].analysisResult?.imageSummary == "Photo")
+    }
+
     @Test("Imports finish before analysis, which repeats on request and ends when the item is deleted",
           arguments: [true, false])
     @MainActor func analysisOutlivesImport(deletes: Bool) async throws {
