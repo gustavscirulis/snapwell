@@ -38,6 +38,8 @@ struct ContentView: View {
     /// The Space whose canvas or grid was just switched on, so that its pictures glide there.
     @State private var canvasSwitchSpaceId: String?
     @State private var leavingCanvasSpaceId: String?
+    private let duplicateCheck = DuplicateCheck.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     #if DEBUG
     @AppStorage("debugSimulateEmptyState") private var debugSimulateEmptyState = false
@@ -167,7 +169,7 @@ struct ContentView: View {
                     VStack {
                         Spacer()
                         SelectionBadge(count: appState.selectedIds.count)
-                            .padding(.bottom, 24)
+                            .padding(.bottom, duplicateNotice == nil ? 24 : 100)
                     }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .animation(SnapSpring.standard, value: appState.selectedIds.isEmpty)
@@ -175,6 +177,9 @@ struct ContentView: View {
 
                 // Toast notifications
                 ToastOverlay(toasts: appState.toasts)
+                    .padding(.bottom, duplicateNotice == nil ? 0 : 76)
+
+                duplicateNoticeOverlay
 
                 // Drag overlay — only for external drags (Finder, browser, etc.)
                 if isDragTargeted && !appState.isDraggingFromApp {
@@ -270,10 +275,10 @@ struct ContentView: View {
             onCreateNewSpace: { createSpace() },
             onFocusSearch: {
                 isSearchFieldPresented = true
+                // Search can already count as presented after the field loses focus, and then
+                // setting it again does nothing, so focus the field directly too.
                 DispatchQueue.main.async {
-                    guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
-                          let contentView = window.contentView else { return }
-                    Self.firstSearchField(in: contentView).map { window.makeFirstResponder($0) }
+                    (NSApp.keyWindow ?? NSApp.mainWindow).map(Self.focusSearchField)
                 }
             },
             onSelectAll: { appState.selectAll(filteredItems.map(\.id)) },
@@ -844,7 +849,68 @@ struct ContentView: View {
         }
     }
 
-    private func deleteItems(_ ids: Set<String>) {
+    // MARK: - Duplicates
+
+    /// Waits while full screen is open.
+    private var duplicateNotice: (matches: [DuplicateCheck.Match], existing: MediaItem)? {
+        guard appState.detailItem == nil, !duplicateCheck.matches.isEmpty else { return nil }
+        let matches = duplicateCheck.current(in: Set(allItems.map(\.id)))
+        guard let first = matches.first, let existing = allItems.first(where: { $0.id == first.existingID }) else { return nil }
+        return (matches, existing)
+    }
+
+    private var duplicateNoticeOverlay: some View {
+        let notice = duplicateNotice
+        // Animates only the notice, because Show also opens full screen.
+        return ZStack {
+            if let notice {
+                VStack {
+                    Spacer()
+                    DuplicateNotice(
+                        matches: notice.matches, existing: notice.existing,
+                        thumbnails: MediaStorageService.shared.thumbnailDir,
+                        onShow: { frame, picture in showExisting(notice.existing, from: frame, picture: picture) },
+                        onRemoveNew: { removeNewDuplicates(notice.matches) },
+                        onDismiss: { duplicateCheck.dismiss(notice.matches) }
+                    )
+                    .padding(.bottom, 20)
+                }
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(SnapSpring.standard(reduced: reduceMotion), value: notice?.matches)
+    }
+
+    private func showExisting(_ item: MediaItem, from frame: CGRect, picture: CGImage?) {
+        openDetail(item.id, from: frame, image: picture.map { NSImage(cgImage: $0, size: .zero) })
+        // It opens from the notice, so the grid keeps showing its cell.
+        appState.detailGridTarget = nil
+        appState.detailHidesSource = false
+    }
+
+    /// Moves only the ones that were just added to the trash.
+    private func removeNewDuplicates(_ matches: [DuplicateCheck.Match]) {
+        duplicateCheck.dismiss(matches)
+        deleteItems(
+            Set(matches.map(\.newID)), keeping: DuplicateCheck.kept(for: matches))
+    }
+
+    private func takeOver(from item: MediaItem, by existingID: String) throws -> DuplicateRemoval.Takeover {
+        let storage = MediaStorageService.shared
+        return try DuplicateRemoval.takeOver(
+            from: item, by: allItems.first { $0.id == existingID }, context: modelContext, rootURL: storage.baseURL,
+            isUsingiCloud: storage.isUsingiCloud)
+    }
+
+    private func undo(_ takeover: DuplicateRemoval.Takeover) {
+        guard let existing = allItems.first(where: { $0.id == takeover.existingID }) else { return }
+        let storage = MediaStorageService.shared
+        DuplicateRemoval.undo(
+            takeover, on: existing, context: modelContext, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
+    }
+
+    /// - Parameter existing: For duplicates, the item that stays in the library for each deleted one.
+    private func deleteItems(_ ids: Set<String>, keeping existing: [String: String]) {
         let items = allItems.filter { ids.contains($0.id) }
         guard !items.isEmpty else { return }
 
@@ -860,24 +926,26 @@ struct ContentView: View {
         let delay = reduceMotion ? DeleteAnim.reducedMotionDelay : DeleteAnim.commitDelay
         Task { @MainActor in
             try? await Task.sleep(for: delay)
-            commitDeletion(ids)
+            commitDeletion(ids, keeping: existing)
         }
     }
 
-    private func commitDeletion(_ ids: Set<String>) {
+    private func deleteItems(_ ids: Set<String>) { deleteItems(ids, keeping: [:]) }
+
+    private func commitDeletion(_ ids: Set<String>, keeping existing: [String: String]) {
         guard ids.contains(where: { appState.deletingItemStages[$0] != nil }) else { return }
 
         let items = allItems.filter { ids.contains($0.id) }
 
         syncWatcher.beginLocalChange()
         var trashed: [DeletedItemInfo] = []
+        var refused = 0
         for item in items {
             do {
-                try MediaStorageService.shared.moveToTrash(filename: item.filename, id: item.id)
-                ImportService.cancelAnalysis(of: item.id)
-                trashed.append(DeletedItemInfo.snapshot(of: item))
-                MetadataSidecarService.shared.discardPendingEdit(id: item.id)
-                modelContext.delete(item)
+                trashed.append(try trash(item, keeping: existing[item.id]))
+            } catch let error as DuplicateRemoval.Failure {
+                refused += 1
+                appState.showToast(error.localizedDescription, duration: 5)
             } catch {
                 print("[Delete] Failed to trash \(item.id): \(error)")
             }
@@ -900,9 +968,27 @@ struct ContentView: View {
         if trashedCount > 0 {
             appState.showToast("Moved \(trashedCount) item\(trashedCount == 1 ? "" : "s") to trash")
         }
-        if trashedCount < items.count {
-            appState.showToast("Couldn't move \(items.count - trashedCount) item\(items.count - trashedCount == 1 ? "" : "s") to trash")
+        let failedCount = items.count - trashedCount - refused
+        if failedCount > 0 {
+            appState.showToast("Couldn't move \(failedCount) item\(failedCount == 1 ? "" : "s") to trash")
         }
+    }
+
+    /// Moves the files to the trash and takes the item out of the store. When it throws, nothing has changed.
+    private func trash(_ item: MediaItem, keeping existingID: String?) throws -> DeletedItemInfo {
+        let takeover = try existingID.map { try takeOver(from: item, by: $0) }
+        do {
+            try MediaStorageService.shared.moveToTrash(filename: item.filename, id: item.id)
+        } catch {
+            if let takeover { undo(takeover) }
+            throw error
+        }
+        ImportService.cancelAnalysis(of: item.id)
+        var info = DeletedItemInfo.snapshot(of: item)
+        info.takeover = takeover
+        MetadataSidecarService.shared.discardPendingEdit(id: item.id)
+        modelContext.delete(item)
+        return info
     }
 
     /// Clicking the grid leaves the search field focused, and it would then receive the
@@ -1024,6 +1110,7 @@ struct ContentView: View {
                 // The restored file is newer than the snapshot, except for edits that never reached it.
                 MetadataSidecarService.shared.writeSpaceMembership(for: item, previous: [])
             }
+            if let takeover = info.takeover { undo(takeover) }
             restored.append(info)
         }
         modelContext.saveOrLog()
@@ -1045,11 +1132,8 @@ struct ContentView: View {
         var trashed: [DeletedItemInfo] = []
         for item in items {
             do {
-                try MediaStorageService.shared.moveToTrash(filename: item.filename, id: item.id)
-                ImportService.cancelAnalysis(of: item.id)
-                trashed.append(DeletedItemInfo.snapshot(of: item))
-                MetadataSidecarService.shared.discardPendingEdit(id: item.id)
-                modelContext.delete(item)
+                let existingID = infos.first { $0.id == item.id }?.takeover?.existingID
+                trashed.append(try trash(item, keeping: existingID))
             } catch {
                 print("[Redo] Failed to trash \(item.id): \(error)")
             }
@@ -1405,6 +1489,17 @@ struct ContentView: View {
            let contentView = window.contentView {
             let rect = contentView.convert(sourceFrame, from: nil)
             picker.show(relativeTo: rect, of: contentView, preferredEdge: .minY)
+        }
+    }
+
+    /// The field is in the toolbar, which AppKit keeps outside the window's content view.
+    private static func focusSearchField(in window: NSWindow) {
+        if let item = window.toolbar?.items.lazy.compactMap({ $0 as? NSSearchToolbarItem }).first {
+            // Expands the field first if a narrow window collapsed it to a button.
+            item.beginSearchInteraction()
+            window.makeFirstResponder(item.searchField)
+        } else if let root = window.contentView?.superview, let field = firstSearchField(in: root) {
+            window.makeFirstResponder(field)
         }
     }
 

@@ -204,6 +204,8 @@ final class ImageLooks {
         var failures = 0
         for (id, url, date) in outdated {
             guard !Task.isCancelled else { break }
+            // Another round can have measured it in the meantime.
+            guard byItem[id]?.thumbnailDate != date else { continue }
             switch await Self.measure(url, date: date, makePrint: makePrint) {
             case .success(let look):
                 failures = 0
@@ -313,27 +315,26 @@ private struct ImageLooksUpdater: ViewModifier {
             ) {
                 // Lets launch finish, and gathers changes that come close together.
                 try? await Task.sleep(for: .seconds(2))
-                let allIDs = searchService.itemIDs
-                guard !Task.isCancelled, !allIDs.isEmpty else { return }
+                let ids = searchService.itemIDs
+                guard !Task.isCancelled, !ids.isEmpty else { return }
                 #if os(macOS)
                 let folder = MediaStorageService.shared.thumbnailDir
                 #else
                 guard let folder = FileSystemManager.shared?.thumbnailsDir else { return }
                 #endif
-                func thumbnails(_ ids: some Sequence<String>) -> [String: URL] {
-                    Dictionary(uniqueKeysWithValues: ids.map { ($0, folder.appendingPathComponent("\($0).jpg")) })
-                }
-                // Colors come first, because they are quick and every item has them.
-                await ImagePalettes.shared.update(thumbnails: thumbnails(allIDs))
-                let describedIDs = searchService.traits.byItem.keys
-                guard !Task.isCancelled, !describedIDs.isEmpty else { return }
-                await ImageLooks.shared.update(thumbnails: thumbnails(describedIDs))
+                let thumbnails = Dictionary(uniqueKeysWithValues: ids.map {
+                    ($0, folder.appendingPathComponent("\($0).jpg"))
+                })
+                // Colors come first, because they are quick.
+                await ImagePalettes.shared.update(thumbnails: thumbnails)
+                guard !Task.isCancelled else { return }
+                await ImageLooks.shared.update(thumbnails: thumbnails)
             }
     }
 }
 
 extension View {
-    /// Keeps `ImagePalettes` up to date with the library, and `ImageLooks` with its described items.
+    /// Keeps `ImagePalettes` and `ImageLooks` up to date with the items in the library.
     func updatesImageLooks(for searchService: SearchIndexService) -> some View {
         modifier(ImageLooksUpdater(searchService: searchService))
     }

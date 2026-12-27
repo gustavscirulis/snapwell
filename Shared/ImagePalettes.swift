@@ -3,7 +3,7 @@ import ImageIO
 import SwiftUI
 
 /// Finds the main colours of thumbnails that are on the device, in the background, and keeps them in Caches.
-/// Unlike `ImageLooks`, this includes items without analysis and doesn't need Vision.
+/// Unlike `ImageLooks`, this doesn't need Vision.
 @Observable
 @MainActor
 final class ImagePalettes {

@@ -29,8 +29,14 @@ struct DetailGridTarget: Equatable {
 }
 
 struct UndoableDeletion: Equatable {
-    let id: String
-    let filename: String
+    struct Item: Equatable {
+        let id: String
+        let filename: String
+        /// What the one the library already had took over, when this was a duplicate of it.
+        var takeover: DuplicateRemoval.Takeover?
+    }
+
+    let items: [Item]
 }
 
 /// The layouts of a Space's canvas before and after recent changes.
