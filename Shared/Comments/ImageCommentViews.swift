@@ -171,8 +171,13 @@ struct ImageCommentPins: View {
             session.open(isActive ? nil : comment)
         } label: {
             shape
-                .fill(isActive ? CommentColor.active : .white)
-                .overlay { shape.strokeBorder(isActive ? Color.white : .black.opacity(0.08), lineWidth: isActive ? 1.5 : 0.5) }
+                .fill(isActive ? CommentColor.active : .white.opacity(isSolid ? 1 : 0.45))
+                .overlay {
+                    // Dark enough to find the pin on a white image.
+                    shape.strokeBorder(
+                        isActive ? Color.white : .black.opacity(isSolid ? 0.15 : 0.35), lineWidth: isActive ? 1.5 : 1
+                    )
+                }
                 .frame(width: CommentMetrics.pin, height: CommentMetrics.pin)
                 .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
                 .scaleEffect(isActive ? 1.15 : 1, anchor: .bottomLeading)
@@ -188,7 +193,6 @@ struct ImageCommentPins: View {
             if isInside { hoveredID = comment.id } else if hoveredID == comment.id { hoveredID = nil }
         }
         #endif
-        .opacity(isSolid ? 1 : 0.4)
         .animation(.easeOut(duration: 0.2), value: isSolid)
         .accessibilityLabel(comment.text.isEmpty ? "New comment" : "Comment: \(comment.text)")
         .accessibilityAddTraits(isActive ? .isSelected : [])
