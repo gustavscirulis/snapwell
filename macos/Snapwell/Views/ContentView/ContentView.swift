@@ -275,10 +275,10 @@ struct ContentView: View {
             onCreateNewSpace: { createSpace() },
             onFocusSearch: {
                 isSearchFieldPresented = true
+                // Search can already count as presented after the field loses focus, and then
+                // setting it again does nothing, so focus the field directly too.
                 DispatchQueue.main.async {
-                    guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
-                          let contentView = window.contentView else { return }
-                    Self.firstSearchField(in: contentView).map { window.makeFirstResponder($0) }
+                    (NSApp.keyWindow ?? NSApp.mainWindow).map(Self.focusSearchField)
                 }
             },
             onSelectAll: { appState.selectAll(filteredItems.map(\.id)) },
@@ -1489,6 +1489,17 @@ struct ContentView: View {
            let contentView = window.contentView {
             let rect = contentView.convert(sourceFrame, from: nil)
             picker.show(relativeTo: rect, of: contentView, preferredEdge: .minY)
+        }
+    }
+
+    /// The field is in the toolbar, which AppKit keeps outside the window's content view.
+    private static func focusSearchField(in window: NSWindow) {
+        if let item = window.toolbar?.items.lazy.compactMap({ $0 as? NSSearchToolbarItem }).first {
+            // Expands the field first if a narrow window collapsed it to a button.
+            item.beginSearchInteraction()
+            window.makeFirstResponder(item.searchField)
+        } else if let root = window.contentView?.superview, let field = firstSearchField(in: root) {
+            window.makeFirstResponder(field)
         }
     }
 
