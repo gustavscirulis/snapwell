@@ -158,6 +158,8 @@ struct LibraryRestore: Sendable {
                 .filter { ICloudFile.entryURL(for: library.appendingPathComponent($0)) == nil }
                 .map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
         }
+        // Before looking at the folders, so that a file that lands meanwhile is in one of the two.
+        let arrivingItems = Set(arriving("images") + arriving("metadata"))
         func names(_ folder: String) throws -> Set<String> {
             let url = library.appendingPathComponent(folder, isDirectory: true)
             if let names = LibraryFile.names(in: url) { return names }
@@ -176,7 +178,7 @@ struct LibraryRestore: Sendable {
             throw LibraryBackupError.iCloudNotReady
         }
         // An item with any part on its way isn't missing. Its details may be newer than the backup's.
-        let items = media.intersection(sidecars).union(arriving("images")).union(arriving("metadata"))
+        let items = media.intersection(sidecars).union(arrivingItems)
 
         let spacesURL = library.appendingPathComponent("spaces.json")
         if cloudPaths.contains("spaces.json"), ICloudFile.entryURL(for: spacesURL) == nil {
@@ -252,11 +254,12 @@ struct LibraryRestore: Sendable {
             let guidance = saved["spaces.json"].flatMap(source.data(of:)).flatMap(SpaceListFile.decode)
             try requireSource()
             try setAsideDamagedSpaces()
-            await MainActor.run { [memberships] in
+            let isSaved = await MainActor.run { [memberships] in
                 SidecarWriteService.restoreSpaces(
                     spaces.map(\.space), memberships: memberships, guidance: guidance, context: store(),
                     rootURL: library, isUsingiCloud: isUsingiCloud)
             }
+            guard isSaved else { throw LibraryBackupError.diskFull }
         }
 
         for item in items {
@@ -303,7 +306,7 @@ struct LibraryRestore: Sendable {
             return false
         }
         guard ICloudFile.entryURL(for: target) == nil else { return true }
-        try FileManager.default.moveItem(at: partial, to: target)
+        _ = try FileManager.default.moveWithoutReplacing(partial, to: target)
         return true
     }
 

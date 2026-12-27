@@ -31,6 +31,8 @@ struct BackupSummary: Codable, Equatable, Identifiable, Sendable {
     let spaceCount: Int
     /// Items in the library whose files couldn't be copied, for example because iCloud was offline.
     let incompleteCount: Int
+    /// Of the incomplete ones, those that are too large for the drive's format.
+    var tooLargeCount: Int?
     /// Of the list of files. Damage in a file name would otherwise look like a missing file.
     var listChecksum: String?
 }
@@ -89,7 +91,7 @@ struct BackupFolder: Equatable, Sendable {
     }
 
     var indexFolder: URL { root.appendingPathComponent("Backups", isDirectory: true) }
-    private var progressURL: URL { indexFolder.appendingPathComponent(".unfinished.json") }
+    private var progressURL: URL { indexFolder.appendingPathComponent(".unfinished") }
     private var lockURL: URL { indexFolder.appendingPathComponent(".in-use.json") }
 
     /// Finds the backup folder in, or at, a folder that someone picked.
@@ -217,13 +219,20 @@ struct BackupFolder: Equatable, Sendable {
 
     /// What an interrupted backup had already copied.
     func unfinishedEntries() -> [BackupEntry] {
-        (try? Data(contentsOf: progressURL)).flatMap { try? Self.decoder.decode(Index.self, from: $0) }?.files
-            .filter { Self.isSafe($0.path) && Self.isSafe($0.stored) } ?? []
+        guard let data = try? Data(contentsOf: progressURL), data.count > Self.checksumLength,
+              case let list = Data(data.dropFirst(Self.checksumLength)),
+              Data(Self.checksum(of: list).utf8) == data.prefix(Self.checksumLength),
+              let index = try? Self.decoder.decode(Index.self, from: list) else { return [] }
+        return index.files.filter { Self.isSafe($0.path) && Self.isSafe($0.stored) }
     }
 
+    /// Starts with the checksum of the rest, because the next backup relies on it.
     func saveUnfinished(_ entries: [BackupEntry]) {
-        try? Self.encoder.encode(Index(files: entries)).write(to: progressURL, options: .atomic)
+        guard let list = try? Self.encoder.encode(Index(files: entries)) else { return }
+        try? (Data(Self.checksum(of: list).utf8) + list).write(to: progressURL, options: .atomic)
     }
+
+    private static let checksumLength = 64
 
     func clearUnfinished() { try? FileManager.default.removeItem(at: progressURL) }
 
@@ -324,6 +333,15 @@ struct BackupFolder: Equatable, Sendable {
 
     // MARK: - Copying
 
+    /// FAT32 holds files of up to 4 GB. Nil when there is no such limit.
+    var maximumFileSize: Int64? {
+        #if canImport(Darwin)
+        (try? root.resourceValues(forKeys: [.volumeMaximumFileSizeKey]))?.volumeMaximumFileSize.map(Int64.init)
+        #else
+        nil
+        #endif
+    }
+
     /// Copies in pieces and returns the checksum of what was written.
     static func copy(_ source: URL, to destination: URL) throws -> (size: Int64, sha256: String) {
         let input: FileHandle
@@ -385,6 +403,24 @@ struct BackupFolder: Equatable, Sendable {
         decoder.dateDecodingStrategy = .secondsSince1970
         return decoder
     }()
+}
+
+extension FileManager {
+    /// Returns false when there already is a file. `moveItem` checks first and could replace one that
+    /// arrives from iCloud at that moment.
+    func moveWithoutReplacing(_ source: URL, to destination: URL) throws -> Bool {
+        #if canImport(Darwin)
+        if renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 { return true }
+        if errno == EEXIST { return false }
+        // Not every disk supports this.
+        guard errno == ENOTSUP || errno == EINVAL else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        #endif
+        guard !fileExists(atPath: destination.path) else { return false }
+        try moveItem(at: source, to: destination)
+        return true
+    }
 }
 
 /// The library file couldn't be read, as opposed to a problem with the backup location.

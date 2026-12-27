@@ -284,6 +284,32 @@ struct LibraryBackupTests {
         #expect(try await fixture.restoreAll(latest).restoredItems == 1)
     }
 
+    @Test("Notes about an unfinished backup are only used when they are intact")
+    func ignoresDamagedNotes() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        let entries = try fixture.backups.entries(of: summary)
+        fixture.backups.saveUnfinished(entries)
+        #expect(fixture.backups.unfinishedEntries() == entries)
+        let path = "Backups/.unfinished"
+        let text = try #require(fixture.read(path, in: fixture.backups.root))
+        try fixture.write(text.replacingOccurrences(of: "images/a.png", with: "images/e.png"), to: path, in: fixture.backups.root)
+        #expect(fixture.backups.unfinishedEntries().isEmpty)
+    }
+
+    @Test("A file that arrives at the last moment isn't replaced")
+    func movesWithoutReplacing() throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        try fixture.write("backup", to: "copy.json")
+        let copy = fixture.library.appendingPathComponent("copy.json")
+        #expect(try !FileManager.default.moveWithoutReplacing(copy, to: fixture.library.appendingPathComponent("spaces.json")))
+        #expect(fixture.read("spaces.json")?.contains("kitchen") == true)
+        #expect(try FileManager.default.moveWithoutReplacing(copy, to: fixture.library.appendingPathComponent("new.json")))
+        #expect(fixture.read("new.json") == "backup")
+    }
+
     @Test("A place in a Space that can't be read is reported")
     func reportsUnknownMemberships() async throws {
         let fixture = try fullLibrary()

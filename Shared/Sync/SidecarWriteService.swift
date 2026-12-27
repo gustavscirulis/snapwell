@@ -315,11 +315,12 @@ enum SidecarWriteService {
     /// same ID in the file is newer. `guidance` is only used when the library has no Spaces file at all.
     ///
     /// Everything is saved in the journal before the library changes, so that a Space can't come
-    /// back without its items when the app quits halfway.
+    /// back without its items when the app quits halfway. Returns false when that isn't possible, for
+    /// example because the disk is full. Nothing has changed then.
     static func restoreSpaces(
         _ spaces: [SidecarSpace], memberships: [RestoredMembership], guidance: SidecarSpacesFile?,
         context: ModelContext? = nil, rootURL: URL, isUsingiCloud: Bool
-    ) {
+    ) -> Bool {
         let rootKey = key(for: rootURL)
         var root = journal[rootKey] ?? PendingRoot()
         let edits = spaces.filter { root.spaces[$0.id]?.value == nil }
@@ -342,8 +343,14 @@ enum SidecarWriteService {
             }
             root.items[id] = edit
         }
-        save(root, for: rootKey)
+        let previous = journal[rootKey]
+        journal[rootKey] = root.isEmpty ? nil : root
+        guard persist() else {
+            journal[rootKey] = previous
+            return false
+        }
         flushPending(rootURL: rootURL, isUsingiCloud: isUsingiCloud)
+        return true
     }
 
     /// Adds an item's sidecar unless there is a readable one.
@@ -351,13 +358,19 @@ enum SidecarWriteService {
         _ json: [String: Any], id: String, rootURL: URL, isUsingiCloud: Bool
     ) throws {
         let url = rootURL.appendingPathComponent("metadata/\(id).json")
+        let restored = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
         if ICloudFile.entryURL(for: url) != nil {
             guard ICloudFile.downloadState(of: url, isUsingiCloud: isUsingiCloud) == .downloaded,
                   let data = try? Data(contentsOf: url),
                   (try? JSONSerialization.jsonObject(with: data)) == nil else { return }
+            try restored.write(to: url, options: .atomic)
+            return
         }
-        try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
-            .write(to: url, options: .atomic)
+        // A newer one may arrive from iCloud at this moment.
+        let partial = url.deletingLastPathComponent().appendingPathComponent(".restoring-\(id).json")
+        defer { try? FileManager.default.removeItem(at: partial) }
+        try restored.write(to: partial, options: .atomic)
+        _ = try FileManager.default.moveWithoutReplacing(partial, to: url)
     }
 
     private static func sidecar(for space: Space) -> SidecarSpace {

@@ -138,10 +138,12 @@ struct LibraryBackupSettings: View {
                     if let backup = controller.lastBackup {
                         Text("Last backup: \(BackupDate.text(backup.checkedAt))").fontWeight(.semibold)
                         Text(BackupDate.contents(of: backup)).foregroundStyle(.secondary)
-                        if backup.incompleteCount > 0 {
-                            errorText(backup.incompleteCount == 1
-                                      ? "1 item couldn’t be copied. The next backup tries again."
-                                      : "\(backup.incompleteCount) items couldn’t be copied. The next backup tries again.")
+                        let tooLarge = backup.tooLargeCount ?? 0
+                        if tooLarge > 0 {
+                            errorText("\(BackupDate.count(tooLarge, "item")) \(tooLarge == 1 ? "is" : "are") too large for this drive’s format. A drive formatted as APFS or ExFAT can hold \(tooLarge == 1 ? "it" : "them").")
+                        }
+                        if backup.incompleteCount > tooLarge {
+                            errorText("\(BackupDate.count(backup.incompleteCount - tooLarge, "item")) couldn’t be copied. The next backup tries again.")
                         }
                     } else {
                         Text("Not backed up yet").fontWeight(.semibold)

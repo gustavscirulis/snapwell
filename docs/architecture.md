@@ -165,7 +165,7 @@ external drive, and brings back what is missing. The Mac backs up daily while it
   `Backups/` two files per backup, a summary and a list of which copy belongs where, with checksums. The
   summary has the checksum of the list. With a damaged list, nothing is restored or deleted. A copy is
   never changed. A file that changed gets a second one, `{name}~{checksum}`, so old backups stay whole. The summary
-  is written last, so an interrupted backup is never offered. The next one continues from `.unfinished.json`.
+  is written last, so an interrupted backup is never offered. The next one continues from `.unfinished`.
 - It backs up `images/`, `metadata/`, `thumbnails/`, `spaces.json` and the JSON files of every other folder in the
   library. New kinds of library data are therefore included by themselves, if they are named `{itemId}.json`,
   `{spaceId}.json` or `{itemId}_{anything}.json`; restoring uses that name to know what a file belongs to.

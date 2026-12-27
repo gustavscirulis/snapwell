@@ -75,7 +75,8 @@ struct LibraryBackup: Sendable {
 
         let parts = BackupFolder.partsToCheck(since: previous?.checkedAt, now: now)
         var entries: [BackupEntry] = []
-        var incomplete = Set<String>()
+        var incomplete = Set<String>(), tooLarge = Set<String>()
+        let maximumFileSize = destination.maximumFileSize
         var status = LibraryBackupProgress(total: files.count)
         var lastSave = ContinuousClock.now
         /// Without a connection, waiting for each file in turn could take days.
@@ -97,6 +98,10 @@ struct LibraryBackup: Sendable {
                 let saved = known[file.path]
                 if let saved, file.matches(saved), try destination.holdsIntact(saved, checking: parts) {
                     entries.append(saved)
+                } else if let maximumFileSize, let size = BackupFolder.size(of: file.url), size > maximumFileSize {
+                    // Not even downloaded, because the drive can't hold it.
+                    incomplete.insert(file.stem)
+                    tooLarge.insert(file.stem)
                 } else if let entry = try await save(file, replacing: saved, failedDownloads: &failedDownloads) {
                     entries.append(entry)
                 } else if file.stillExists {
@@ -127,7 +132,7 @@ struct LibraryBackup: Sendable {
             .flatMap { try? Data(contentsOf: $0) }.flatMap(SpaceListFile.decode)?.spaces.count ?? 0
 
         entries.sort { $0.path < $1.path }
-        if var previous, previous.incompleteCount == incomplete.count,
+        if var previous, previous.incompleteCount == incomplete.count, (previous.tooLargeCount ?? 0) == tooLarge.count,
            entries.map(\.withoutDate) == previousEntries.map(\.withoutDate) {
             // Nothing changed, so another list would only take up space.
             previous.checkedAt = now
@@ -137,7 +142,8 @@ struct LibraryBackup: Sendable {
         }
         var summary = BackupSummary(
             id: Self.name(for: now), createdAt: now, checkedAt: now, device: device, owner: owner,
-            itemCount: items.count, spaceCount: spaces, incompleteCount: incomplete.count
+            itemCount: items.count, spaceCount: spaces, incompleteCount: incomplete.count,
+            tooLargeCount: tooLarge.isEmpty ? nil : tooLarge.count
         )
         summary = try destination.save(summary, entries: entries)
         destination.clearUnfinished()
