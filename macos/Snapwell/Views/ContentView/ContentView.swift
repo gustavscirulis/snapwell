@@ -854,8 +854,7 @@ struct ContentView: View {
     /// Waits while full screen is open.
     private var duplicateNotice: (matches: [DuplicateCheck.Match], existing: MediaItem)? {
         guard appState.detailItem == nil, !duplicateCheck.matches.isEmpty else { return nil }
-        let ids = Set(allItems.map(\.id))
-        let matches = duplicateCheck.current.filter { ids.contains($0.newID) && ids.contains($0.existingID) }
+        let matches = duplicateCheck.current(in: Set(allItems.map(\.id)))
         guard let first = matches.first, let existing = allItems.first(where: { $0.id == first.existingID }) else { return nil }
         return (matches, existing)
     }

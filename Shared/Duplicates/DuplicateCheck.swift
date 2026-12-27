@@ -69,15 +69,19 @@ final class DuplicateCheck {
     private(set) var matches: [Match] = []
 
     /// What to tell now: identical files together, and similar pictures one at a time, because each needs a look.
-    var current: [Match] {
-        let exact = matches.filter(\.isExact)
-        return exact.isEmpty ? Array(matches.prefix(1)) : exact
+    /// Leaves out items that were deleted since, which must not hold up the others.
+    func current(in library: Set<String>) -> [Match] {
+        let present = matches.filter { library.contains($0.newID) && library.contains($0.existingID) }
+        let exact = present.filter(\.isExact)
+        return exact.isEmpty ? Array(present.prefix(1)) : exact
     }
 
     /// How many of the items that look most alike are compared closely.
     private nonisolated static let neighborCount = 12
 
     @ObservationIgnored private var waiting: [String] = []
+    /// Being checked for identical files.
+    @ObservationIgnored private var inFileCheck: [String] = []
     /// Checked for identical files, but not yet for similar pictures.
     @ObservationIgnored private var unseen: [String] = []
     /// Never stand for the one the library had, and aren't told again.
@@ -105,6 +109,8 @@ final class DuplicateCheck {
 
     /// Checks items in the order they were added. Returns at once.
     func check(_ ids: [String], in context: ModelContext, folders: Folders) {
+        // The ones someone kept since the last check are part of the library now.
+        if comparingFiles == nil, comparingPictures == nil { reported = Set(matches.map(\.newID)) }
         waiting += ids
         guard comparingFiles == nil, !waiting.isEmpty else { return }
         comparingFiles = Task(priority: .utility) {
@@ -113,11 +119,13 @@ final class DuplicateCheck {
                 try? await Task.sleep(for: .milliseconds(300))
                 let batch = waiting
                 waiting = []
+                inFileCheck = batch
                 #if os(iOS)
                 await waitForItems(batch, in: context)
                 #endif
                 await compareFiles(of: batch, in: context, folders: folders)
                 unseen += batch
+                inFileCheck = []
             }
             comparingFiles = nil
             comparePictures(in: context, folders: folders)
@@ -134,8 +142,6 @@ final class DuplicateCheck {
                 await comparePictures(of: batch, in: context, folders: folders)
             }
             comparingPictures = nil
-            // The ones someone kept are part of the library from now on.
-            if comparingFiles == nil { reported = Set(matches.map(\.newID)) }
         }
     }
 
@@ -161,7 +167,8 @@ final class DuplicateCheck {
         let measured = looks.byItem
         for (index, id) in batch.enumerated() {
             guard let item = items[id], !reported.contains(id) else { continue }
-            let others = knownItems(items, besides: batch[index...], for: item)
+            // Items that were added later never stand for the one the library had.
+            let others = knownItems(items, besides: batch[index...] + unseen + inFileCheck, for: item)
             report(
                 await Self.samePicture(as: item, among: others, looks: measured, in: folders.thumbnails), in: context)
         }
@@ -173,9 +180,9 @@ final class DuplicateCheck {
     }
 
     private func knownItems(
-        _ items: [String: DuplicateItem], besides unchecked: ArraySlice<String>, for item: DuplicateItem
+        _ items: [String: DuplicateItem], besides later: ArraySlice<String>, for item: DuplicateItem
     ) -> [DuplicateItem] {
-        let unknown = reported.union(unchecked).union(waiting)
+        let unknown = reported.union(later).union(waiting)
         return items.values.filter { !unknown.contains($0.id) && $0.canReplace(item) }
     }
 

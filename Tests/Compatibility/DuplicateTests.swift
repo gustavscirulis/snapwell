@@ -244,11 +244,37 @@ struct DuplicateTests {
         let check = DuplicateCheck(looks: ImageLooks(fileURL: nil, makePrint: { _ in [1, 0] }))
         check.check(["crop-1", "crop-2", "copy"], in: library.context, folders: library.folders)
         await check.finish()
-        #expect(check.current.map(\.newID) == ["copy"])
-        check.dismiss(check.current)
-        #expect(check.current.map(\.newID) == ["crop-1"])
-        check.dismiss(check.current)
-        #expect(check.current.map(\.newID) == ["crop-2"])
+        let all: Set = ["first", "second", "crop-1", "crop-2", "copy"]
+        #expect(check.current(in: all).map(\.newID) == ["copy"])
+        // One that was deleted by hand doesn't hold up the next.
+        #expect(check.current(in: all.subtracting(["copy"])).map(\.newID) == ["crop-1"])
+        #expect(check.current(in: all.subtracting(["copy", "first"])).map(\.newID) == ["crop-2"])
+        check.dismiss(check.current(in: all))
+        #expect(check.current(in: all).map(\.newID) == ["crop-1"])
+        check.dismiss(check.current(in: all))
+        #expect(check.current(in: all).map(\.newID) == ["crop-2"])
+    }
+
+    @Test("One that was kept counts as part of the library the next time")
+    func matchesKept() async throws {
+        let original = picture(3)
+        let part = crop(original, CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8))
+        let library = try makeLibrary([("original", original), ("kept", part)])
+        defer { try? FileManager.default.removeItem(at: library.root) }
+        let check = DuplicateCheck(looks: ImageLooks(fileURL: nil, makePrint: { _ in [1, 0] }))
+        check.check(["kept"], in: library.context, folders: library.folders)
+        await check.finish()
+        #expect(check.matches.map(\.existingID) == ["original"])
+        check.dismiss()
+
+        try save(part, to: library.root.appendingPathComponent("images/again.png"))
+        try save(part, to: library.root.appendingPathComponent("thumbnails/again.jpg"))
+        library.context.insert(MediaItem(
+            id: "again", mediaType: .image, filename: "again.png", width: part.width, height: part.height))
+        try library.context.save()
+        check.check(["again"], in: library.context, folders: library.folders)
+        await check.finish()
+        #expect(check.matches == [.init(newID: "again", existingID: "kept", isExact: true)])
     }
 
     @Test("A dismissed copy isn't told again when its picture is compared")
@@ -264,7 +290,7 @@ struct DuplicateTests {
         }))
         check.check(["new"], in: library.context, folders: library.folders)
         for await _ in measuring { break }
-        #expect(check.current.map(\.newID) == ["new"])
+        #expect(check.matches.map(\.newID) == ["new"])
         check.dismiss()
         release.signal()
         release.signal()
