@@ -236,31 +236,44 @@ struct RestoreBackupView: View {
 
     // MARK: - Parts
 
+    /// Large text gets two rows.
     private var header: some View {
-        HStack {
-            Text("Restore from Backup").font(.title3.weight(.semibold))
-            Spacer()
-            if let source, result == nil {
-                Menu {
-                    Picker("Backup", selection: $backupID) {
-                        ForEach(source.backups) { backup in
-                            Text(BackupDate.text(backup.createdAt)).tag(Optional(backup.id))
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    Button("Other Folder…") { isChoosingFolder = true }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(source.backups.first { $0.id == backupID }.map { BackupDate.text($0.createdAt) } ?? "")
-                        #if os(iOS)
-                        Image(systemName: "chevron.up.chevron.down").imageScale(.small)
-                        #endif
+        let title = Text("Restore from Backup").font(.title3.weight(.semibold))
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                title
+                Spacer()
+                backupMenu.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                title
+                backupMenu
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var backupMenu: some View {
+        if let source, result == nil {
+            Menu {
+                Picker("Backup", selection: $backupID) {
+                    ForEach(source.backups) { backup in
+                        Text(BackupDate.text(backup.createdAt)).tag(Optional(backup.id))
                     }
                 }
-                .fixedSize()
-                .disabled(restoring != nil)
-                .accessibilityLabel("Backup")
+                .pickerStyle(.inline)
+                Button("Other Folder…") { isChoosingFolder = true }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(source.backups.first { $0.id == backupID }.map { BackupDate.text($0.createdAt) } ?? "")
+                    #if os(iOS)
+                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                    #endif
+                }
             }
+            .disabled(restoring != nil)
+            .accessibilityLabel("Backup")
         }
     }
 
@@ -383,13 +396,17 @@ struct RestoreBackupView: View {
         return "\(parts.joined(separator: " and ")) \(isOne ? "isn’t" : "aren’t") in your library."
     }
 
-    /// In two rows when large text doesn't fit in one.
+    /// In more rows when large text doesn't fit in one.
     private var actions: some View {
         ViewThatFits(in: .horizontal) {
             HStack {
                 selectionActions
                 Spacer()
                 mainActions
+            }
+            VStack(spacing: 12) {
+                selectionActions
+                HStack { mainActions }
             }
             VStack(spacing: 12) {
                 selectionActions
@@ -408,13 +425,12 @@ struct RestoreBackupView: View {
                 Button(itemIDs.count == plan.items.count ? "Deselect All" : "Select All") {
                     itemIDs = itemIDs.count == plan.items.count ? [] : Set(plan.items.map(\.id))
                 }
-                .fixedSize()
             }
         }
     }
 
     private var mainActions: some View {
-        HStack {
+        Group {
             if result != nil || (plan?.isEmpty == true && message == nil) {
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
@@ -424,7 +440,6 @@ struct RestoreBackupView: View {
                     if let restoring { restoring.cancel() } else { dismiss() }
                 }
                 .keyboardShortcut(.cancelAction)
-                .fixedSize()
                 if let plan, !plan.isEmpty, message == nil {
                     Button(itemIDs.isEmpty ? "Restore" : "Restore \(BackupDate.count(itemIDs.count, "Item"))") { restore(plan) }
                         .keyboardShortcut(.defaultAction)
@@ -501,9 +516,8 @@ private struct MainActionStyle: ViewModifier {
             .buttonStyle(.borderedProminent)
             .tint(Color.snapForeground)
             .foregroundStyle(Color.snapBackground)
-            .fixedSize()
         #else
-        content.buttonStyle(.borderedProminent).fixedSize()
+        content.buttonStyle(.borderedProminent)
         #endif
     }
 }
