@@ -8,6 +8,8 @@ struct MediaItemContextMenu: View {
     var bulkCount: Int? = nil
     let onToggleSpace: (String) -> Void
     let onRemoveFromActiveSpace: (() -> Void)?
+    /// Only where a spot on the image can be picked.
+    var onAddComment: (() -> Void)? = nil
     let onShare: () -> Void
     let onRedoAnalysis: () -> Void
     let onDelete: () -> Void
@@ -42,6 +44,14 @@ struct MediaItemContextMenu: View {
             }
 
             Divider()
+        }
+
+        if let onAddComment {
+            Button {
+                onAddComment()
+            } label: {
+                Label("Add Comment", systemImage: "plus.bubble")
+            }
         }
 
         Button {

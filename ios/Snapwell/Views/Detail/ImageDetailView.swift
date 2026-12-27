@@ -43,6 +43,7 @@ struct MediaDetailModal: View {
     let topReservedGlobalY: CGFloat
     @Binding var thumbnailImage: UIImage?
     @Binding var detailGridTarget: DetailGridTarget?
+    let comments: ImageCommentSession
     let onSearchPattern: (String) -> Void
     let onRetryAnalysis: (MediaItem) -> Void
     let onDelete: (MediaItem) -> Bool
@@ -100,6 +101,7 @@ struct MediaDetailModal: View {
                                 shareRequestID: shareRequestID,
                                 deleteRequestID: deleteRequestID,
                                 topReservedGlobalY: topReservedGlobalY,
+                                comments: comments,
                                 onCurrentItemChanged: { itemId in
                                     if selectedItemId != itemId { detailGridTarget = nil }
                                     selectedItemId = itemId
@@ -129,6 +131,14 @@ struct MediaDetailModal: View {
                             }
 
                             ToolbarItemGroup(placement: .topBarTrailing) {
+                                if currentItem?.isVideo == false {
+                                    Button {
+                                        if comments.isPlacing { comments.dismiss() } else { comments.startPlacing() }
+                                    } label: {
+                                        Label("Add Comment", systemImage: "plus.bubble")
+                                    }
+                                }
+
                                 Button {
                                     shareRequestID += 1
                                 } label: {

@@ -286,7 +286,11 @@ struct DetailItemView: View {
         .focused($isFocused)
         .focusEffectDisabled()
         .onKeyPress(.escape) {
-            if isZoomed {
+            if appState.comments.draft != nil {
+                appState.comments.cancelDraft()
+            } else if appState.comments.dismiss() {
+                // Closes the comment first.
+            } else if isZoomed {
                 resetZoom()
             } else {
                 triggerClose()
@@ -294,15 +298,29 @@ struct DetailItemView: View {
             return .handled
         }
         .onKeyPress(.leftArrow) {
-            guard phase == .settled && !isNavigating && !isZoomed else { return .ignored }
+            guard appState.comments.draft == nil && phase == .settled && !isNavigating && !isZoomed else { return .ignored }
             navigateTo(currentIndex - 1)
             return .handled
         }
         .onKeyPress(.rightArrow) {
-            guard phase == .settled && !isNavigating && !isZoomed else { return .ignored }
+            guard appState.comments.draft == nil && phase == .settled && !isNavigating && !isZoomed else { return .ignored }
             navigateTo(currentIndex + 1)
             return .handled
         }
+        .onKeyPress(characters: CharacterSet(charactersIn: "cC"), phases: .down) { press in
+            guard appState.comments.draft == nil, canComment else { return .ignored }
+            switch press.modifiers.subtracting([.capsLock, .numericPad]) {
+            case []: appState.comments.startPlacing()
+            case .shift: appState.comments.togglePins()
+            default: return .ignored
+            }
+            return .handled
+        }
+        .onChange(of: appState.comments.draft == nil) { _, isDone in
+            // The text field had the keyboard.
+            if isDone { isFocused = true }
+        }
+        .onChange(of: currentItem.id) { appState.comments.reset() }
         .onReceive(NotificationCenter.default.publisher(for: .closeDetail)) { _ in
             triggerClose()
         }
@@ -462,7 +480,9 @@ struct DetailItemView: View {
                             isZoomed: $isZoomed,
                             trackpadPanDelta: $zoomPanDelta,
                             reduceMotion: reduceMotion,
-                            onTap: { triggerClose() }
+                            onTap: { if !appState.comments.dismiss() { triggerClose() } },
+                            comments: appState.comments,
+                            itemId: currentItem.id
                         )
                     } else {
                         mediaPlaceholder
@@ -480,6 +500,12 @@ struct DetailItemView: View {
                 DetailMetadataSection(
                     item: currentItem,
                     compact: windowSize.width < 900,
+                    image: image,
+                    comments: currentItem.isVideo ? [] : appState.comments.store.comments(on: currentItem.id),
+                    onOpenComment: { comment in
+                        appState.comments.open(comment)
+                        revealComment(with: scroll)
+                    },
                     player: videoPlayer, scroll: scroll, overChapters: $overChapters,
                     onRetryAnalysis: { onRedoAnalysis?(currentItem.id) }
                 ) { pattern in
@@ -509,6 +535,12 @@ struct DetailItemView: View {
             // metadata. Sits behind the content, so the image, video controls
             // and metadata still get first claim on a click.
             .background { backgroundCloseTap }
+            .background(alignment: .top) {
+                CommentScrollTarget(
+                    comment: appState.comments.openComment(on: currentItem.id),
+                    imageTop: heroFrame.minY, imageHeight: imageFrame.height, viewportHeight: windowSize.height
+                )
+            }
         }
         // Covers whatever viewport is left when the content is shorter than
         // the window — the VStack background only spans the content itself.
@@ -526,6 +558,36 @@ struct DetailItemView: View {
         } action: { _, offset in
             scrollOffset = offset
         }
+        .onAppear {
+            // A search result can open at a comment far down a tall image.
+            if appState.comments.openComment(on: currentItem.id) != nil { revealComment(with: scroll) }
+        }
+        .imageCommentBubble(
+            session: appState.comments, itemId: currentItem.id, topInset: toolbarInset,
+            onDelete: { appState.comments.delete($0) }
+        )
+        .overlay(alignment: .bottom) {
+            if appState.comments.isPlacing {
+                ImageCommentHint()
+                    .padding(.bottom, 24)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: appState.comments.isPlacing)
+    }
+
+    private var canComment: Bool {
+        phase == .settled && !isNavigating && !currentItem.isVideo && image != nil
+    }
+
+    private func revealComment(with scroll: ScrollViewProxy) {
+        Task { @MainActor in
+            // The scroll target moves to the comment first.
+            try? await Task.sleep(for: .milliseconds(30))
+            withAnimation(SnapSpring.standard(reduced: reduceMotion)) {
+                scroll.scrollTo(CommentScrollTarget.id, anchor: .top)
+            }
+        }
     }
 
     /// Click-through-to-dismiss layer for the empty space around the media.
@@ -536,6 +598,7 @@ struct DetailItemView: View {
         Color.clear
             .contentShape(Rectangle())
             .onTapGesture {
+                if appState.comments.dismiss() { return }
                 if isZoomed { resetZoom() } else { triggerClose() }
             }
     }
@@ -562,6 +625,7 @@ struct DetailItemView: View {
 
     private func startHeroClose(then afterClose: (() -> Void)?) {
         guard phase == .opening || phase == .settled else { return }
+        appState.comments.reset()
         let closingID = currentItem.id
         let startingFrame = computeImageFrame(windowSize: lastWindowSize, item: currentItem)
         // Follow the media's scrolled position. Once it is entirely above the
@@ -1029,6 +1093,13 @@ struct DetailItemView: View {
                 onChangeSpaceMembership?(currentItem.id, .toggle(spaceId))
             },
             onRemoveFromActiveSpace: removeFromActiveSpace,
+            onAddComment: canComment ? {
+                if let point = appState.comments.pointer {
+                    appState.comments.add(at: point, itemId: currentItem.id)
+                } else {
+                    appState.comments.startPlacing()
+                }
+            } : nil,
             onShare: { onShare?(currentItem.id, frame) },
             onRedoAnalysis: { onRedoAnalysis?(currentItem.id) },
             onDelete: {
@@ -1070,6 +1141,9 @@ struct DetailItemView: View {
 struct DetailMetadataSection: View {
     let item: MediaItem
     let compact: Bool
+    var image: NSImage?
+    var comments: [ImageComment] = []
+    var onOpenComment: ((ImageComment) -> Void)?
     let player: AVPlayer?
     let scroll: ScrollViewProxy
     @Binding var overChapters: Bool
@@ -1173,6 +1247,13 @@ struct DetailMetadataSection: View {
                 }
                 .padding(.top, item.isVideo ? 16 : 26)
                 .transition(.analysisDetail(2, reduceMotion: reduceMotion))
+            }
+
+            if !comments.isEmpty {
+                ImageCommentList(
+                    comments: comments, image: image.map { Image(nsImage: $0) }, aspectRatio: item.aspectRatio
+                ) { onOpenComment?($0) }
+                    .padding(.top, 28)
             }
         }
         .animation(SnapSpring.standard(reduced: reduceMotion), value: phase)
