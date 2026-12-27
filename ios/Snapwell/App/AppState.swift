@@ -63,6 +63,8 @@ struct CanvasHistory {
 @Observable
 @MainActor
 final class AppState {
+    /// Whether the grid below an open item shows similar colors instead of related items.
+    var showsSimilarColors = false
     let gridColumns: GridColumnPreferences
     let libraryShuffle: LibraryShufflePreferences
 
