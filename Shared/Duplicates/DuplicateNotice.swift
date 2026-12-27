@@ -12,6 +12,14 @@ struct DuplicateNotice: View {
     let onRemoveNew: () -> Void
     let onDismiss: () -> Void
 
+    #if os(macOS)
+    private let textWidth: CGFloat? = nil
+    private let removeTitle = "Remove New"
+    #else
+    @ScaledMetric(relativeTo: .callout) private var scaledTextWidth = 116.0
+    private var textWidth: CGFloat? { scaledTextWidth }
+    private let removeTitle = "Remove"
+    #endif
     @State private var picture: CGImage?
     @State private var pictureFrame: CGRect = .zero
     @State private var isHovered = false
@@ -26,11 +34,11 @@ struct DuplicateNotice: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                summary
+                summary(textWidth: textWidth)
                 buttons
             }
             VStack(alignment: .leading, spacing: 10) {
-                summary
+                summary(textWidth: nil)
                 buttons
             }
         }
@@ -62,7 +70,8 @@ struct DuplicateNotice: View {
         let isWaiting: Bool
     }
 
-    private var summary: some View {
+    /// - Parameter textWidth: The least room for the title beside the buttons, where it may take two lines.
+    private func summary(textWidth: CGFloat?) -> some View {
         HStack(spacing: 12) {
             Color.secondary.opacity(0.2)
                 .overlay {
@@ -84,6 +93,8 @@ struct DuplicateNotice: View {
             }
             .font(.callout)
             .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(idealWidth: textWidth, maxWidth: textWidth == nil ? nil : .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
         }
     }
@@ -93,7 +104,8 @@ struct DuplicateNotice: View {
             Button("Show") { onShow(pictureFrame, picture) }
                 .accessibilityHint("Opens the one that was already in your library")
                 .accessibilityIdentifier("duplicate-show")
-            Button("Remove New", action: onRemoveNew)
+            Button(removeTitle, action: onRemoveNew)
+                .accessibilityLabel("Remove New")
                 .accessibilityHint("Moves the one you just added to the Trash")
                 .accessibilityIdentifier("duplicate-remove-new")
             #if os(macOS)
@@ -106,14 +118,7 @@ struct DuplicateNotice: View {
                 .help("Keep both")
             #endif
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        #if os(macOS)
-        .controlSize(.large)
-        #else
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(.primary)
-        #endif
+        .buttonStyle(NoticeButtonStyle())
         .fixedSize()
     }
 
@@ -164,5 +169,26 @@ private struct NoticeBackground: ViewModifier {
         content
             .background(.regularMaterial, in: shape)
             .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+    }
+}
+
+/// Bordered buttons are almost invisible on glass in light mode.
+private struct NoticeButtonStyle: ButtonStyle {
+    #if os(macOS)
+    private let height = 30.0
+    private let touchHeight = 30.0
+    #else
+    private let height = 36.0
+    private let touchHeight = 44.0
+    #endif
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.callout.weight(.medium))
+            .padding(.horizontal, 14)
+            .frame(minHeight: height)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.22 : 0.12), in: .capsule)
+            .frame(minHeight: touchHeight)
+            .contentShape(Rectangle())
     }
 }
