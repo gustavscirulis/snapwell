@@ -34,6 +34,10 @@ struct ContentView: View {
     @State private var shareAnchorView: NSView?
     @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
     @State private var canvasStore = SpaceCanvasStore.shared
+    @State private var spaceFiller = SpaceFiller.shared
+    @State private var spaceFillerObserverID = UUID()
+    /// The Space whose description is being edited.
+    @State private var describedSpace: Space?
     @State private var commentStore = ImageCommentStore.shared
     @State private var canvasToolbar = CanvasToolbarState()
     /// The Space whose canvas or grid was just switched on, so that its pictures glide there.
@@ -111,7 +115,8 @@ struct ContentView: View {
                 onReorderSpaces: reorderSpaces,
                 onChangeSpaceMembership: updateSpaceMembership,
                 onToggleHideFromAllMedia: toggleHideFromAllMedia,
-                onSetSpaceSymbol: setSpaceSymbol
+                onSetSpaceSymbol: setSpaceSymbol,
+                onFillAutomatically: { describedSpace = $0 }
             )
         } detail: {
             ZStack {
@@ -196,6 +201,7 @@ struct ContentView: View {
         .frame(minWidth: 720, minHeight: 400)
         .coordinateSpace(name: DetailCoordinateSpace.splitViewRoot)
         .navigationTitle(detailNavigationTitle)
+        .navigationSubtitle(appState.activeSpaceId.flatMap { spaceFiller.progress[$0]?.text } ?? "")
         .searchable(text: $appState.searchText, isPresented: $isSearchFieldPresented, placement: .toolbar, prompt: "Search...")
         .toolbar {
             if appState.detailItem != nil {
@@ -328,6 +334,7 @@ struct ContentView: View {
                 .presentationBackground(Color.snapCard)
             }
         }
+        .sheet(item: $describedSpace) { SpaceFillSheet(space: $0) }
         .alert("Analysis Failed", isPresented: Binding(
             get: { importService.analysisAlertError != nil },
             set: { if !$0 { importService.analysisAlertError = nil } }
@@ -410,6 +417,11 @@ struct ContentView: View {
                 iCloudDownloadManager.shared.downloadAll()
             }
 
+            spaceFiller.changeObservers[spaceFillerObserverID] = { isStarting in
+                if isStarting { syncWatcher.beginLocalChange() } else { syncWatcher.endLocalChange() }
+            }
+            updateFilledSpaces()
+
             await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext)
         }
         .task {
@@ -423,6 +435,7 @@ struct ContentView: View {
                 PageCaptureInbox.shared.start(context: modelContext)
                 PageCaptureServer.shared.update()
                 backfillSpaceIcons()
+                updateFilledSpaces()
                 // A long backlog must not hold up the next time the app is activated.
                 Task { await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext) }
             }
@@ -447,6 +460,7 @@ struct ContentView: View {
                 guard !Task.isCancelled else { return }
                 searchService.buildIndex(items: allItems)
                 searchService.buildEmbeddingsInBackground(items: allItems)
+                updateFilledSpaces()
             }
         }
         .task {
@@ -458,6 +472,7 @@ struct ContentView: View {
         }
         .onDisappear {
             LibraryBridgeService.windowSyncs[bridgeSyncID] = nil
+            spaceFiller.changeObservers[spaceFillerObserverID] = nil
             appState.comments.reset()
         }
         .onReceive(NotificationCenter.default.publisher(for: .libraryBridgeChangedSpaces)) { notification in
@@ -530,7 +545,11 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if items.isEmpty && appState.activeSpaceId != nil {
-            EmptyStateView(mode: .spaceLevel, isDragTargeted: isDragTargeted)
+            EmptyStateView(
+                mode: .spaceLevel, isDragTargeted: isDragTargeted,
+                fillAutomatically: { describedSpace = spaces.first { $0.id == appState.activeSpaceId } },
+                fillState: appState.activeSpaceId.flatMap { SpaceFillEmptyState($0, filler: spaceFiller) }
+            )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let spaceId = appState.activeSpaceId, !isSearchActive,
                   canvasStore.showsCanvas(spaceId) || leavingCanvasSpaceId == spaceId {
@@ -942,20 +961,28 @@ struct ContentView: View {
 
     private func takeOver(from item: MediaItem, by existingID: String) throws -> DuplicateRemoval.Takeover {
         let storage = MediaStorageService.shared
-        return try DuplicateRemoval.takeOver(
-            from: item, by: allItems.first { $0.id == existingID }, comments: commentStore, context: modelContext,
-            rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
+        let existing = allItems.first { $0.id == existingID }
+        let previous = existing?.orderedSpaceIDs ?? []
+        let takeover = try DuplicateRemoval.takeOver(
+            from: item, by: existing, comments: commentStore, context: modelContext, rootURL: storage.baseURL,
+            isUsingiCloud: storage.isUsingiCloud)
+        spaceFiller.membershipEdited(existingID, from: previous, to: existing?.orderedSpaceIDs ?? [])
+        return takeover
     }
 
     private func undo(_ takeover: DuplicateRemoval.Takeover) {
         let storage = MediaStorageService.shared
+        let existing = allItems.first { $0.id == takeover.existingID }
+        let previous = existing?.orderedSpaceIDs ?? []
         do {
             try DuplicateRemoval.undo(
-                takeover, on: allItems.first { $0.id == takeover.existingID }, comments: commentStore,
-                context: modelContext, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
+                takeover, on: existing, comments: commentStore, context: modelContext, rootURL: storage.baseURL,
+                isUsingiCloud: storage.isUsingiCloud)
         } catch {
             appState.showToast(error.localizedDescription, duration: 5)
         }
+        // Spaces are put back even when the comments couldn't be.
+        spaceFiller.membershipEdited(takeover.existingID, from: previous, to: existing?.orderedSpaceIDs ?? [])
     }
 
     /// - Parameter existing: For duplicates, the item that stays in the library for each deleted one.
@@ -1237,6 +1264,7 @@ struct ContentView: View {
             let previous = item.orderedSpaceIDs
             item.setMembership(targetSpaces)
             MetadataSidecarService.shared.writeSpaceMembership(for: item, previous: previous)
+            spaceFiller.membershipEdited(item.id, from: previous, to: item.orderedSpaceIDs)
         }
         modelContext.saveOrLog()
         syncWatcher.endLocalChange()
@@ -1347,6 +1375,12 @@ struct ContentView: View {
         persistSpaceSymbol(symbolName, isManual: true, for: space)
     }
 
+    /// Only after the first sync, because before it the store can be out of date.
+    private func updateFilledSpaces() {
+        guard spaceFiller.changeObservers[spaceFillerObserverID] != nil else { return }
+        spaceFiller.update(.current(context: modelContext))
+    }
+
     private func backfillSpaceIcons() {
         let descriptor = FetchDescriptor<Space>(sortBy: [SortDescriptor(\.order)])
         let missing = ((try? modelContext.fetch(descriptor)) ?? []).filter { $0.symbolName == nil }
@@ -1430,6 +1464,7 @@ struct ContentView: View {
 
         for (item, previous) in zip(itemsToUpdate, snapshot) {
             MetadataSidecarService.shared.writeSpaceMembership(for: item, previous: previous.previousSpaceIds)
+            spaceFiller.membershipEdited(item.id, from: previous.previousSpaceIds, to: item.orderedSpaceIDs)
         }
         syncWatcher.endLocalChange()
 
@@ -1472,6 +1507,10 @@ struct ContentView: View {
         appState.pushSpaceChangeBatch(changes.map {
             SpaceChangeInfo(itemId: $0.itemId, previousSpaceIds: $0.previousSpaceIds)
         })
+        for change in changes {
+            guard let item = allItems.first(where: { $0.id == change.itemId }) else { continue }
+            spaceFiller.membershipEdited(item.id, from: change.previousSpaceIds, to: item.orderedSpaceIDs)
+        }
         let guided = Set(spaces.filter { $0.useCustomPrompt && $0.customPrompt != nil }.map(\.id))
         let ids = Set(changes.filter { $0.addedSpaceId.map(guided.contains) ?? false }.map(\.itemId))
         let items = allItems.filter { ids.contains($0.id) }

@@ -144,6 +144,10 @@ struct MainView: View {
                 .environment(appState)
                 .presentationDetents([.large])
         }
+        .sheet(item: Binding(
+            get: { spaces.first { $0.id == appState.describedSpaceId } },
+            set: { appState.describedSpaceId = $0?.id }
+        )) { SpaceFillSheet(space: $0) }
         .sheet(isPresented: Binding(
             get: { appState.shareItem != nil },
             set: { if !$0 { appState.shareItem = nil } }
@@ -768,6 +772,7 @@ struct MainView: View {
         if let rootURL = fileSystem.rootURL {
             SidecarWriteService.writeSpaceMembership(for: item, previous: previousSpaceIDs, rootURL: rootURL)
         }
+        SpaceFiller.shared.membershipEdited(item.id, from: previousSpaceIDs, to: item.orderedSpaceIDs)
 
         if shouldReanalyze {
             analysisCoordinator.analyzeItems([item], allItems: allItems)
@@ -798,9 +803,11 @@ struct MainView: View {
     private func trash(_ item: MediaItem, keeping existing: MediaItem?, rootURL: URL) throws -> UndoableDeletion.Item {
         var deleted = UndoableDeletion.Item(id: item.id, filename: item.filename)
         if let existing {
+            let previous = existing.orderedSpaceIDs
             deleted.takeover = try DuplicateRemoval.takeOver(
                 from: item, by: existing, comments: commentStore, context: modelContext, rootURL: rootURL,
                 isUsingiCloud: fileSystem.isUsingiCloud)
+            SpaceFiller.shared.membershipEdited(existing.id, from: previous, to: existing.orderedSpaceIDs)
         }
         do {
             try MediaDeleteService.moveToTrash(filename: item.filename, id: item.id, rootURL: rootURL)
@@ -815,13 +822,17 @@ struct MainView: View {
 
     private func undoTakeover(of deleted: UndoableDeletion.Item, rootURL: URL) {
         guard let takeover = deleted.takeover else { return }
+        let existing = allItems.first { $0.id == takeover.existingID }
+        let previous = existing?.orderedSpaceIDs ?? []
         do {
             try DuplicateRemoval.undo(
-                takeover, on: allItems.first { $0.id == takeover.existingID }, comments: commentStore,
-                context: modelContext, rootURL: rootURL, isUsingiCloud: fileSystem.isUsingiCloud)
+                takeover, on: existing, comments: commentStore, context: modelContext, rootURL: rootURL,
+                isUsingiCloud: fileSystem.isUsingiCloud)
         } catch {
             restoreError = error.localizedDescription
         }
+        // Spaces are put back even when the comments couldn't be.
+        SpaceFiller.shared.membershipEdited(takeover.existingID, from: previous, to: existing?.orderedSpaceIDs ?? [])
     }
 
     private func offerUndo(of items: [UndoableDeletion.Item]) {
@@ -1043,6 +1054,9 @@ struct MainView: View {
         appState.comments.retryUnsaved()
         guard !Task.isCancelled, contentLoadID == loadID, rootURL == fileSystem.rootURL else { return }
         SpaceCanvasStore.shared.saveUnsavedEdits()
+        if fileSystem.isUsingiCloud {
+            SpaceFiller.shared.store.adoptRules(from: fileSystem.localStorageURL)
+        }
 
         let ownedIDs = analysisCoordinator.activeAndPendingIDs
         if let count = try? AnalysisRecovery.clearStaleFlags(in: modelContext, ownedIDs: ownedIDs), count > 0 {
@@ -1066,6 +1080,7 @@ struct MainView: View {
         )
 
         analysisCoordinator.analyzeUnanalyzed(allItems: allItems)
+        SpaceFiller.shared.update(.current(context: modelContext, keySyncService: keySyncService))
 
         Task { await evaluateNudges() }
 
@@ -1126,6 +1141,7 @@ struct MainView: View {
               !appState.showPhotosPicker,
               !appState.showFilesPicker,
               !appState.showAISettings,
+              appState.describedSpaceId == nil,
               !appState.isImporting
         else { return }
 

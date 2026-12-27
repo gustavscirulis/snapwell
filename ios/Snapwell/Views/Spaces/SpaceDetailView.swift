@@ -34,6 +34,7 @@ struct SpaceDetailView<AddMenu: View>: View {
     @Environment(AppState.self) private var appState
     @Environment(\.displayScale) private var displayScale
     @State private var canvasStore = SpaceCanvasStore.shared
+    @State private var filler = SpaceFiller.shared
     @State private var gridPlace = GridPlace()
     @State private var isLeavingCanvas = false
     @State private var entersFromGrid = false
@@ -57,7 +58,13 @@ struct SpaceDetailView<AddMenu: View>: View {
                     .ignoresSafeArea()
 
                 if spaceItems.isEmpty {
-                    PlaceholderView(icon: "folder", title: "No items in this space", subtitle: "Add items from the All tab")
+                    let fillState = SpaceFillEmptyState(spaceId, filler: filler)
+                    PlaceholderView(
+                        icon: "folder", title: fillState?.title ?? "No items in this space",
+                        subtitle: fillState.map(\.subtitle) ?? "Add items from the All tab",
+                        actionTitle: fillState == nil ? "Fill Automatically…" : "Edit Description…",
+                        action: { appState.describedSpaceId = spaceId }, fillState: fillState
+                    )
                 } else {
                     // Under the canvas while pictures glide back to it, so that it's there when they land.
                     if !showsCanvas {
@@ -89,6 +96,7 @@ struct SpaceDetailView<AddMenu: View>: View {
         .navigationTitle(space?.name ?? "Space")
         .navigationBarTitleDisplayMode(showsCanvas ? .inline : .large)
         .modifier(CanvasBarBackground(isCanvas: showsCanvas))
+        .modifier(FillSubtitle(text: spaceItems.isEmpty ? nil : filler.progress[spaceId]?.text))
         .toolbar {
             if !spaceItems.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -146,6 +154,19 @@ struct SpaceDetailView<AddMenu: View>: View {
         )
         .transition(.opacity)
         .zIndex(1)
+    }
+}
+
+/// Keeps the progress visible once the first items are in. Earlier versions have no subtitles.
+private struct FillSubtitle: ViewModifier {
+    let text: String?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.navigationSubtitle(text ?? "")
+        } else {
+            content
+        }
     }
 }
 

@@ -3,6 +3,7 @@ import SwiftUI
 struct SpaceCardView: View {
     let space: Space
     @State private var thumbnails: [UIImage] = []
+    @State private var filler = SpaceFiller.shared
 
     private var sortedItems: [MediaItem] {
         space.items.sorted { $0.createdAt > $1.createdAt }
@@ -39,6 +40,15 @@ struct SpaceCardView: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.snapForeground)
                     .lineLimit(1)
+
+                if filler.progress[space.id] != nil {
+                    ProgressView().controlSize(.mini)
+                } else if filler.store.isActive(space.id) {
+                    Image(systemName: "sparkles")
+                        .font(.caption)
+                        .foregroundStyle(Color.snapMutedForeground)
+                        .accessibilityLabel("Fills automatically")
+                }
 
                 Spacer(minLength: 2)
 

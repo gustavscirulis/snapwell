@@ -11,6 +11,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
+- [mac-fill-spaces] Describe what belongs in a Space, and Snapwell keeps it filled with matching items from your library and new imports. Choose Fill Automatically from the Space's menu. It's off until you turn it on, and anything you add or remove yourself stays that way.
 - [mac-image-comments] Leave comments on any part of an image. Press C or right-click in full screen. Find the image again by searching for your words. Comments sync between your devices, and connected AI apps can read them.
 - [macos-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove New moves only the one you just added to the Trash, puts the one you had in the same Space and keeps your comments. You can undo it.
 - [mac-find-focus] Press Cmd-F to go to the search field at any time, including after opening an item or a search result.
@@ -58,6 +59,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
+- [ios-fill-spaces] Describe what belongs in a Space, and Snapwell keeps it filled with matching items from your library and new imports. Choose Fill Automatically from the Space's menu. It's off until you turn it on, and anything you add or remove yourself stays that way.
 - [ios-image-comments] Leave comments on any part of an image. Touch and hold in full screen. Find the image again by searching for your words. Comments sync between your devices.
 - [ios-search-keyboard] Close the keyboard when you open a search result, so it doesn't cover the image.
 - [ios-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove moves only the one you just added to the Trash, puts the one you had in the same Space and keeps your comments. You can undo it.

@@ -169,6 +169,9 @@ struct DeveloperSettingsTab: View {
         try? fm.removeItem(at: storage.baseURL.appendingPathComponent("canvas"))
         try? fm.removeItem(at: storage.baseURL.appendingPathComponent("comments"))
         UserDefaults.standard.removeObject(forKey: SpaceCanvasStore.unsavedEditsKey)
+        try? fm.removeItem(at: storage.baseURL.appendingPathComponent(SpaceFillFiles.folder))
+        UserDefaults.standard.removeObject(forKey: SpaceFillStore.unsavedKey)
+        UserDefaults.standard.removeObject(forKey: SpaceFiller.fillingKey)
 
         ImageCacheService.shared.clearAll()
 

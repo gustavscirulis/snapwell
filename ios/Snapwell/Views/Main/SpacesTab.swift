@@ -18,6 +18,7 @@ struct SpacesTab<AddMenu: View>: View {
     let onToggleHideFromAllMedia: (String) -> Void
     let addImagesMenu: AddMenu
 
+    @Environment(AppState.self) private var appState
     @State private var spaceToDelete: Space?
 
     private let columns = [
@@ -42,6 +43,11 @@ struct SpacesTab<AddMenu: View>: View {
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu {
+                                    Button {
+                                        appState.describedSpaceId = space.id
+                                    } label: {
+                                        Label("Fill Automatically…", systemImage: "sparkles")
+                                    }
                                     Button {
                                         onRenameSpace(space.id)
                                     } label: {
