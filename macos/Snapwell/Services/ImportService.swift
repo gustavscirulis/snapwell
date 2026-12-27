@@ -319,7 +319,6 @@ final class ImportService {
         print("[Analysis] Starting analysis with \(provider.rawValue)/\(model) for \(item.id)")
 
         item.isAnalyzing = true
-        analysisAlertError = nil
         context.saveOrLog()
 
         do {
@@ -375,7 +374,6 @@ final class ImportService {
             if let analysisError = error as? AIAnalysisService.AnalysisError,
                case .appleIntelligenceUnavailable = analysisError {
                 item.analysisError = nil
-                analysisAlertError = nil
             } else {
                 let message = provider.connectionMessage(for: error) ?? error.localizedDescription
                 item.analysisError = message

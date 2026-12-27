@@ -16,6 +16,8 @@ struct SidecarMetadata: Codable, Sendable {
     let imageSummary: String?
     let patterns: [SidecarPattern]?
     let sourceURL: String?
+    /// A link that was removed, so that other devices remove it too.
+    var removedSourceURL: String?
     let analyzedAt: Date?
     let embeddedVideoMetadata: EmbeddedVideoMetadata?
 
@@ -72,6 +74,7 @@ struct SidecarMetadata: Codable, Sendable {
         case imageSummary
         case patterns
         case sourceURL
+        case removedSourceURL
         case analyzedAt
         case embeddedVideoMetadata
     }
@@ -97,6 +100,7 @@ struct SidecarMetadata: Codable, Sendable {
         imageSummary = try container.decodeIfPresent(String.self, forKey: .imageSummary)
         patterns = try container.decodeIfPresent([SidecarPattern].self, forKey: .patterns)
         sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
+        removedSourceURL = try container.decodeIfPresent(String.self, forKey: .removedSourceURL)
         analyzedAt = try container.decodeIfPresent(Date.self, forKey: .analyzedAt)
         embeddedVideoMetadata = try container.decodeIfPresent(EmbeddedVideoMetadata.self, forKey: .embeddedVideoMetadata)
     }
@@ -115,6 +119,7 @@ struct SidecarMetadata: Codable, Sendable {
         try container.encodeIfPresent(imageSummary, forKey: .imageSummary)
         try container.encodeIfPresent(patterns, forKey: .patterns)
         try container.encodeIfPresent(sourceURL, forKey: .sourceURL)
+        try container.encodeIfPresent(removedSourceURL, forKey: .removedSourceURL)
         try container.encodeIfPresent(analyzedAt, forKey: .analyzedAt)
         try container.encodeIfPresent(embeddedVideoMetadata, forKey: .embeddedVideoMetadata)
     }
@@ -394,7 +399,7 @@ final class SyncService {
                         createdAt: sidecar.createdAt,
                         duration: sidecar.duration
                     )
-                    item.adoptSourceURL(sidecar.sourceURL)
+                    item.sourceURL = sidecar.sourceURL
                     item.embeddedVideoMetadata = sidecar.embeddedVideoMetadata
 
                     // Assign space
@@ -595,7 +600,7 @@ final class SyncService {
             item.setMembership(resolvedSpaces)
         }
 
-        item.adoptSourceURL(sidecar.sourceURL)
+        item.updateSourceURL(from: sidecar)
 
         if let metadata = sidecar.embeddedVideoMetadata, item.embeddedVideoMetadata != metadata {
             item.embeddedVideoMetadata = metadata

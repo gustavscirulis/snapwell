@@ -42,10 +42,11 @@ struct SyncServiceIntegrationTests {
         defer { IntegrationTestSupport.cleanup(tempRoot) }
         let id = "linked"
         let url = tempRoot.appendingPathComponent("metadata/\(id).json")
-        func save(link: String?) throws {
+        func save(link: String?, removed: String? = nil) throws {
             try IntegrationTestSupport.writeSidecarJSON(IntegrationTestSupport.makeSidecar(id: id), to: tempRoot)
             var raw = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             raw["sourceURL"] = link
+            raw["removedSourceURL"] = removed
             try JSONSerialization.data(withJSONObject: raw).write(to: url)
         }
         try IntegrationTestSupport.createDummyMedia(id: id, in: tempRoot)
@@ -54,10 +55,11 @@ struct SyncServiceIntegrationTests {
         #expect(await service.sync(rootURL: tempRoot, context: context) == 0)
         let item = try #require(try context.fetch(FetchDescriptor<MediaItem>()).first)
 
-        for (link, expected) in [
-            (nil, "https://example.com/a"), ("https://example.com/b", "https://example.com/b"), ("", nil),
-        ] as [(String?, String?)] {
-            try save(link: link)
+        let (a, b) = ("https://example.com/a", "https://example.com/b")
+        for (link, removed, expected) in [
+            (nil, nil, a), (nil, b, a), (nil, a, nil), (a, nil, a), (b, a, b),
+        ] as [(String?, String?, String?)] {
+            try save(link: link, removed: removed)
             #expect(await service.sync(rootURL: tempRoot, context: context) == 0)
             #expect(item.sourceURL == expected)
         }

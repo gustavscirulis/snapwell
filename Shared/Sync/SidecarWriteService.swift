@@ -508,9 +508,15 @@ enum SidecarWriteService {
             else { json["spaceIds"] = ids }
         }
         let savedLink = json["sourceURL"] as? String ?? ""
-        // Left empty instead of out, so other devices can tell a removed link from one that was never saved.
-        if let link = edit.removedSourceURL, link == savedLink { json["sourceURL"] = "" }
-        if let link = edit.addedSourceURL, savedLink.isEmpty { json["sourceURL"] = link }
+        if let link = edit.removedSourceURL, link == savedLink {
+            json.removeValue(forKey: "sourceURL")
+            // A missing link can also mean that it was never saved, so other devices are told which one to remove.
+            json["removedSourceURL"] = link
+        }
+        if let link = edit.addedSourceURL, savedLink.isEmpty {
+            json["sourceURL"] = link
+            if json["removedSourceURL"] as? String == link { json.removeValue(forKey: "removedSourceURL") }
+        }
         // Another device may have saved a later analysis while this one was waiting.
         let savedAnalysis = (json["analyzedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
         if let analysis = edit.analysis {
@@ -618,10 +624,9 @@ enum SidecarWriteService {
 }
 
 extension MediaItem {
-    /// Takes the link from the library's file. A missing one says nothing, and an empty one was removed.
-    func adoptSourceURL(_ saved: String?) {
-        guard let saved else { return }
-        let link = saved.isEmpty ? nil : saved
-        if sourceURL != link { sourceURL = link }
+    /// Removes the link that another device removed, then takes the saved one if this item has none.
+    func updateSourceURL(from sidecar: SidecarMetadata) {
+        if let removed = sidecar.removedSourceURL, sourceURL == removed { sourceURL = nil }
+        if sourceURL == nil, let saved = sidecar.sourceURL { sourceURL = saved }
     }
 }
