@@ -81,17 +81,23 @@ struct SimilarItemsSection: View {
     #if os(macOS)
     private let spacing = MasonryLayout.spacing
     private let headerHeight: CGFloat = 24
+    private let headerSpacing: CGFloat = 22
     #else
     private let spacing: CGFloat = 8
     private let headerHeight: CGFloat = 44
+    private let headerSpacing: CGFloat = 8
     #endif
 
     var body: some View {
         // The container stays in place while empty, so that its task runs.
         VStack(alignment: .leading, spacing: 14) {
             if !related.isEmpty || !colors.isEmpty {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.1))
+                    .frame(height: 1)
+                    .padding(.top, 48)
+                    .padding(.bottom, headerSpacing)
                 header
-                    .padding(.top, 36)
                 grid
             }
         }
