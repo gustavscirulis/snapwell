@@ -394,7 +394,7 @@ final class SyncService {
                         createdAt: sidecar.createdAt,
                         duration: sidecar.duration
                     )
-                    item.sourceURL = sidecar.sourceURL
+                    item.adoptSourceURL(sidecar.sourceURL)
                     item.embeddedVideoMetadata = sidecar.embeddedVideoMetadata
 
                     // Assign space
@@ -595,10 +595,7 @@ final class SyncService {
             item.setMembership(resolvedSpaces)
         }
 
-        // Update source URL if it was added
-        if item.sourceURL == nil, let sourceURL = sidecar.sourceURL {
-            item.sourceURL = sourceURL
-        }
+        item.adoptSourceURL(sidecar.sourceURL)
 
         if let metadata = sidecar.embeddedVideoMetadata, item.embeddedVideoMetadata != metadata {
             item.embeddedVideoMetadata = metadata

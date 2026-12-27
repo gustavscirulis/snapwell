@@ -363,7 +363,7 @@ struct DuplicateTests {
         #expect(old.sourceURL == nil)
         json = try library.sidecar("old")
         #expect((json["spaceIds"] as? [String])?.contains(hallway) == false)
-        #expect(json["sourceURL"] == nil)
+        #expect(json["sourceURL"] as? String == "")
     }
 
     @Test("A link that another device saved in the meantime stays")

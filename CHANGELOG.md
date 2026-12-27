@@ -13,6 +13,8 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [mac-open-item-deleted] Fix a crash in full screen when the open item, or the one next to it, is deleted on another device.
 - [mcp-search-deleted-item] Fix a crash when an item is deleted while a connected AI app is searching your library.
 - [mac-redo-analysis-key] See what's missing when you choose Redo Analysis without an AI provider set up.
+- [mac-openrouter-recommended] Choose Recommended for OpenRouter in Settings, and see it when it's in use, for example after choosing it on your iPhone.
+- [mac-provider-key-mixup] Clear a key you typed but didn't save when you switch AI provider, so it can't be saved for the wrong one, and ignore spaces around a pasted key.
 - [mac-find-focus] Press Cmd-F to go to the search field at any time, including after opening an item or a search result.
 - [macos-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
 - [macos-video-screens] Choose the most screens AI looks at in each video. Descriptions cover the whole video, and chapters start only where something changes. Choose 0 to analyze videos on your device only.

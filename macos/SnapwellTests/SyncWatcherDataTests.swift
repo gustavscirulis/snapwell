@@ -21,45 +21,6 @@ struct SyncWatcherDataTests {
         watcher.endLocalChange()
     }
 
-    // MARK: - MediaItem sourceURL sync (PR #150)
-
-    @Test("sourceURL only set when item has nil sourceURL")
-    func sourceURLOnlySetWhenNil() throws {
-        let container = try TestContainer.create()
-        let context = container.mainContext
-
-        // Item already has a sourceURL
-        let item = MediaItem(mediaType: .image, filename: "test.png", width: 100, height: 100)
-        context.insert(item)
-        item.sourceURL = "https://original.com"
-
-        // Simulating what applySpaceUpdate does: only set if nil
-        let newURL = "https://new.com"
-        if item.sourceURL == nil {
-            item.sourceURL = newURL
-        }
-
-        // Original should be preserved
-        #expect(item.sourceURL == "https://original.com")
-    }
-
-    @Test("sourceURL set when item has no sourceURL")
-    func sourceURLSetWhenNil() throws {
-        let container = try TestContainer.create()
-        let context = container.mainContext
-
-        let item = MediaItem(mediaType: .image, filename: "test.png", width: 100, height: 100)
-        context.insert(item)
-        // sourceURL is nil by default
-
-        let newURL = "https://x.com/user/status/123"
-        if item.sourceURL == nil {
-            item.sourceURL = newURL
-        }
-
-        #expect(item.sourceURL == "https://x.com/user/status/123")
-    }
-
     // MARK: - Space custom prompt sync (PR #137)
 
     @Test("Space customPrompt and useCustomPrompt stored")

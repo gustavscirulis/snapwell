@@ -221,7 +221,8 @@ checked, and the library isn't searched for older duplicates.
   measuring of a large library can take minutes, and similar pictures wait for it.
 - The new item is always added. Remove New first gives the old one its Spaces, and its link when the old one has
   none, through `DuplicateRemoval`, then moves only the new one to the trash. It does nothing when the old original is gone.
-  Undo and Redo include what the old one took over.
+  Undo and Redo include what the old one took over. A link that Undo removes stays in the sidecar as an empty
+  string, which tells other devices to remove it too. A missing link changes nothing.
 - Comments on the new one move to the old one too, read from their files at that moment. While some are only in
   iCloud, or can't be saved with the old one, the new one stays. After a crop they keep pointing at the same detail.
   One outside the old picture goes to its nearest edge, and all keep their relative position when the thumbnails

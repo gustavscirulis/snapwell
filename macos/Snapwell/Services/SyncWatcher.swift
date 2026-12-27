@@ -614,7 +614,7 @@ final class SyncWatcher {
             duration: data.sidecar.duration
         )
 
-        item.sourceURL = data.sidecar.sourceURL
+        item.adoptSourceURL(data.sidecar.sourceURL)
         item.embeddedVideoMetadata = data.sidecar.embeddedVideoMetadata
 
         item.setMembership(spaces(for: data.sidecar.normalizedSpaceIDs, in: spacesByID))
@@ -670,10 +670,7 @@ final class SyncWatcher {
             print("[SyncWatcher] Updated spaces for \(update.id) -> \(resolvedSpaces.map(\.id))")
         }
 
-        if item.sourceURL == nil, let sourceURL = update.sourceURL {
-            item.sourceURL = sourceURL
-            print("[SyncWatcher] Updated sourceURL for \(update.id)")
-        }
+        item.adoptSourceURL(update.sourceURL)
 
         var searchContentChanged = false
         if let metadata = update.embeddedVideoMetadata, item.embeddedVideoMetadata != metadata {
