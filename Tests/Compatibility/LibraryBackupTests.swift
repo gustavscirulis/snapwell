@@ -271,6 +271,11 @@ struct LibraryBackupTests {
             try await fixture.backup().run(now: Self.day(1))
         }
         #expect(try fixture.backups.summaries() == [first])
+        // Originals without their details aren't a library either.
+        try fixture.write("original", to: "images/a.png")
+        await #expect(throws: LibraryBackupError.libraryUnavailable) {
+            try await fixture.backup().run(now: Self.day(1))
+        }
     }
 
     @Test("Online-only originals are fetched, copied and made online-only again")
@@ -321,21 +326,26 @@ struct LibraryBackupTests {
         await #expect(throws: LibraryBackupError.locationInLibrary) { try await backup.run() }
     }
 
-    @Test("Old backups thin out to one a day, then one a month")
+    @Test("Old backups thin out to the latest and the fullest of each month")
     func expiresOldBackups() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 12))!
-        func backup(_ daysAgo: Double) -> BackupSummary {
+        func backup(_ daysAgo: Double, items: Int = 5, owner: String = "a") -> BackupSummary {
             let date = now.addingTimeInterval(-daysAgo * 86_400)
-            return BackupSummary(id: "\(daysAgo)", createdAt: date, checkedAt: date, device: "", itemCount: 1,
-                                 spaceCount: 0, incompleteCount: 0)
+            return BackupSummary(id: "\(owner)\(Int(daysAgo * 10))", createdAt: date, checkedAt: date, device: "",
+                                 owner: owner, itemCount: items, spaceCount: 0, incompleteCount: 0)
         }
-        // 0.1 is earlier today. 40 and 45 are in November. 400 is more than a year ago.
-        let expired = BackupFolder.expired([0, 0.1, 1, 2, 40, 45, 80, 400].map(backup), now: now, calendar: calendar)
-        #expect(Set(expired.map(\.id)) == ["0.1", "45.0", "400.0"])
-        // The only backup stays, however old it is.
-        #expect(BackupFolder.expired([backup(900)], now: now, calendar: calendar).isEmpty)
+        // 40, 45 and 50 days ago are in November. 45 has the most items.
+        let backups = [backup(0), backup(0.1), backup(1), backup(40), backup(45, items: 9), backup(50), backup(80), backup(400)]
+        #expect(Set(BackupFolder.expired(backups, now: now, calendar: calendar).map(\.id)) == ["a500", "a4000"])
+        // The last two stay, however old they are, for each device.
+        let old = [backup(900), backup(901), backup(902), backup(900, owner: "b"), backup(901, owner: "b")]
+        #expect(BackupFolder.expired(old, now: now, calendar: calendar).map(\.id) == ["a9020"])
+        // One that still matched the library yesterday isn't old.
+        var checked = backup(500)
+        checked.checkedAt = now.addingTimeInterval(-86_400)
+        #expect(BackupFolder.expired([backup(0), backup(0.1), checked], now: now, calendar: calendar).isEmpty)
     }
 
     @Test("Removing an old backup keeps copies that others need and files that aren't Snapwell's")
@@ -346,11 +356,108 @@ struct LibraryBackupTests {
         try fixture.write("mine", to: "images/holiday.png", in: fixture.backups.root)
         try fixture.remove("images/a.png")
         try fixture.remove("metadata/a.json")
+        let second = try await fixture.backup().run(now: Self.day(-1))
+        // The last two backups always stay.
+        #expect(fixture.read("images/a.png", in: fixture.backups.root) == "original a")
+        try fixture.addItem("c")
         let latest = try await fixture.backup().run(now: Self.day(0))
-        #expect(try fixture.backups.summaries() == [latest])
+        #expect(try fixture.backups.summaries() == [latest, second])
         #expect(fixture.read("images/a.png", in: fixture.backups.root) == nil)
         #expect(fixture.read("images/b.png", in: fixture.backups.root) == "original b")
         #expect(fixture.read("images/holiday.png", in: fixture.backups.root) == "mine")
+    }
+
+    @Test("Another device's library in the same folder doesn't remove this one's backup")
+    func sharesFolder() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let mine = try await fixture.backup().run(now: Self.day(0))
+        for name in ["images", "metadata", "thumbnails"] { try fixture.remove(name) }
+        try fixture.addItem("theirs")
+        for day in 1...3 {
+            try fixture.addItem("theirs\(day)")
+            _ = try await fixture.backup(owner: "other").run(now: Self.day(Double(day) * 200))
+        }
+        #expect(try fixture.backups.summaries().contains(mine))
+        let result = try await fixture.restoreAll(mine)
+        #expect(result == RestoreResult(restoredItems: 2))
+    }
+
+    @Test("A library that disappears during a backup isn't saved as a smaller one")
+    func noticesDisappearingLibrary() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let library = fixture.library
+        var access = LibraryFileAccess.library(isUsingiCloud: false)
+        access.state = { url in
+            if url.lastPathComponent == "a.png" { try? FileManager.default.removeItem(at: library) }
+            return ICloudFile.downloadState(of: url, isUsingiCloud: false)
+        }
+        let backup = fixture.backup(access: access)
+        await #expect(throws: LibraryBackupError.libraryUnavailable) { try await backup.run() }
+        #expect(try fixture.backups.summaries().isEmpty)
+    }
+
+    @Test("Items that iCloud knows but hasn't listed yet aren't restored over")
+    func leavesArrivingItems() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        for name in ["images", "metadata", "comments"] { try fixture.remove(name) }
+        var access = LibraryFileAccess.library(isUsingiCloud: false)
+        access.cloudPaths = { ["images/a.png", "metadata/a.json", "comments/a_c1.json"] }
+        let restore = LibraryRestore(
+            library: fixture.library, isUsingiCloud: false, source: fixture.backups, access: access)
+        let plan = try await restore.plan(for: summary)
+        #expect(plan.items.map(\.id) == ["b"])
+        #expect(plan.details.isEmpty)
+        // They are also left alone when they show up after the list was made.
+        let earlier = try await fixture.restore().plan(for: summary)
+        #expect(earlier.items.count == 2)
+        let result = try await restore.restore(earlier, itemIDs: ["a", "b"], spaceIDs: [], includesDetails: true)
+        #expect(result.restoredItems == 1)
+        #expect(fixture.read("metadata/a.json") == nil)
+
+        access.cloudPaths = { ["spaces.json"] }
+        try fixture.remove("spaces.json")
+        let waiting = LibraryRestore(
+            library: fixture.library, isUsingiCloud: false, source: fixture.backups, access: access)
+        await #expect(throws: LibraryBackupError.spacesNotDownloaded) { try await waiting.plan(for: summary) }
+    }
+
+    @Test("A damaged copy is noticed within 30 days and repaired for every backup")
+    func repairsSilentDamage() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let first = try await fixture.backup().run(now: Self.day(0))
+        try fixture.write("ORIGINAL a", to: "images/a.png", in: fixture.backups.root)
+        for day in 1...30 { _ = try await fixture.backup().run(now: Self.day(Double(day))) }
+        #expect(fixture.read("images/a.png", in: fixture.backups.root) == "original a")
+        try fixture.remove("images/a.png")
+        #expect(try await fixture.restoreAll(first).restoredItems == 1)
+    }
+
+    @Test("A device doesn't remove another one's lock")
+    func keepsOthersLock() throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        try fixture.backups.prepare()
+        try fixture.backups.lock(owner: "other", now: .now)
+        fixture.backups.unlock(owner: "this")
+        #expect(throws: LibraryBackupError.inUse) { try fixture.backups.lock(owner: "this", now: .now) }
+    }
+
+    @Test("An unplugged drive isn't reported as damaged copies")
+    func noticesUnpluggedDrive() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        for name in ["images", "metadata"] { try fixture.remove(name) }
+        let plan = try await fixture.restore().plan(for: summary)
+        try FileManager.default.removeItem(at: fixture.drive)
+        await #expect(throws: LibraryBackupError.locationUnavailable) {
+            try await fixture.restore().restore(plan, itemIDs: ["a", "b"], spaceIDs: [], includesDetails: false)
+        }
     }
 
     @Test("Paths that lead out of the folder are ignored")

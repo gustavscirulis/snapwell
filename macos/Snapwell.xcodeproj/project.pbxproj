@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		3FD03D11ADF300297989442C /* ICloudListing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C43D8A9FF21658246E9CBC3 /* ICloudListing.swift */; };
 		1312A2D1E9C586740A612800 /* LibraryBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 498CB4EC6EB33BF27DB70B59 /* LibraryBackupTests.swift */; };
 		8C548E5DEB9FCED828CCFF0B /* LibraryBackupLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7DD01CFC758227850FD0152 /* LibraryBackupLibrary.swift */; };
 		FD524F9AD6D277D3763D49ED /* BackupFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 098632ACCC6F566602E1F8F1 /* BackupFolder.swift */; };
@@ -221,6 +222,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		8C43D8A9FF21658246E9CBC3 /* ICloudListing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudListing.swift; sourceTree = "<group>"; };
 		498CB4EC6EB33BF27DB70B59 /* LibraryBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBackupTests.swift; sourceTree = "<group>"; };
 		B7DD01CFC758227850FD0152 /* LibraryBackupLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBackupLibrary.swift; sourceTree = "<group>"; };
 		098632ACCC6F566602E1F8F1 /* BackupFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFolder.swift; sourceTree = "<group>"; };
@@ -737,6 +739,7 @@
 			isa = PBXGroup;
 			children = (
 				098632ACCC6F566602E1F8F1 /* BackupFolder.swift */,
+				8C43D8A9FF21658246E9CBC3 /* ICloudListing.swift */,
 				BA50D09FCB770D4ECD2A8CF8 /* LibraryBackup.swift */,
 				AD6B9B82AB663A762538BA35 /* LibraryRestore.swift */,
 				C879425ED0E6DACFF170E2D8 /* LibraryBackupController.swift */,
@@ -1005,6 +1008,7 @@
 				6165EEA051915B487855EE1C /* LibraryBridgeService.swift in Sources */,
 				766CB36A78575C255D299571 /* LibraryDownloadSettings.swift in Sources */,
 				FD524F9AD6D277D3763D49ED /* BackupFolder.swift in Sources */,
+				3FD03D11ADF300297989442C /* ICloudListing.swift in Sources */,
 				7B2A5B133F0D89089C50E3D5 /* LibraryBackup.swift in Sources */,
 				0B59BB21C518FA5469A68233 /* LibraryRestore.swift in Sources */,
 				8C1EB5DDD3BF987A3CAE2B6E /* LibraryBackupController.swift in Sources */,

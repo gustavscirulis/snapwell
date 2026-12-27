@@ -31,7 +31,6 @@ struct RestorePlan: Sendable {
     var isEmpty: Bool { items.isEmpty && spaces.isEmpty && details.isEmpty }
 
     fileprivate let entries: [BackupEntry]
-    fileprivate let librarySpaceIDs: Set<String>
 }
 
 struct RestoreResult: Equatable, Sendable {
@@ -110,7 +109,7 @@ struct LibraryRestore: Sendable {
         return RestorePlan(
             backup: backup, items: items,
             spaces: missing.map { RestorePlan.MissingSpace(space: $0, itemIDs: (members[$0.id] ?? []).sorted()) },
-            details: details, damagedCount: damaged, entries: entries, librarySpaceIDs: library.spaceIDs
+            details: details, damagedCount: damaged, entries: entries
         )
     }
 
@@ -131,13 +130,22 @@ struct LibraryRestore: Sendable {
         let items: Set<String>
         let spaceIDs: Set<String>
 
+        let cloudPaths: Set<String>
+
         /// Also when the file is only in iCloud.
         func exists(_ entry: BackupEntry) -> Bool {
-            ICloudFile.entryURL(for: root.appendingPathComponent(entry.path)) != nil
+            cloudPaths.contains(entry.path) || ICloudFile.entryURL(for: root.appendingPathComponent(entry.path)) != nil
         }
     }
 
     private func currentLibrary() async throws -> CurrentLibrary {
+        let cloudPaths = await access.cloudPaths()
+        /// The IDs of files in a folder that this device doesn't list yet.
+        func arriving(_ folder: String) -> [String] {
+            cloudPaths.filter { $0.hasPrefix("\(folder)/") }
+                .filter { ICloudFile.entryURL(for: library.appendingPathComponent($0)) == nil }
+                .map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
+        }
         func names(_ folder: String) throws -> Set<String> {
             let url = library.appendingPathComponent(folder, isDirectory: true)
             if let names = LibraryFile.names(in: url) { return names }
@@ -146,18 +154,23 @@ struct LibraryRestore: Sendable {
             return []
         }
         let media = Set(try names("images").map { ($0 as NSString).deletingPathExtension })
+            .union(arriving("images"))
         let sidecars = try names("metadata").filter { $0.hasSuffix(".json") }.filter { name in
             let url = library.appendingPathComponent("metadata/\(name)")
             guard access.state(url) == .downloaded, let data = try? Data(contentsOf: url) else { return true }
             return (try? JSONSerialization.jsonObject(with: data)) != nil
-        }.map { ($0 as NSString).deletingPathExtension }
+        }.map { ($0 as NSString).deletingPathExtension } + arriving("metadata")
 
         let spacesURL = library.appendingPathComponent("spaces.json")
+        if cloudPaths.contains("spaces.json"), ICloudFile.entryURL(for: spacesURL) == nil {
+            throw LibraryBackupError.spacesNotDownloaded
+        }
         if access.state(spacesURL) == .downloading {
             guard try await access.waitForDownload(spacesURL) else { throw LibraryBackupError.spacesNotDownloaded }
         }
         let spaces = (try? Data(contentsOf: spacesURL)).flatMap(SpaceListFile.decode)?.spaces ?? []
-        return CurrentLibrary(root: library, items: media.intersection(sidecars), spaceIDs: Set(spaces.map(\.id)))
+        return CurrentLibrary(
+            root: library, items: media.intersection(sidecars), spaceIDs: Set(spaces.map(\.id)), cloudPaths: cloudPaths)
     }
 
     // MARK: - Restoring
@@ -181,8 +194,10 @@ struct LibraryRestore: Sendable {
         _ plan: RestorePlan, itemIDs: Set<String>, spaceIDs: Set<String>, includesDetails: Bool,
         progress: @Sendable (LibraryBackupProgress) -> Void
     ) async throws -> RestoreResult {
-        let items = plan.items.filter { itemIDs.contains($0.id) }
-        let spaces = plan.spaces.filter { spaceIDs.contains($0.id) }
+        // More of the library may have arrived from iCloud since the plan was made.
+        let current = try await currentLibrary()
+        let items = plan.items.filter { itemIDs.contains($0.id) && !current.items.contains($0.id) }
+        let spaces = plan.spaces.filter { spaceIDs.contains($0.id) && !current.spaceIDs.contains($0.id) }
         var result = RestoreResult()
         var status = LibraryBackupProgress(total: items.count)
         progress(status)
@@ -200,8 +215,8 @@ struct LibraryRestore: Sendable {
 
         let details = plan.entries.filter { !["", "images", "metadata", "thumbnails"].contains($0.folder) }
         let detailsByOwner = Dictionary(
-            details.flatMap { entry in Self.owners(of: entry).map { ($0, [entry]) } }, uniquingKeysWith: +)
-        let keptSpaces = plan.librarySpaceIDs.union(spaceIDs)
+            details.filter { !current.exists($0) }.flatMap { entry in Self.owners(of: entry).map { ($0, [entry]) } }, uniquingKeysWith: +)
+        let keptSpaces = current.spaceIDs.union(spaceIDs)
         let missingIDs = Set(plan.items.map(\.id))
         let saved = Dictionary(plan.entries.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         let filenames = Dictionary(
@@ -234,7 +249,7 @@ struct LibraryRestore: Sendable {
             }
         }
         if includesDetails {
-            for entry in plan.details { result.failedDetails += try addCopy(of: entry) ? 0 : 1 }
+            for entry in plan.details where !current.exists(entry) { result.failedDetails += try addCopy(of: entry) ? 0 : 1 }
         }
         return result
     }
@@ -252,16 +267,27 @@ struct LibraryRestore: Sendable {
         defer { try? FileManager.default.removeItem(at: partial) }
         do {
             guard try BackupFolder.copy(copy, to: partial).sha256 == entry.sha256 else { return false }
-        } catch is BackupSourceError { return false }
+        } catch is BackupSourceError {
+            try requireSource()
+            return false
+        }
         guard ICloudFile.entryURL(for: target) == nil else { return true }
         try FileManager.default.moveItem(at: partial, to: target)
         return true
+    }
+
+    /// An unplugged drive isn't a damaged copy.
+    private func requireSource() throws {
+        guard FileManager.default.fileExists(atPath: source.indexFolder.path) else {
+            throw LibraryBackupError.locationUnavailable
+        }
     }
 
     /// Goes last, because the apps show an item as soon as its sidecar is there.
     private func addSidecar(of item: RestorePlan.Item, spaceIDs: Set<String>) throws {
         guard let url = source.url(of: item.sidecar), let data = try? Data(contentsOf: url),
               var json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            try requireSource()
             throw LibraryBackupError.unreadableBackup
         }
         // Not Spaces that are gone and stay gone.

@@ -156,16 +156,23 @@ external drive, and brings back what is missing. The Mac backs up daily while it
 - Originals are compared by size only, because they never change and iCloud changes their dates. One that is only in
   iCloud is downloaded, copied and made online-only again. After three failures in a row the rest wait for the next
   backup, and Settings says how many items are incomplete.
-- A library whose folders can't be read stops the backup. An unchanged library only updates `checkedAt`.
-- The latest backup of each day is kept for 30 days, and of each month for a year. Then copies that no remaining
-  backup lists are deleted, but never a file that Snapwell didn't list.
-- A lock file keeps two devices from using a folder at the same moment. It expires after 15 minutes.
+- A library whose folders can't be read stops the backup, also when that happens halfway. An unchanged library
+  only updates `checkedAt`.
+- Each run reads a thirtieth of the copies again, so damage is found within 30 daily backups and repaired while the
+  library still has the file.
+- Every backup of the last 30 days is kept, by `checkedAt`, then the latest and the fullest of each month for a
+  year, and always the last two. This is counted per device, because different libraries can share a folder. Copies
+  that no remaining backup lists are then deleted, but never a file that Snapwell didn't list.
+- A lock file keeps two devices from using a folder at the same moment. It is renewed while a backup runs and
+  expires after 15 minutes. A device that slept through that stops when another one has taken over.
 - `LibraryRestore` only adds. An item is missing when its original or readable sidecar is. An item that is still
   there keeps its current details, also when the backup has other ones. Copies are checked before they are used,
   and an item's sidecar goes last. A restored Space also gets back the items that are still in the library.
   Spaces and memberships go through `SidecarWriteService`, so they wait for iCloud like other edits.
-- On a new device, iCloud may not have listed the library yet, and everything looks missing. The restore sheet warns
-  about that when the library is in iCloud and has none of the backup's items.
+- On a new device the library's folders may not list everything yet. `ICloudListing` asks iCloud which files exist,
+  and those are never restored over. In case it doesn't know yet either, the restore sheet asks people to wait when
+  more than half of the backup is missing.
+- The daily backup waits while a restore sheet is open.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while

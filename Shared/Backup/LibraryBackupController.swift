@@ -48,6 +48,8 @@ final class LibraryBackupController {
     @ObservationIgnored private let saveEdits: @MainActor () -> Void
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var schedule: Task<Void, Never>?
+    /// How many restore sheets are reading a backup. An automatic one could remove it meanwhile.
+    @ObservationIgnored private var openSources = 0
     @ObservationIgnored private weak var context: ModelContext?
 
     init(
@@ -192,7 +194,7 @@ final class LibraryBackupController {
 
     /// Whether the daily backup should run now.
     func isDue(now: Date = .now) -> Bool {
-        guard isAutomatic, hasLocation, !isBusy else { return false }
+        guard isAutomatic, hasLocation, !isBusy, openSources == 0 else { return false }
         // Less than a day, so that it doesn't move later every day.
         return lastBackup.map { now.timeIntervalSince($0.checkedAt) > 20 * 3600 } ?? true
     }
@@ -233,16 +235,20 @@ final class LibraryBackupController {
         let folder: BackupFolder
         let backups: [BackupSummary]
         private var url: URL?
+        private let onClose: () -> Void
 
-        fileprivate init(url: URL, folder: BackupFolder, backups: [BackupSummary]) {
+        fileprivate init(url: URL, folder: BackupFolder, backups: [BackupSummary], onClose: @escaping () -> Void) {
             self.url = url
+            self.onClose = onClose
             self.folder = folder
             self.backups = backups
         }
 
         func close() {
-            url?.stopAccessingSecurityScopedResource()
-            url = nil
+            guard let url else { return }
+            url.stopAccessingSecurityScopedResource()
+            self.url = nil
+            onClose()
         }
     }
 
@@ -260,7 +266,8 @@ final class LibraryBackupController {
         do {
             let backups = try await Task.detached { try folder.summaries() }.value
             guard !backups.isEmpty else { throw LibraryBackupError.noBackups }
-            return Source(url: url, folder: folder, backups: backups)
+            openSources += 1
+            return Source(url: url, folder: folder, backups: backups) { [weak self] in self?.openSources -= 1 }
         } catch {
             url.stopAccessingSecurityScopedResource()
             throw error

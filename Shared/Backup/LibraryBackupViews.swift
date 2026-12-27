@@ -188,6 +188,14 @@ struct RestoreBackupView: View {
     @State private var message: String?
     @State private var result: RestoreResult?
     @State private var restoring: Task<Void, Never>?
+    @State private var isClosed = false
+    /// Goes up to look again at what is missing.
+    @State private var revision = 0
+
+    private struct PlanRequest: Equatable {
+        let backupID: String?
+        let revision: Int
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -206,8 +214,9 @@ struct RestoreBackupView: View {
         .task {
             if controller.hasLocation { await open(nil) }
         }
-        .task(id: backupID) { await loadPlan() }
+        .task(id: PlanRequest(backupID: backupID, revision: revision)) { await loadPlan() }
         .onDisappear {
+            isClosed = true
             restoring?.cancel()
             source?.close()
         }
@@ -250,9 +259,9 @@ struct RestoreBackupView: View {
                 )
             } description: {
                 if result.failedItems > 0 {
-                    Text("\(BackupDate.count(result.failedItems, "item")) couldn’t be restored, because the copy is damaged. Try an earlier backup.")
+                    Text("\(BackupDate.count(result.failedItems, "item")) couldn’t be restored, because the copy is damaged.")
                 } else if result.failedDetails > 0 {
-                    Text("Some comments or layouts couldn’t be restored, because their copies are damaged. Try an earlier backup.")
+                    Text("Some comments or layouts couldn’t be restored, because their copies are damaged.")
                 }
             }
         } else if let message {
@@ -278,7 +287,7 @@ struct RestoreBackupView: View {
                 } description: {
                     Text(plan.damagedCount == 0
                          ? "Everything in this backup is in your library."
-                         : "\(BackupDate.count(plan.damagedCount, "missing item")) can’t be restored, because the copy is damaged. Try an earlier backup.")
+                         : "\(BackupDate.count(plan.damagedCount, "missing item")) can’t be restored, because the copy is damaged.")
                 }
             } else {
                 missing(plan)
@@ -292,9 +301,9 @@ struct RestoreBackupView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(summary(of: plan)).foregroundStyle(.secondary)
-                if controller.isLibraryInICloud, !plan.items.isEmpty, plan.items.count == plan.backup.itemCount {
+                if controller.isLibraryInICloud, plan.items.count > 1, plan.items.count * 2 > plan.backup.itemCount {
                     Label(
-                        "Your library looks empty. If it’s still arriving from iCloud, wait until it has.",
+                        "Much of this backup isn’t in your library. If your library is still arriving from iCloud, wait until it has.",
                         systemImage: "icloud.and.arrow.down"
                     )
                     .foregroundStyle(.orange)
@@ -401,6 +410,7 @@ struct RestoreBackupView: View {
         source = nil
         do {
             let opened = try await controller.openBackups(at: url)
+            guard !isClosed else { return opened.close() }
             source = opened
             backupID = opened.backups.first?.id
         } catch {
@@ -436,7 +446,7 @@ struct RestoreBackupView: View {
                 )
             } catch is CancellationError {
                 // Shows what is still missing.
-                await loadPlan()
+                revision += 1
             } catch {
                 message = error.localizedDescription
             }

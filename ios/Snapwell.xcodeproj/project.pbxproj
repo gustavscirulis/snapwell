@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		FBA3CDDECDE45EDCFECAA652 /* ICloudListing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42BAF4E3125B04D3FCE63D92 /* ICloudListing.swift */; };
 		511FDF735D449B0217D808F9 /* LibraryBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4180E3B3FC3FA0F5A8AAA981 /* LibraryBackupTests.swift */; };
 		752AE2BB562C6628E013054A /* LibraryBackupLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA239777AA2C28199A778622 /* LibraryBackupLibrary.swift */; };
 		973DC086EB6FABC9F8612086 /* LibraryBackupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 613A944E00919120CC12D16C /* LibraryBackupViews.swift */; };
@@ -178,6 +179,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		42BAF4E3125B04D3FCE63D92 /* ICloudListing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/Backup/ICloudListing.swift"; sourceTree = SOURCE_ROOT; };
 		4180E3B3FC3FA0F5A8AAA981 /* LibraryBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Tests/Compatibility/LibraryBackupTests.swift"; sourceTree = SOURCE_ROOT; };
 		CA239777AA2C28199A778622 /* LibraryBackupLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBackupLibrary.swift; sourceTree = "<group>"; };
 		613A944E00919120CC12D16C /* LibraryBackupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/Backup/LibraryBackupViews.swift"; sourceTree = SOURCE_ROOT; };
@@ -434,6 +436,7 @@
 				99C0DBB39A50D8E662302CD0 /* LibraryRestore.swift */,
 				985DD59BB5ED4579023E9079 /* LibraryBackup.swift */,
 				35230E5C4E7D0A1FC0D6F83A /* BackupFolder.swift */,
+				42BAF4E3125B04D3FCE63D92 /* ICloudListing.swift */,
 				6ED452A29B884883A45B60E7 /* GIFPlayback.swift */,
 				5875091A20D24EAD9201493B /* GridColumnPreferences.swift */,
 				A90000000000000000000001 /* LocalMigrationIntegrationTests.swift */,
@@ -883,6 +886,7 @@
 				260206C1D58BD783697B19F1 /* LibraryRestore.swift in Sources */,
 				8C222B1F154844A27CE85682 /* LibraryBackup.swift in Sources */,
 				73D7903EAB29CFF0155BA5DB /* BackupFolder.swift in Sources */,
+				FBA3CDDECDE45EDCFECAA652 /* ICloudListing.swift in Sources */,
 				C29F1BF114AA41F9988C8B2D /* GIFPlayback.swift in Sources */,
 				533B86F8A8B549F88D71480E /* GridColumnPreferences.swift in Sources */,
 				812A579F434C4546A932F090 /* EmbeddedVideoMetadata.swift in Sources */,

@@ -43,7 +43,18 @@ struct LibraryBackup: Sendable {
             try destination.prepare()
             try destination.lock(owner: owner, now: .now)
         } catch { throw Self.readable(error) }
-        defer { destination.unlock() }
+        // Downloading or copying one long video can outlast the lock.
+        let renewing = Task { [destination, owner] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                if !Task.isCancelled { try? destination.lock(owner: owner, now: .now) }
+            }
+        }
+        defer {
+            renewing.cancel()
+            destination.unlock(owner: owner)
+        }
+        destination.removePartialCopies()
         do {
             return try await copy(files, now: now, progress: progress)
         } catch { throw Self.readable(error) }
@@ -52,10 +63,13 @@ struct LibraryBackup: Sendable {
     private func copy(
         _ files: [LibraryFile], now: Date, progress: @Sendable (LibraryBackupProgress) -> Void
     ) async throws -> BackupSummary {
-        let previous = try destination.summaries().first
+        let backups = try destination.summaries()
+        let previous = backups.first { $0.owner == owner }
         let previousEntries = previous.flatMap { try? destination.entries(of: $0) } ?? []
+        // Another device's backup may already have the same files.
+        let newestEntries = backups.first.flatMap { $0 == previous ? nil : try? destination.entries(of: $0) } ?? []
         var known: [String: BackupEntry] = [:]
-        for entry in previousEntries + destination.unfinishedEntries() { known[entry.path] = entry }
+        for entry in newestEntries + previousEntries + destination.unfinishedEntries() { known[entry.path] = entry }
 
         var entries: [BackupEntry] = []
         var incomplete = Set<String>()
@@ -78,9 +92,9 @@ struct LibraryBackup: Sendable {
             for file in files {
                 try Task.checkCancellation()
                 let saved = known[file.path]
-                if let saved, file.matches(saved), destination.holds(saved) {
+                if let saved, file.matches(saved), try destination.holdsIntact(saved, now: now) {
                     entries.append(saved)
-                } else if let entry = try await save(file, failedDownloads: &failedDownloads) {
+                } else if let entry = try await save(file, replacing: saved, failedDownloads: &failedDownloads) {
                     entries.append(entry)
                 } else if file.stillExists {
                     // An earlier copy is better than none, but the item doesn't count as backed up.
@@ -94,6 +108,11 @@ struct LibraryBackup: Sendable {
                     try destination.lock(owner: owner, now: .now)
                 }
             }
+            // A library that disappeared meanwhile, for example after signing out of iCloud, must not
+            // look like one whose items were deleted.
+            _ = try LibraryFile.all(in: library, access: access)
+            // Another device may have taken over while this one was asleep.
+            try destination.lock(owner: owner, now: .now)
         } catch {
             saveProgress()
             throw error
@@ -114,7 +133,7 @@ struct LibraryBackup: Sendable {
             return previous
         }
         let summary = BackupSummary(
-            id: Self.name(for: now), createdAt: now, checkedAt: now, device: device,
+            id: Self.name(for: now), createdAt: now, checkedAt: now, device: device, owner: owner,
             itemCount: items.count, spaceCount: spaces, incompleteCount: incomplete.count
         )
         try destination.save(summary, entries: entries)
@@ -125,7 +144,8 @@ struct LibraryBackup: Sendable {
     }
 
     /// Returns nil when the library file can't be read now.
-    private func save(_ file: LibraryFile, failedDownloads: inout Int) async throws -> BackupEntry? {
+    /// `earlier` is the last known copy, which is missing, damaged or older.
+    private func save(_ file: LibraryFile, replacing earlier: BackupEntry?, failedDownloads: inout Int) async throws -> BackupEntry? {
         var wasOnlineOnly = false
         if access.state(file.url) == .downloading {
             // Thumbnails can be made again.
@@ -143,7 +163,7 @@ struct LibraryBackup: Sendable {
 
         let folder = file.folder.isEmpty ? destination.root : destination.root.appendingPathComponent(file.folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let partial = folder.appendingPathComponent(".copying-\(UUID().uuidString)")
+        let partial = folder.appendingPathComponent(BackupFolder.partialPrefix + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: partial) }
         // Before reading, so that an edit meanwhile is noticed the next time.
         let modified = file.currentModified
@@ -155,6 +175,14 @@ struct LibraryBackup: Sendable {
             return nil
         }
 
+        if let earlier, earlier.sha256 == copy.sha256, earlier.size == copy.size, let target = destination.url(of: earlier) {
+            // The same contents, so replacing a lost or damaged copy repairs every backup that has it.
+            if try !destination.holds(earlier) || BackupFolder.checksum(of: target) != earlier.sha256 {
+                try? FileManager.default.removeItem(at: target)
+                try FileManager.default.moveItem(at: partial, to: target)
+            }
+            return BackupEntry(path: file.path, stored: earlier.stored, size: copy.size, modified: modified, sha256: copy.sha256)
+        }
         for stored in [file.path, file.path(marked: String(copy.sha256.prefix(12)))] {
             let target = destination.root.appendingPathComponent(stored)
             if FileManager.default.fileExists(atPath: target.path) {
@@ -235,7 +263,8 @@ struct LibraryFile: Sendable {
             }
         }
         // Items without any originals mean that the folder is missing or hasn't arrived.
-        if files.contains(where: { $0.folder == "metadata" }), !files.contains(where: { $0.folder == "images" }) {
+        // The other way round, the items' details are missing.
+        if files.contains(where: { $0.folder == "metadata" }) != files.contains(where: { $0.folder == "images" }) {
             throw LibraryBackupError.libraryUnavailable
         }
         return files
