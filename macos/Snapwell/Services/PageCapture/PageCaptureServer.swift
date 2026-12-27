@@ -39,7 +39,7 @@ final class PageCaptureServer {
     /// Starts or stops to match the setting. Safe to call again.
     func update() {
         access.refresh()
-        guard folder != nil, PageCapture.isAvailable, access.isOn else {
+        guard folder != nil, access.isOn else {
             listener?.cancel()
             listener = nil
             return

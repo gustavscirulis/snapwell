@@ -16,11 +16,6 @@ struct BrowserSettingsTab: View {
     private var status: String {
         let isAdding = access.addingUntil.map { $0 > .now } ?? false
         if access.isConnected, !isAdding { return "Ready. Click Snapwell in your browser's toolbar to save the whole page." }
-        #if DEBUG
-        if !PageCapture.isPublished {
-            return "Load the extension folder in your browser to finish."
-        }
-        #endif
         return "Click Add to Chrome on the page that opened to finish."
     }
 
@@ -75,8 +70,7 @@ struct BrowserSettingsTab: View {
     private func add(to browser: Browser) {
         run {
             try access.startAdding()
-            guard PageCapture.isPublished, let page = URL(
-                string: "https://chromewebstore.google.com/detail/\(PageCapture.storeExtensionID)") else { return }
+            guard let page = URL(string: PageCapture.storePage) else { return }
             NSWorkspace.shared.open(
                 [page], withApplicationAt: browser.app, configuration: NSWorkspace.OpenConfiguration())
         }
