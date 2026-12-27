@@ -18,11 +18,6 @@ struct SettingsView: View {
                     Label("Storage", systemImage: "externaldrive.connected.to.line.below")
                 }
 
-            LibraryBackupSettings(controller: .shared)
-                .tabItem {
-                    Label("Backup", systemImage: "clock.arrow.circlepath")
-                }
-
             MCPSettingsTab()
                 .tabItem {
                     Label("MCP", systemImage: "point.3.connected.trianglepath.dotted")
@@ -31,6 +26,11 @@ struct SettingsView: View {
             BrowserSettingsTab()
                 .tabItem {
                     Label("Extension", systemImage: "puzzlepiece.extension")
+                }
+
+            LibraryBackupSettings(controller: .shared)
+                .tabItem {
+                    Label("Backup", systemImage: "clock.arrow.circlepath")
                 }
 
             #if DEBUG
