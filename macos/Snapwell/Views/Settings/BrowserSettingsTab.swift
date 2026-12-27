@@ -22,14 +22,7 @@ struct BrowserSettingsTab: View {
     var body: some View {
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Save whole web pages")
-                        .font(.headline)
-                    Text("The Snapwell extension adds a button to your browser. Click it to save the full height of the page you're viewing, even on sites you're signed in to, together with its link.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
+                Text("Save full-page screenshots of websites with one click.")
             }
 
             Section("Browsers") {
