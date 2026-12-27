@@ -485,6 +485,19 @@ struct LibraryBackupTests {
         #expect(cloud.downloads == ["a.png"])
     }
 
+    @Test("An original that arrives while the backup is being stopped becomes online-only again")
+    func evictsAfterStopping() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let cloud = CloudFiles(onlineOnly: ["a.png"], unreachable: ["a.png"])
+        var access = cloud.access
+        access.patience = { _ in .seconds(60) }
+        access.download = { _ in withUnsafeCurrentTask { $0?.cancel() } }
+        let backup = fixture.backup(access: access)
+        await #expect(throws: CancellationError.self) { try await Task { try await backup.run() }.value }
+        #expect(cloud.evicted.first == "a.png")
+    }
+
     @Test("An original that can't be fetched is reported and added next time")
     func reportsUnreachableOriginals() async throws {
         let fixture = try fullLibrary()

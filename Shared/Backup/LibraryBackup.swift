@@ -166,18 +166,19 @@ struct LibraryBackup: Sendable {
         _ file: LibraryFile, replacing earlier: BackupEntry?, failedDownloads: inout Int, evictions: inout Evictions
     ) async throws -> BackupEntry? {
         var wasOnlineOnly = false
+        defer {
+            if wasOnlineOnly, file.folder == "images", !keepsOriginals { evictions.evict(file.url) }
+        }
         if access.state(file.url) == .downloading {
             // Thumbnails can be made again.
             guard file.folder != "thumbnails", failedDownloads < 3 else { return nil }
+            // Also when the backup is stopped while it waits, because the file may arrive just then.
+            wasOnlineOnly = true
             guard try await access.waitForDownload(file.url) else {
                 failedDownloads += 1
                 return nil
             }
             failedDownloads = 0
-            wasOnlineOnly = true
-        }
-        defer {
-            if wasOnlineOnly, file.folder == "images", !keepsOriginals { evictions.evict(file.url) }
         }
 
         let folder = file.folder.isEmpty ? destination.root : destination.root.appendingPathComponent(file.folder)

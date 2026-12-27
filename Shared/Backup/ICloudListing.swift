@@ -9,7 +9,8 @@ enum ICloudListing {
     static func paths(timeout: Duration = .seconds(30)) async -> Set<String>? {
         let query = NSMetadataQuery()
         query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
-        query.predicate = NSPredicate(format: "%K LIKE '*'", NSMetadataItemFSNameKey)
+        // Every file. `LIKE '*'` finds none on macOS 27.
+        query.predicate = NSPredicate(format: "%K != ''", NSMetadataItemFSNameKey)
         guard query.start() else { return nil }
         defer { query.stop() }
         let deadline = ContinuousClock.now + timeout
