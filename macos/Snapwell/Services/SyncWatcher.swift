@@ -398,7 +398,11 @@ final class SyncWatcher {
                 awaitingMediaIds.formIntersection(currentIds)
             }
             let arrivedMediaIds = awaitingMediaIds.filter { mediaFiles[$0]?.state == .downloaded }
-            let newIds = currentIds.subtracting(knownIds).union(arrivedMediaIds)
+            // Deleted and then put back between two syncs, for example by a restore. It looks changed,
+            // but the store doesn't have it any more.
+            let returnedIds = currentIds.intersection(knownIds).subtracting(persistedIds)
+                .filter { currentDates[$0] != knownDates[$0] }
+            let newIds = currentIds.subtracting(knownIds).union(arrivedMediaIds).union(returnedIds)
             var pendingIds = Set<String>()
             var missingMediaIds = Set<String>()
             // The sync index is always kept on this Mac, including files iCloud evicted later.

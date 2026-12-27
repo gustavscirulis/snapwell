@@ -294,7 +294,7 @@ struct RestoreBackupView: View {
                 if result.failedItems > 0 {
                     Text("\(BackupDate.count(result.failedItems, "item")) couldn’t be restored, because the copy is damaged.")
                 } else if result.failedDetails > 0 {
-                    Text("Some comments or layouts couldn’t be restored, because their copies are damaged.")
+                    Text("Some comments, layouts or places in Spaces couldn’t be restored, because their copies are damaged.")
                 }
             }
         } else if let message {

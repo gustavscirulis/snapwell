@@ -29,6 +29,8 @@ struct RestorePlan: Sendable {
     let damagedCount: Int
     /// The backup's list of Spaces is damaged, so missing Spaces can't be found.
     var hasDamagedSpaces = false
+    /// Items still in the library whose damaged description may have named a missing Space.
+    var unknownMemberships = 0
 
     var isEmpty: Bool { items.isEmpty && spaces.isEmpty && details.isEmpty }
 
@@ -93,10 +95,15 @@ struct LibraryRestore: Sendable {
         let savedSpaces = spacesEntry.flatMap(source.data(of:)).flatMap(SpaceListFile.decode)?.spaces
         let missing = (savedSpaces ?? []).filter { !library.spaceIDs.contains($0.id) }
         var members: [String: [String]] = [:]
+        var unknownMemberships = 0
         if !missing.isEmpty {
             let missingIDs = Set(missing.map(\.id))
             for (id, entry) in sidecars where media[id] != nil {
-                for space in read(entry, as: SidecarMetadata.self)?.normalizedSpaceIDs ?? [] where missingIDs.contains(space) {
+                guard let sidecar = read(entry, as: SidecarMetadata.self) else {
+                    if library.items.contains(id) { unknownMemberships += 1 }
+                    continue
+                }
+                for space in sidecar.normalizedSpaceIDs where missingIDs.contains(space) {
                     members[space, default: []].append(id)
                 }
             }
@@ -106,13 +113,13 @@ struct LibraryRestore: Sendable {
         let details = entries.filter { entry in
             !["", "images", "metadata", "thumbnails"].contains(entry.folder)
                 && !library.exists(entry) && Self.owners(of: entry).contains(where: known.contains)
-                && source.holds(entry)
         }
         return RestorePlan(
             backup: backup, items: items,
             spaces: missing.map { RestorePlan.MissingSpace(space: $0, itemIDs: (members[$0.id] ?? []).sorted()) },
             details: details, damagedCount: damaged,
-            hasDamagedSpaces: spacesEntry != nil && savedSpaces == nil, entries: entries
+            hasDamagedSpaces: spacesEntry != nil && savedSpaces == nil, unknownMemberships: unknownMemberships,
+            entries: entries
         )
     }
 
@@ -226,6 +233,7 @@ struct LibraryRestore: Sendable {
         // Spaces come before items, so that items find them when the apps read the files. A Space that
         // is back doesn't count as missing the next time, so everything else that belongs to it goes first.
         if !spaces.isEmpty {
+            result.failedDetails += plan.unknownMemberships
             var memberships: [SidecarWriteService.RestoredMembership] = []
             for space in spaces {
                 try Task.checkCancellation()
@@ -254,10 +262,14 @@ struct LibraryRestore: Sendable {
         for item in items {
             try Task.checkCancellation()
             do {
+                // Before anything is added, so that a damaged one leaves no original without details.
+                let sidecar = try restoredSidecar(of: item, spaceIDs: keptSpaces)
                 for entry in detailsByOwner[item.id] ?? [] { result.failedDetails += try addCopy(of: entry) ? 0 : 1 }
                 guard try addCopy(of: item.media) else { throw LibraryBackupError.unreadableBackup }
                 if let thumbnail = item.thumbnail, !current.exists(thumbnail) { _ = try addCopy(of: thumbnail) }
-                try addSidecar(of: item, spaceIDs: keptSpaces)
+                // Goes last, because the apps show an item as soon as its sidecar is there.
+                try SidecarWriteService.restoreSidecar(
+                    sidecar, id: item.id, rootURL: library, isUsingiCloud: isUsingiCloud)
                 result.restoredItems += 1
             } catch let error where error is BackupSourceError || error as? LibraryBackupError == .unreadableBackup {
                 print("[Restore] Couldn't restore \(item.id): \(error)")
@@ -317,8 +329,7 @@ struct LibraryRestore: Sendable {
         }
     }
 
-    /// Goes last, because the apps show an item as soon as its sidecar is there.
-    private func addSidecar(of item: RestorePlan.Item, spaceIDs: Set<String>) throws {
+    private func restoredSidecar(of item: RestorePlan.Item, spaceIDs: Set<String>) throws -> [String: Any] {
         guard let data = source.data(of: item.sidecar),
               var json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             try requireSource()
@@ -327,7 +338,7 @@ struct LibraryRestore: Sendable {
         // Not Spaces that are gone and stay gone.
         if let ids = json["spaceIds"] as? [String] { json["spaceIds"] = ids.filter(spaceIDs.contains) }
         if let id = json["spaceId"] as? String, !spaceIDs.contains(id) { json["spaceId"] = nil }
-        try SidecarWriteService.restoreSidecar(json, id: item.id, rootURL: library, isUsingiCloud: isUsingiCloud)
+        return json
     }
 
     /// A list that can't be read would block every edit of Spaces. It is kept under another name.

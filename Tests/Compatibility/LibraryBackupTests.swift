@@ -264,6 +264,21 @@ struct LibraryBackupTests {
         #expect(plan.spaces.isEmpty)
     }
 
+    @Test("A place in a Space that can't be read is reported")
+    func reportsUnknownMemberships() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        try fixture.write("{ broken", to: "metadata/a.json", in: fixture.backups.root)
+        try fixture.addItem("a")
+        try fixture.addItem("b", spaces: ["hall"])
+        try fixture.writeSpaces(["hall"])
+        let result = try await fixture.restoreAll(summary)
+        #expect(result.failedDetails == 1)
+        #expect(fixture.json("metadata/b.json")?["spaceIds"] as? [String] == ["hall", "kitchen"])
+        #expect(fixture.json("metadata/a.json")?["spaceIds"] as? [String] == [])
+    }
+
     /// A Space that is back isn't missing the next time, so an interruption must not leave it without its items.
     @Test("A Space comes back whole, even when the restore stops", arguments: [0, 1])
     func restoresWholeSpaces(stopAfter: Int) async throws {
