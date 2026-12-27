@@ -106,6 +106,30 @@ final class SnapwellUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'media-'")).firstMatch.waitForExistence(timeout: 30))
     }
 
+    func testAddingAnImageAgainOffersToRemoveTheNewOne() {
+        launch("empty")
+        waitForCount(0)
+        let add = app.buttons["automation-import"]
+        let removeNew = app.buttons["duplicate-remove-new"]
+        #if os(macOS)
+        add.click()
+        waitForCount(1)
+        add.click()
+        waitForCount(2)
+        XCTAssertTrue(removeNew.waitForExistence(timeout: 30))
+        removeNew.click()
+        #else
+        add.tap()
+        waitForCount(1)
+        add.tap()
+        waitForCount(2)
+        XCTAssertTrue(removeNew.waitForExistence(timeout: 30))
+        removeNew.tap()
+        #endif
+        waitForCount(1)
+        XCTAssertFalse(removeNew.exists)
+    }
+
     #if os(iOS)
     func testMissingLibraryShowsRecoveryAndRetriesAfterFolderReturns() {
         launch("library", extraArguments: ["--snapwell-test-library-recovery", "1"])

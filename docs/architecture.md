@@ -11,7 +11,6 @@ All apps read/write the same structure. iOS syncs via iCloud.
 ├── thumbnails/ (generated: {id}.jpg)
 ├── spaces.json (space definitions + guidance config)
 ├── canvas/     (canvas layouts: {spaceId}.json)
-├── duplicates/ (what was kept and removed among duplicates: {decisionId}.json)
 ├── .trash/     (auto-emptied after 30 days)
 └── queue/      (drop folder, imported by the Mac app)
 ```
@@ -143,21 +142,23 @@ held picture's menu opens when it is let go without moving, because an open menu
 view also turns off swiping back while the canvas is on screen. Tidy Up, Undo and Show All float at the
 bottom.
 
-**Duplicates**: `Shared/Duplicates` finds versions of the same picture on both platforms. It isn't shown in the
-apps yet.
+**Duplicates**: when something is added on this device, `DuplicateCheck` in `Shared/Duplicates` looks for it among
+the items the library already had, and `DuplicateNotice` tells the user. Items that arrive through sync aren't
+checked, and the library isn't searched for older duplicates.
 
-- `DuplicateFinder` only suggests. It compares each item with the 12 that look most alike by `ImageLook.print`, in
-  the background, and keeps the results in Caches. Files with the same size are also compared by content. It never
-  starts a download, so an online-only original can still match by its thumbnail, but not as an exact copy.
+- The Mac's `ImportService` and the iPhone's `MainView` pass on the IDs of added items, including those from the
+  share sheet, the import folder, the browser extension and AI apps.
+- It first compares the content of files with the same size, then compares the item with the 12 that look most
+  alike by `ImageLook.print`. It never starts a download, so an online-only original can still match by its
+  thumbnail, but not as an exact copy. `ImageLooks` therefore measures every item, not only described ones.
 - `DuplicateMatcher` slides one thumbnail over the other at many sizes, then compares the detail where it fits
   best. The same subject, style or layout isn't enough, but one small edited area, such as a label, is allowed.
   Its limits come from trials with altered pictures and a real library.
 - Images, GIFs and videos are never mixed. Videos must also have the same length. An item hidden from All Media
-  is only grouped with items of the same hidden Space, so that keeping one never hides or reveals anything.
-- `DuplicateRemoval` first gives the kept version the Spaces and link of the others, and then moves those to the
-  trash. It does nothing when no version is kept or a kept original is gone.
-- Each decision is a file in `duplicates/` that never changes, so devices can't overwrite each other's. Its
-  versions aren't suggested together again, but a new version is.
+  only matches items of the same hidden Space, so that the notice never hides or reveals anything.
+- The new item is always added. Remove New first gives the old one its Spaces and link through
+  `DuplicateRemoval`, then moves only the new one to the trash. It does nothing when the old original is gone.
+  Undo and Redo include what the old one took over.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while

@@ -116,69 +116,23 @@ struct DuplicateTests {
         #expect(DuplicateMatcher.match(screen(4), screen(4)) != nil)
     }
 
-    // MARK: - Groups
-
-    private let whole = DuplicateMatch(part: .neither, area: CGRect(x: 0, y: 0, width: 1, height: 1))
-
-    private func groups(
-        _ items: [DuplicateItem], _ matches: [DuplicatePair: DuplicateMatch], contents: [String: String] = [:],
-        settled: Set<DuplicatePair> = []
-    ) -> [DuplicateGroup] {
-        DuplicateGroup.make(
-            items: Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) }), matches: matches, contents: contents,
-            settled: settled)
-    }
-
-    @Test("The largest version is suggested, and the others say how they differ")
-    func suggestsLargest() throws {
-        let part = DuplicateMatch(part: .first, area: CGRect(x: 0, y: 0, width: 0.5, height: 1))
-        let result = groups(
-            [.init(id: "a", width: 100, height: 200), .init(id: "b", width: 200, height: 200),
-             .init(id: "c", width: 50, height: 50), .init(id: "alone", width: 9, height: 9)],
-            [DuplicatePair("a", "b"): part, DuplicatePair("c", "b"): whole])
-        #expect(result.count == 1)
-        let versions = try #require(result.first).versions
-        #expect(versions.map(\.id) == ["b", "a", "c"])
-        #expect(versions.map(\.difference) == [.suggested, .cropped, .smaller])
-        #expect(result.first?.isExact == false)
-    }
-
-    @Test("Identical files are exact, and the oldest is suggested")
-    func exactCopies() {
-        let result = groups(
-            [.init(id: "new", width: 10, height: 10, createdAt: .now), .init(id: "old", width: 10, height: 10)],
-            [:], contents: ["new": "x", "old": "x"])
-        #expect(result.first?.isExact == true)
-        #expect(result.first?.versions.map(\.id) == ["old", "new"])
-    }
-
-    @Test("A decision isn't suggested again, but a new version is")
-    func settledPairs() {
-        let items = ["a", "b", "c"].map { DuplicateItem(id: $0, width: 10, height: 10) }
-        let decision = DuplicateDecision(kept: ["a", "b"])
-        let first = [DuplicatePair("a", "b"): whole]
-        #expect(groups(items, first, settled: decision.settledPairs).isEmpty)
-        #expect(groups(items, first, contents: ["a": "x", "b": "x"], settled: decision.settledPairs).isEmpty)
-        let result = groups(items, first.merging([DuplicatePair("b", "c"): whole]) { $1 }, settled: decision.settledPairs)
-        #expect(result.first?.versions.map(\.id) == ["b", "c"])
-    }
-
-    @Test("Hidden items, GIFs and videos of another length aren't mixed")
+    @Test("Hidden items, GIFs and videos of another length don't stand for each other")
     func keepsApart() {
-        let image = DuplicateItem(id: "a", width: 10, height: 10)
-        let hidden = DuplicateItem(id: "b", width: 10, height: 10, hiddenSpaceIDs: ["private"])
-        #expect(!image.canBeGrouped(with: hidden))
-        #expect(hidden.canBeGrouped(with: .init(id: "c", width: 10, height: 10, hiddenSpaceIDs: ["private", "other"])))
-        #expect(!hidden.canBeGrouped(with: .init(id: "c", width: 10, height: 10, hiddenSpaceIDs: ["other"])))
-        #expect(!image.canBeGrouped(with: .init(id: "c", kind: .gif, width: 10, height: 10)))
-        let video = DuplicateItem(id: "v", kind: .video, width: 10, height: 10, duration: 8)
-        #expect(video.canBeGrouped(with: .init(id: "w", kind: .video, width: 5, height: 5, duration: 8.2)))
-        #expect(!video.canBeGrouped(with: .init(id: "w", kind: .video, width: 5, height: 5, duration: 20)))
+        let image = DuplicateItem(id: "a")
+        let hidden = DuplicateItem(id: "b", hiddenSpaceIDs: ["private"])
+        #expect(!image.canReplace(hidden))
+        #expect(!hidden.canReplace(image))
+        #expect(hidden.canReplace(.init(id: "c", hiddenSpaceIDs: ["private", "other"])))
+        #expect(!hidden.canReplace(.init(id: "c", hiddenSpaceIDs: ["other"])))
+        #expect(!image.canReplace(.init(id: "c", kind: .gif)))
+        let video = DuplicateItem(id: "v", kind: .video, duration: 8)
+        #expect(video.canReplace(.init(id: "w", kind: .video, duration: 8.2)))
+        #expect(!video.canReplace(.init(id: "w", kind: .video, duration: 20)))
     }
 
     // MARK: - Files
 
-    private func library() throws -> URL {
+    private func folder() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("SnapwellTests/\(UUID().uuidString)")
         for folder in ["images", "metadata", "thumbnails", ".trash/images"] {
             try FileManager.default.createDirectory(
@@ -198,72 +152,13 @@ struct DuplicateTests {
         #expect(CGImageDestinationFinalize(destination))
     }
 
-    @Test("Finds copies and crops in a library, and remembers them")
-    func finds() async throws {
-        let root = try library()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let original = picture(3)
-        let images = [
-            "original": original, "crop": crop(original, CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)),
-            "copy-1": picture(5), "copy-2": picture(5), "other": picture(6),
-        ]
-        var looks: [String: ImageLook] = [:]
-        for (id, image) in images {
-            try save(image, to: root.appendingPathComponent("images/\(id).png"))
-            let thumbnail = root.appendingPathComponent("thumbnails/\(id).jpg")
-            try save(image, to: thumbnail)
-            let source = try #require(CGImageSourceCreateWithURL(thumbnail as CFURL, nil))
-            looks[id] = ImageLook(
-                print: [1, 0], image: try #require(CGImageSourceCreateImageAtIndex(source, 0, nil)),
-                thumbnailDate: try #require(ICloudFile.modificationDate(of: thumbnail)))
-        }
-        let items = images.map { DuplicateItem(id: $0, width: $1.width, height: $1.height) }
-        let cache = root.appendingPathComponent("cache.plist")
-        func update(_ finder: DuplicateFinder, thumbnails: String) async {
-            await finder.update(
-                items: items, looks: looks, thumbnails: root.appendingPathComponent(thumbnails),
-                originals: root.appendingPathComponent("images"))
-        }
-        let expected: Set<Set<String>> = [["original", "crop"], ["copy-1", "copy-2"]]
-        let finder = DuplicateFinder(fileURL: cache)
-        await update(finder, thumbnails: "thumbnails")
-        #expect(Set(finder.groups.map { Set($0.versions.map(\.id)) }) == expected)
-        #expect(finder.groups.filter(\.isExact).count == 1)
-
-        // Nothing is compared again, so it also works without the thumbnails.
-        let next = DuplicateFinder(fileURL: cache)
-        await update(next, thumbnails: "missing")
-        #expect(Set(next.groups.map { Set($0.versions.map(\.id)) }) == expected)
-    }
-
-    @Test("Decisions are saved one by one, and wait for iCloud")
-    func decisionFiles() throws {
-        let root = try library()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let requests = DownloadRequests()
-        let files = DuplicateDecisionFiles(root: root, isUsingiCloud: true, downloadRequester: requests)
-        #expect(files.readAll() == [])
-        let decision = DuplicateDecision(id: "one", decidedAt: Date(timeIntervalSince1970: 1_000), kept: ["a"], removed: ["b"])
-        try DuplicateDecisionFiles(root: root, isUsingiCloud: false).write(decision)
-        #expect(DuplicateDecisionFiles(root: root, isUsingiCloud: false).readAll() == [decision])
-
-        try Data().write(to: root.appendingPathComponent("duplicates/.two.json.icloud"))
-        _ = files.readAll()
-        #expect(requests.names.contains("two.json"))
-
-        try files.remove("two")
-        try files.remove("one")
-        #expect(files.readAll() == [])
-        #expect(DuplicateDecisionFiles(root: root.appendingPathComponent("gone"), isUsingiCloud: false).readAll() == nil)
-    }
-
-    // MARK: - Removing
-
     private struct Library {
         let root: URL
         let context: ModelContext
-        let items: [String: MediaItem]
-        let group: DuplicateGroup
+
+        var folders: DuplicateCheck.Folders {
+            .init(originals: root.appendingPathComponent("images"), thumbnails: root.appendingPathComponent("thumbnails"))
+        }
 
         func sidecar(_ id: String) throws -> [String: Any] {
             let data = try Data(contentsOf: root.appendingPathComponent("metadata/\(id).json"))
@@ -271,108 +166,143 @@ struct DuplicateTests {
         }
 
         @MainActor
-        func trash(_ item: MediaItem) throws {
-            try FileManager.default.moveItem(
-                at: root.appendingPathComponent("images/\(item.filename)"),
-                to: root.appendingPathComponent(".trash/images/\(item.filename)"))
-        }
-
-        @MainActor
-        func remove(keeping kept: Set<String>) throws -> DuplicateRemoval.Outcome {
-            try DuplicateRemoval.remove(
-                from: group, keeping: kept, items: items, context: context, rootURL: root, isUsingiCloud: false,
-                trash: trash)
+        func item(_ id: String) throws -> MediaItem {
+            try #require(try context.fetch(FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == id })).first)
         }
     }
 
-    /// `large` is in Rooms. `small` is in Rooms and Hallway and has a link.
-    private func duplicates() throws -> Library {
-        let root = try library()
+    private func makeLibrary(_ images: [(String, GrayImage)] = []) throws -> Library {
         let schema = Schema([MediaItem.self, Space.self, AnalysisResult.self])
         let context = ModelContext(try ModelContainer(
             for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]))
-        let rooms = Space(name: "Rooms", order: 0), hallway = Space(name: "Hallway", order: 1)
-        context.insert(rooms)
-        context.insert(hallway)
-        var items: [String: MediaItem] = [:]
-        for (id, side, spaces) in [("large", 200, [rooms]), ("small", 100, [rooms, hallway])] {
-            let item = MediaItem(id: id, mediaType: .image, filename: "\(id).png", width: side, height: side)
-            context.insert(item)
-            item.setMembership(spaces)
-            items[id] = item
-            try Data("image".utf8).write(to: root.appendingPathComponent("images/\(id).png"))
+        let root = try folder()
+        for (id, image) in images {
+            try save(image, to: root.appendingPathComponent("images/\(id).png"))
+            try save(image, to: root.appendingPathComponent("thumbnails/\(id).jpg"))
+            context.insert(MediaItem(
+                id: id, mediaType: .image, filename: "\(id).png", width: image.width, height: image.height))
         }
-        items["small"]?.sourceURL = "https://example.com/picture"
         try context.save()
-        for id in ["large", "small"] {
+        return Library(root: root, context: context)
+    }
+
+    @Test("Added copies and crops are found, and other pictures aren't")
+    func findsAdded() async throws {
+        let original = picture(3)
+        let library = try makeLibrary([
+            ("original", original), ("other", picture(5)), ("new-copy", original),
+            ("new-crop", crop(original, CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8))),
+            ("new-other", picture(6)), ("new-other-copy", picture(6)),
+        ])
+        defer { try? FileManager.default.removeItem(at: library.root) }
+        let check = DuplicateCheck(looks: ImageLooks(fileURL: nil, makePrint: { _ in [1, 0] }))
+        let added = ["new-copy", "new-crop", "new-other", "new-other-copy"]
+        await check.check(added, in: library.context, folders: library.folders)?.value
+
+        let found = Dictionary(uniqueKeysWithValues: check.matches.map { ($0.newID, $0) })
+        #expect(found["new-copy"] == .init(newID: "new-copy", existingID: "original", isExact: true))
+        #expect(found["new-crop"] == .init(newID: "new-crop", existingID: "original", isExact: false))
+        // Two copies that were added together, of which the first is new to the library.
+        #expect(found["new-other"] == nil)
+        #expect(found["new-other-copy"] == .init(newID: "new-other-copy", existingID: "new-other", isExact: true))
+
+        check.dismiss()
+        await check.check(["other"], in: library.context, folders: library.folders)?.value
+        #expect(check.matches.isEmpty)
+    }
+
+    @Test("Exact copies are found when the look can't be measured")
+    func findsWithoutVision() async throws {
+        let library = try makeLibrary([("original", picture(3)), ("new", picture(3))])
+        defer { try? FileManager.default.removeItem(at: library.root) }
+        let check = DuplicateCheck(looks: ImageLooks(fileURL: nil, makePrint: { _ in throw CocoaError(.featureUnsupported) }))
+        await check.check(["new"], in: library.context, folders: library.folders)?.value
+        #expect(check.matches == [.init(newID: "new", existingID: "original", isExact: true)])
+    }
+
+    @Test("The notice says how many, and only calls identical files the same")
+    func noticeTitles() {
+        let exact = DuplicateCheck.Match(newID: "a", existingID: "b", isExact: true)
+        let similar = DuplicateCheck.Match(newID: "c", existingID: "d", isExact: false)
+        #expect(DuplicateNotice.title(for: [exact]) == "Already in your library")
+        #expect(DuplicateNotice.title(for: [similar]) == "Similar to one in your library")
+        #expect(DuplicateNotice.title(for: [exact, exact]) == "2 already in your library")
+        #expect(DuplicateNotice.title(for: [exact, similar]) == "2 similar to ones in your library")
+    }
+
+    // MARK: - Removing
+
+    /// `old` is in Rooms. `new` is in Rooms and Hallway and has a link.
+    private func duplicates() throws -> Library {
+        let library = try makeLibrary([("old", picture(1)), ("new", picture(1))])
+        let rooms = Space(name: "Rooms", order: 0), hallway = Space(name: "Hallway", order: 1)
+        library.context.insert(rooms)
+        library.context.insert(hallway)
+        try library.item("old").setMembership([rooms])
+        try library.item("new").setMembership([rooms, hallway])
+        try library.item("new").sourceURL = "https://example.com/picture"
+        try library.context.save()
+        for id in ["old", "new"] {
             // An unknown field from another version must stay.
             let json: [String: Any] = [
                 "id": id, "type": "image", "width": 1, "height": 1, "createdAt": "2026-01-01T00:00:00Z", "future": "kept",
-                "spaceIds": items[id]!.orderedSpaceIDs,
+                "spaceIds": try library.item(id).orderedSpaceIDs,
             ]
             try JSONSerialization.data(withJSONObject: json)
-                .write(to: root.appendingPathComponent("metadata/\(id).json"))
+                .write(to: library.root.appendingPathComponent("metadata/\(id).json"))
         }
-        let group = try #require(groups(
-            items.values.map(DuplicateItem.init), [DuplicatePair("large", "small"): whole]).first)
-        return Library(root: root, context: context, items: items, group: group)
+        return library
     }
 
-    @Test("The kept version takes over Spaces and the link, and Undo takes them back")
+    private func takeOver(in library: Library) throws -> DuplicateRemoval.Takeover {
+        try DuplicateRemoval.takeOver(
+            from: library.item("new"), by: library.item("old"), context: library.context, rootURL: library.root,
+            isUsingiCloud: false)
+    }
+
+    @Test("The old one takes over Spaces and the link, and Undo takes them back")
     func takesOver() throws {
         let library = try duplicates()
         defer { try? FileManager.default.removeItem(at: library.root) }
-        let large = try #require(library.items["large"])
-        let hallway = try #require(library.items["small"]?.orderedSpaces.last?.id)
+        let old = try library.item("old")
+        let hallway = try #require(library.item("new").orderedSpaces.last?.id)
 
-        let outcome = try library.remove(keeping: ["large"])
-        #expect(outcome.addedSpaceIDs == [hallway])
-        #expect(outcome.addedLink)
-        #expect(outcome.removedIDs == ["small"])
-        #expect(large.orderedSpaces.map(\.name) == ["Rooms", "Hallway"])
-        #expect(try library.context.fetchCount(FetchDescriptor<MediaItem>()) == 1)
-        var json = try library.sidecar("large")
+        let takeover = try takeOver(in: library)
+        #expect(takeover == .init(existingID: "old", addedSpaceIDs: [hallway], addedLink: true))
+        #expect(old.orderedSpaces.map(\.name) == ["Rooms", "Hallway"])
+        #expect(try library.item("new").orderedSpaces.map(\.name) == ["Rooms", "Hallway"])
+        var json = try library.sidecar("old")
         #expect((json["spaceIds"] as? [String])?.contains(hallway) == true)
         #expect(json["sourceURL"] as? String == "https://example.com/picture")
         #expect(json["future"] as? String == "kept")
-        #expect(FileManager.default.fileExists(atPath: library.root.appendingPathComponent(".trash/images/small.png").path))
 
-        DuplicateRemoval.undoTakeover(
-            outcome, receiver: large, context: library.context, rootURL: library.root, isUsingiCloud: false)
-        #expect(large.orderedSpaces.map(\.name) == ["Rooms"])
-        #expect(large.sourceURL == nil)
-        json = try library.sidecar("large")
+        DuplicateRemoval.undo(
+            takeover, on: old, context: library.context, rootURL: library.root, isUsingiCloud: false)
+        #expect(old.orderedSpaces.map(\.name) == ["Rooms"])
+        #expect(old.sourceURL == nil)
+        json = try library.sidecar("old")
         #expect((json["spaceIds"] as? [String])?.contains(hallway) == false)
         #expect(json["sourceURL"] == nil)
     }
 
-    @Test("Nothing is removed without a kept version whose original exists")
-    func neverRemovesTheLast() throws {
+    @Test("The new one can't be replaced when the old one is gone or was hidden")
+    func refusesWithoutOld() throws {
         let library = try duplicates()
         defer { try? FileManager.default.removeItem(at: library.root) }
-        #expect(throws: DuplicateRemoval.Failure.nothingKept) { try library.remove(keeping: []) }
-        try FileManager.default.removeItem(at: library.root.appendingPathComponent("images/large.png"))
-        #expect(throws: DuplicateRemoval.Failure.keptVersionMissing) { try library.remove(keeping: ["large"]) }
-        #expect(try library.context.fetchCount(FetchDescriptor<MediaItem>()) == 2)
-        #expect(FileManager.default.fileExists(atPath: library.root.appendingPathComponent("images/small.png").path))
-    }
+        #expect(throws: DuplicateRemoval.Failure.existingMissing) {
+            try DuplicateRemoval.takeOver(
+                from: library.item("new"), by: nil, context: library.context, rootURL: library.root, isUsingiCloud: false)
+        }
 
-    @Test("A version that can't be moved stays in the library")
-    func failedMove() throws {
-        let library = try duplicates()
-        defer { try? FileManager.default.removeItem(at: library.root) }
-        let outcome = try DuplicateRemoval.remove(
-            from: library.group, keeping: ["large"], items: library.items, context: library.context, rootURL: library.root,
-            isUsingiCloud: false, trash: { _ in throw CocoaError(.fileWriteNoPermission) })
-        #expect(outcome.removedIDs.isEmpty)
-        #expect(outcome.failedIDs == ["small"])
-        #expect(try library.context.fetchCount(FetchDescriptor<MediaItem>()) == 2)
-    }
-}
+        let secret = Space(name: "Secret", order: 2)
+        secret.hideFromAllMedia = true
+        library.context.insert(secret)
+        try library.item("old").addSpace(secret)
+        #expect(throws: DuplicateRemoval.Failure.existingMissing) { try takeOver(in: library) }
+        try library.item("old").removeSpace(id: secret.id)
 
-private final class DownloadRequests: DownloadRequesting, @unchecked Sendable {
-    private let lock = NSLock()
-    private var urls: [URL] = []
-    var names: [String] { lock.withLock { urls.map(\.lastPathComponent) } }
-    func requestDownload(for url: URL) { lock.withLock { urls.append(url) } }
+        try FileManager.default.removeItem(at: library.root.appendingPathComponent("images/old.png"))
+        #expect(throws: DuplicateRemoval.Failure.existingMissing) { try takeOver(in: library) }
+        #expect(try library.item("old").orderedSpaces.map(\.name) == ["Rooms"])
+    }
 }

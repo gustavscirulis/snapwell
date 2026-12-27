@@ -14,6 +14,8 @@ struct SearchResult {
 final class SearchIndexService {
     private(set) var generation = 0
     var isEmpty: Bool { docLengths.isEmpty }
+    /// Every item in the library, also those without searchable text.
+    var itemIDs: Set<String> { Set(indexedContent.keys) }
 
     // MARK: - BM25 Parameters
 

@@ -19,8 +19,9 @@ enum PickedMedia {
 enum ImageImportService {
 
     struct ImportResult {
-        let successCount: Int
+        let importedIDs: [String]
         let failureCount: Int
+        var successCount: Int { importedIDs.count }
     }
 
     /// Import in picker order. The progress callback runs after each selected item.
@@ -31,7 +32,7 @@ enum ImageImportService {
         spaceId: String? = nil,
         progress: ((Int, Int) -> Void)? = nil
     ) async -> ImportResult {
-        var success = 0
+        var importedIDs: [String] = []
         var failure = 0
         for (index, item) in items.enumerated() {
             switch item {
@@ -39,8 +40,8 @@ enum ImageImportService {
                 let imported = await Task.detached(priority: .userInitiated) {
                     importImageFile(stagedURL, to: rootURL, spaceId: spaceId)
                 }.value
-                if imported {
-                    success += 1
+                if let imported {
+                    importedIDs.append(imported)
                 } else {
                     failure += 1
                 }
@@ -49,8 +50,8 @@ enum ImageImportService {
                 let imported = await Task.detached(priority: .userInitiated) {
                     await importVideo(stagedURL, to: rootURL, spaceId: spaceId)
                 }.value
-                if imported {
-                    success += 1
+                if let imported {
+                    importedIDs.append(imported)
                 } else {
                     failure += 1
                 }
@@ -59,12 +60,13 @@ enum ImageImportService {
             progress?(index + 1, items.count)
             await Task.yield()
         }
-        return ImportResult(successCount: success, failureCount: failure)
+        return ImportResult(importedIDs: importedIDs, failureCount: failure)
     }
 
-    private static func importVideo(_ source: URL, to rootURL: URL, spaceId: String?) async -> Bool {
+    /// These return the ID of the new item, or nil when it couldn't be imported.
+    private static func importVideo(_ source: URL, to rootURL: URL, spaceId: String?) async -> String? {
         let ext = source.pathExtension.lowercased()
-        guard ["mp4", "mov", "m4v", "avi", "webm"].contains(ext) else { return false }
+        guard ["mp4", "mov", "m4v", "avi", "webm"].contains(ext) else { return nil }
         let fm = FileManager.default
         let id = UUID().uuidString
         let mediaDir = rootURL.appendingPathComponent("images", isDirectory: true)
@@ -98,7 +100,7 @@ enum ImageImportService {
                 let fallbackTime = CMTime(seconds: fallbackSecond, preferredTimescale: 600)
                 frame = try generator.copyCGImage(at: fallbackTime, actualTime: nil)
             }
-            guard let thumbnail = UIImage(cgImage: frame).jpegData(compressionQuality: 0.85) else { return false }
+            guard let thumbnail = UIImage(cgImage: frame).jpegData(compressionQuality: 0.85) else { return nil }
             var width = frame.width
             var height = frame.height
             if let track = try await asset.loadTracks(withMediaType: .video).first {
@@ -123,15 +125,15 @@ enum ImageImportService {
             )
             try SidecarWriteService.writeImportedSidecar(sidecar, to: metadataURL)
             committed = true
-            return true
+            return id
         } catch {
             print("[ImageImport] Failed to import video: \(error)")
-            return false
+            return nil
         }
     }
 
     /// Keeps the original file when both apps can open it. Other formats, such as RAW, become PNG.
-    private static func importImageFile(_ source: URL, to rootURL: URL, spaceId: String?) -> Bool {
+    private static func importImageFile(_ source: URL, to rootURL: URL, spaceId: String?) -> String? {
         autoreleasepool {
             if let original = OriginalImage(contentsOf: source) {
                 return writeImage(
@@ -139,7 +141,7 @@ enum ImageImportService {
                     to: rootURL, spaceId: spaceId
                 ) { try FileManager.default.copyItem(at: source, to: $0) }
             }
-            guard let image = UIImage(contentsOfFile: source.path) else { return false }
+            guard let image = UIImage(contentsOfFile: source.path) else { return nil }
             return writePNG(image, to: rootURL, spaceId: spaceId)
         }
     }
@@ -147,11 +149,11 @@ enum ImageImportService {
     /// Import images that have no original file. They are stored as PNG.
     /// If `spaceId` is provided, the sidecar will reference that space membership.
     static func importImages(_ images: [UIImage], to rootURL: URL, spaceId: String? = nil) async -> ImportResult {
-        var success = 0
+        var importedIDs: [String] = []
         var failure = 0
         for image in images {
-            if autoreleasepool(invoking: { writePNG(image, to: rootURL, spaceId: spaceId) }) {
-                success += 1
+            if let id = autoreleasepool(invoking: { writePNG(image, to: rootURL, spaceId: spaceId) }) {
+                importedIDs.append(id)
             } else {
                 failure += 1
             }
@@ -160,11 +162,11 @@ enum ImageImportService {
             await Task.yield()
         }
 
-        return ImportResult(successCount: success, failureCount: failure)
+        return ImportResult(importedIDs: importedIDs, failureCount: failure)
     }
 
-    private static func writePNG(_ image: UIImage, to rootURL: URL, spaceId: String?) -> Bool {
-        guard let data = image.pngData() else { return false }
+    private static func writePNG(_ image: UIImage, to rootURL: URL, spaceId: String?) -> String? {
+        guard let data = image.pngData() else { return nil }
         return writeImage(
             ext: "png", width: Int(image.size.width * image.scale), height: Int(image.size.height * image.scale),
             to: rootURL, spaceId: spaceId
@@ -173,7 +175,7 @@ enum ImageImportService {
 
     private static func writeImage(
         ext: String, width: Int, height: Int, to rootURL: URL, spaceId: String?, writeMedia: (URL) throws -> Void
-    ) -> Bool {
+    ) -> String? {
         let fm = FileManager.default
         let id = UUID().uuidString
         let imageURL = rootURL.appendingPathComponent("images/\(id).\(ext)")
@@ -192,12 +194,12 @@ enum ImageImportService {
             try SharedThumbnailWriter.writeIfMissing(from: imageURL, to: thumbnailURL, isUsingiCloud: true)
             // The sidecar goes last, so sync never sees an item without its files.
             try SidecarWriteService.writeImportedSidecar(sidecar, to: metadataURL)
-            return true
+            return id
         } catch {
             print("[ImageImport] Failed to import image: \(error)")
             try? fm.removeItem(at: imageURL)
             try? fm.removeItem(at: thumbnailURL)
-            return false
+            return nil
         }
     }
 }
