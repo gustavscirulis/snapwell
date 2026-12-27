@@ -197,7 +197,8 @@ struct DuplicateTests {
         defer { try? FileManager.default.removeItem(at: library.root) }
         let check = DuplicateCheck(looks: ImageLooks(fileURL: nil, makePrint: { _ in [1, 0] }))
         let added = ["new-copy", "new-crop", "new-other", "new-other-copy"]
-        await check.check(added, in: library.context, folders: library.folders)?.value
+        check.check(added, in: library.context, folders: library.folders)
+        await check.finish()
 
         let found = Dictionary(uniqueKeysWithValues: check.matches.map { ($0.newID, $0) })
         #expect(found["new-copy"] == .init(newID: "new-copy", existingID: "original", isExact: true))
@@ -207,7 +208,8 @@ struct DuplicateTests {
         #expect(found["new-other-copy"] == .init(newID: "new-other-copy", existingID: "new-other", isExact: true))
 
         check.dismiss()
-        await check.check(["other"], in: library.context, folders: library.folders)?.value
+        check.check(["other"], in: library.context, folders: library.folders)
+        await check.finish()
         #expect(check.matches.isEmpty)
     }
 
@@ -216,7 +218,8 @@ struct DuplicateTests {
         let library = try makeLibrary([("original", picture(3)), ("new", picture(3))])
         defer { try? FileManager.default.removeItem(at: library.root) }
         let check = DuplicateCheck(looks: ImageLooks(fileURL: nil, makePrint: { _ in throw CocoaError(.featureUnsupported) }))
-        await check.check(["new"], in: library.context, folders: library.folders)?.value
+        check.check(["new"], in: library.context, folders: library.folders)
+        await check.finish()
         #expect(check.matches == [.init(newID: "new", existingID: "original", isExact: true)])
     }
 
@@ -227,7 +230,54 @@ struct DuplicateTests {
         #expect(DuplicateNotice.title(for: [exact]) == "Already in your library")
         #expect(DuplicateNotice.title(for: [similar]) == "Similar to one in your library")
         #expect(DuplicateNotice.title(for: [exact, exact]) == "2 already in your library")
-        #expect(DuplicateNotice.title(for: [exact, similar]) == "2 similar to ones in your library")
+    }
+
+    @Test("Similar pictures are told one at a time, after identical files")
+    func tellsInTurn() async throws {
+        let first = picture(3), second = picture(5)
+        let part = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        let library = try makeLibrary([
+            ("first", first), ("second", second), ("crop-1", crop(first, part)), ("crop-2", crop(second, part)),
+            ("copy", first),
+        ])
+        defer { try? FileManager.default.removeItem(at: library.root) }
+        let check = DuplicateCheck(looks: ImageLooks(fileURL: nil, makePrint: { _ in [1, 0] }))
+        check.check(["crop-1", "crop-2", "copy"], in: library.context, folders: library.folders)
+        await check.finish()
+        #expect(check.current.map(\.newID) == ["copy"])
+        check.dismiss(check.current)
+        #expect(check.current.map(\.newID) == ["crop-1"])
+        check.dismiss(check.current)
+        #expect(check.current.map(\.newID) == ["crop-2"])
+    }
+
+    @Test("A dismissed copy isn't told again when its picture is compared")
+    func tellsOnce() async throws {
+        let library = try makeLibrary([("original", picture(3)), ("new", picture(3))])
+        defer { try? FileManager.default.removeItem(at: library.root) }
+        let (measuring, started) = AsyncStream.makeStream(of: Void.self)
+        let release = DispatchSemaphore(value: 0)
+        let check = DuplicateCheck(looks: ImageLooks(fileURL: nil, makePrint: { _ in
+            started.yield()
+            release.wait()
+            return [1, 0]
+        }))
+        check.check(["new"], in: library.context, folders: library.folders)
+        for await _ in measuring { break }
+        #expect(check.current.map(\.newID) == ["new"])
+        check.dismiss()
+        release.signal()
+        release.signal()
+        await check.finish()
+        #expect(check.matches.isEmpty)
+    }
+
+    @Test("When a new one matches another new one, the one the library had stays for both")
+    func keptForChains() {
+        let matches: [DuplicateCheck.Match] = [
+            .init(newID: "b", existingID: "a", isExact: true), .init(newID: "a", existingID: "old", isExact: false),
+        ]
+        #expect(DuplicateCheck.kept(for: matches) == ["a": "old", "b": "old"])
     }
 
     // MARK: - Removing
@@ -268,7 +318,7 @@ struct DuplicateTests {
         let hallway = try #require(library.item("new").orderedSpaces.last?.id)
 
         let takeover = try takeOver(in: library)
-        #expect(takeover == .init(existingID: "old", addedSpaceIDs: [hallway], addedLink: true))
+        #expect(takeover == .init(existingID: "old", addedSpaceIDs: [hallway], addedLink: "https://example.com/picture"))
         #expect(old.orderedSpaces.map(\.name) == ["Rooms", "Hallway"])
         #expect(try library.item("new").orderedSpaces.map(\.name) == ["Rooms", "Hallway"])
         var json = try library.sidecar("old")
@@ -283,6 +333,21 @@ struct DuplicateTests {
         json = try library.sidecar("old")
         #expect((json["spaceIds"] as? [String])?.contains(hallway) == false)
         #expect(json["sourceURL"] == nil)
+    }
+
+    @Test("A link that another device saved in the meantime stays")
+    func keepsNewerLink() throws {
+        let library = try duplicates()
+        defer { try? FileManager.default.removeItem(at: library.root) }
+        var json = try library.sidecar("old")
+        json["sourceURL"] = "https://example.com/newer"
+        try JSONSerialization.data(withJSONObject: json).write(to: library.root.appendingPathComponent("metadata/old.json"))
+
+        let takeover = try takeOver(in: library)
+        #expect(try library.sidecar("old")["sourceURL"] as? String == "https://example.com/newer")
+        DuplicateRemoval.undo(
+            takeover, on: try library.item("old"), context: library.context, rootURL: library.root, isUsingiCloud: false)
+        #expect(try library.sidecar("old")["sourceURL"] as? String == "https://example.com/newer")
     }
 
     @Test("The new one can't be replaced when the old one is gone or was hidden")

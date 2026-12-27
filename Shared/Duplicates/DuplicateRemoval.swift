@@ -15,7 +15,7 @@ enum DuplicateRemoval {
     struct Takeover: Equatable {
         let existingID: String
         let addedSpaceIDs: [String]
-        let addedLink: Bool
+        let addedLink: String?
     }
 
     static func takeOver(
@@ -29,15 +29,16 @@ enum DuplicateRemoval {
         }
         let previous = existing.orderedSpaceIDs
         let addedSpaceIDs = new.orderedSpaces.filter { existing.addSpace($0) }.map(\.id)
-        let addsLink = (existing.sourceURL ?? "").isEmpty && !(new.sourceURL ?? "").isEmpty
-        if addsLink { existing.sourceURL = new.sourceURL }
+        let hasLink = !(existing.sourceURL ?? "").isEmpty
+        let link = hasLink ? nil : new.sourceURL.flatMap { $0.isEmpty ? nil : $0 }
+        if let link { existing.sourceURL = link }
         context.saveOrLog()
         if !addedSpaceIDs.isEmpty {
             SidecarWriteService.writeSpaceMembership(
                 for: existing, previous: previous, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
         }
-        if addsLink { SidecarWriteService.writeSourceURL(for: existing, rootURL: rootURL, isUsingiCloud: isUsingiCloud) }
-        return Takeover(existingID: existing.id, addedSpaceIDs: addedSpaceIDs, addedLink: addsLink)
+        if let link { SidecarWriteService.addSourceURL(link, to: existing, rootURL: rootURL, isUsingiCloud: isUsingiCloud) }
+        return Takeover(existingID: existing.id, addedSpaceIDs: addedSpaceIDs, addedLink: link)
     }
 
     static func undo(
@@ -45,14 +46,14 @@ enum DuplicateRemoval {
     ) {
         let previous = existing.orderedSpaceIDs
         for id in takeover.addedSpaceIDs { existing.removeSpace(id: id) }
-        if takeover.addedLink { existing.sourceURL = nil }
+        if let link = takeover.addedLink, existing.sourceURL == link { existing.sourceURL = nil }
         context.saveOrLog()
         if existing.orderedSpaceIDs != previous {
             SidecarWriteService.writeSpaceMembership(
                 for: existing, previous: previous, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
         }
-        if takeover.addedLink {
-            SidecarWriteService.writeSourceURL(for: existing, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
+        if let link = takeover.addedLink {
+            SidecarWriteService.removeSourceURL(link, from: existing, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
         }
     }
 }

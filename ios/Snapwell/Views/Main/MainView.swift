@@ -372,23 +372,30 @@ struct MainView: View {
                 .padding(.bottom, 70)
                 .transition(.opacity)
             } else if let notice = duplicateNotice, let thumbnails = fileSystem.thumbnailsDir {
-                DuplicateNotice(
-                    matches: notice.matches, existing: notice.existing, thumbnails: thumbnails,
-                    onShow: { frame, picture in showExisting(notice.existing, from: frame, picture: picture) },
-                    onRemoveNew: { removeNewDuplicates(notice.matches) },
-                    onDismiss: { withAnimation(SnapSpring.resolvedStandard) { duplicateCheck.dismiss() } }
-                )
+                VStack(spacing: 8) {
+                    if let message = appState.importMessage { importToast(message) }
+                    DuplicateNotice(
+                        matches: notice.matches, existing: notice.existing, thumbnails: thumbnails,
+                        onShow: { frame, picture in showExisting(notice.existing, from: frame, picture: picture) },
+                        onRemoveNew: { removeNewDuplicates(notice.matches) },
+                        onDismiss: { withAnimation(SnapSpring.resolvedStandard) { duplicateCheck.dismiss(notice.matches) } }
+                    )
+                }
                 .padding(.bottom, 70)
                 .transition(.opacity)
             } else if let message = appState.importMessage {
-                Text(message)
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(.regularMaterial, in: Capsule())
+                importToast(message)
                     .padding(.bottom, 70)
             }
         }
+    }
+
+    private func importToast(_ message: String) -> some View {
+        Text(message)
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(.regularMaterial, in: Capsule())
     }
 
     #if SNAPWELL_AUTOMATION
@@ -838,7 +845,7 @@ struct MainView: View {
     private var duplicateNotice: (matches: [DuplicateCheck.Match], existing: MediaItem)? {
         guard !appState.showOverlay, !duplicateCheck.matches.isEmpty else { return nil }
         let ids = Set(allItems.map(\.id))
-        let matches = duplicateCheck.matches.filter { ids.contains($0.newID) && ids.contains($0.existingID) }
+        let matches = duplicateCheck.current.filter { ids.contains($0.newID) && ids.contains($0.existingID) }
         guard let first = matches.first, let existing = allItems.first(where: { $0.id == first.existingID }) else { return nil }
         return (matches, existing)
     }
@@ -867,15 +874,15 @@ struct MainView: View {
         }
         let items = Dictionary(allItems.map { ($0.id, $0) }) { first, _ in first }
         var deleted: [UndoableDeletion.Item] = []
-        for match in matches {
-            guard let new = items[match.newID], let existing = items[match.existingID] else { continue }
+        for (newID, existingID) in DuplicateCheck.kept(for: matches) {
+            guard let new = items[newID], let existing = items[existingID] else { continue }
             do {
                 deleted.append(try trash(new, keeping: existing, rootURL: rootURL))
             } catch {
                 deleteError = error.localizedDescription
             }
         }
-        duplicateCheck.dismiss()
+        duplicateCheck.dismiss(matches)
         if !deleted.isEmpty { offerUndo(of: deleted) }
     }
 

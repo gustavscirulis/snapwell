@@ -16,6 +16,12 @@ struct DuplicateNotice: View {
     @State private var pictureFrame: CGRect = .zero
     @State private var isHovered = false
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+    #if os(macOS)
+    @Environment(\.appearsActive) private var isActive
+    #else
+    @Environment(\.scenePhase) private var scenePhase
+    private var isActive: Bool { scenePhase == .active }
+    #endif
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -32,8 +38,13 @@ struct DuplicateNotice: View {
         .modifier(NoticeBackground())
         .padding(.horizontal, 12)
         .onHover { isHovered = $0 }
-        .task(id: Request(matches: matches, isHovered: isHovered)) {
-            guard !isHovered else { return }
+        #if os(iOS)
+        .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 20 { onDismiss() } })
+        .accessibilityAction(.escape, onDismiss)
+        #endif
+        .task(id: Request(matches: matches, isWaiting: isHovered || !isActive)) {
+            // Such as when a browser saved it while another app is in front.
+            guard !isHovered, isActive else { return }
             // VoiceOver needs longer to reach the buttons.
             try? await Task.sleep(for: .seconds(isVoiceOverOn ? 40 : 12))
             if !Task.isCancelled { onDismiss() }
@@ -41,14 +52,14 @@ struct DuplicateNotice: View {
         .task(id: existing.id) {
             picture = await Self.load(thumbnails.appendingPathComponent("\(existing.id).jpg"))
         }
-        .onAppear { AccessibilityNotification.Announcement(title).post() }
+        .onChange(of: matches, initial: true) { AccessibilityNotification.Announcement(title).post() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("duplicate-notice")
     }
 
     private struct Request: Equatable {
         let matches: [DuplicateCheck.Match]
-        let isHovered: Bool
+        let isWaiting: Bool
     }
 
     private var summary: some View {
@@ -117,9 +128,8 @@ struct DuplicateNotice: View {
     private var title: String { Self.title(for: matches) }
 
     static func title(for matches: [DuplicateCheck.Match]) -> String {
-        let isExact = matches.allSatisfy(\.isExact)
-        guard matches.count > 1 else { return isExact ? "Already in your library" : "Similar to one in your library" }
-        return isExact ? "\(matches.count) already in your library" : "\(matches.count) similar to ones in your library"
+        guard matches.allSatisfy(\.isExact) else { return "Similar to one in your library" }
+        return matches.count > 1 ? "\(matches.count) already in your library" : "Already in your library"
     }
 
     #if os(macOS)

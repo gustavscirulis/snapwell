@@ -156,8 +156,10 @@ checked, and the library isn't searched for older duplicates.
   Its limits come from trials with altered pictures and a real library.
 - Images, GIFs and videos are never mixed. Videos must also have the same length. An item hidden from All Media
   only matches items of the same hidden Space, so that the notice never hides or reveals anything.
-- The new item is always added. Remove New first gives the old one its Spaces and link through
-  `DuplicateRemoval`, then moves only the new one to the trash. It does nothing when the old original is gone.
+- Identical files are told as soon as they are compared, together. Similar pictures follow one at a time. The first
+  measuring of a large library can take minutes, and similar pictures wait for it.
+- The new item is always added. Remove New first gives the old one its Spaces, and its link when the old one has
+  none, through `DuplicateRemoval`, then moves only the new one to the trash. It does nothing when the old original is gone.
   Undo and Redo include what the old one took over.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,

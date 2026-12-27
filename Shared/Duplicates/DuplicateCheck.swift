@@ -68,58 +68,129 @@ final class DuplicateCheck {
     /// Added items that the library already had, until someone answers.
     private(set) var matches: [Match] = []
 
+    /// What to tell now: identical files together, and similar pictures one at a time, because each needs a look.
+    var current: [Match] {
+        let exact = matches.filter(\.isExact)
+        return exact.isEmpty ? Array(matches.prefix(1)) : exact
+    }
+
     /// How many of the items that look most alike are compared closely.
     private nonisolated static let neighborCount = 12
 
     @ObservationIgnored private var waiting: [String] = []
-    @ObservationIgnored private var running: Task<Void, Never>?
+    /// Checked for identical files, but not yet for similar pictures.
+    @ObservationIgnored private var unseen: [String] = []
+    /// Never stand for the one the library had, and aren't told again.
+    @ObservationIgnored private var reported: Set<String> = []
+    @ObservationIgnored private var comparingFiles: Task<Void, Never>?
+    @ObservationIgnored private var comparingPictures: Task<Void, Never>?
     private let looks: ImageLooks
 
     init(looks: ImageLooks) { self.looks = looks }
 
-    func dismiss() { matches = [] }
+    func dismiss(_ answered: [Match]? = nil) {
+        guard let answered else { return matches = [] }
+        matches.removeAll { answered.contains($0) }
+    }
+
+    /// The item that stays for each new one. Of three versions, the second can match the first new one.
+    nonisolated static func kept(for matches: [Match]) -> [String: String] {
+        let direct = Dictionary(matches.map { ($0.newID, $0.existingID) }) { first, _ in first }
+        return direct.mapValues { id in
+            var id = id
+            for _ in direct { id = direct[id] ?? id }
+            return id
+        }
+    }
 
     /// Checks items in the order they were added. Returns at once.
-    @discardableResult
-    func check(_ ids: [String], in context: ModelContext, folders: Folders) -> Task<Void, Never>? {
+    func check(_ ids: [String], in context: ModelContext, folders: Folders) {
         waiting += ids
-        guard running == nil, !waiting.isEmpty else { return running }
-        running = Task(priority: .utility) {
+        guard comparingFiles == nil, !waiting.isEmpty else { return }
+        comparingFiles = Task(priority: .utility) {
             while !waiting.isEmpty {
+                // Gathers items that are added together.
+                try? await Task.sleep(for: .milliseconds(300))
                 let batch = waiting
                 waiting = []
-                await check(batch: batch, in: context, folders: folders)
+                #if os(iOS)
+                await waitForItems(batch, in: context)
+                #endif
+                await compareFiles(of: batch, in: context, folders: folders)
+                unseen += batch
             }
-            running = nil
+            comparingFiles = nil
+            comparePictures(in: context, folders: folders)
         }
-        return running
     }
 
-    private func check(batch: [String], in context: ModelContext, folders: Folders) async {
-        await waitForItems(batch, in: context)
-        let all = (try? context.fetch(FetchDescriptor<MediaItem>())) ?? []
-        let items = Dictionary(all.map { ($0.id, DuplicateItem($0)) }) { first, _ in first }
-        func search(_ find: (DuplicateItem, [DuplicateItem]) async -> Match?) async {
-            for (index, id) in batch.enumerated() {
-                let matched = Set(matches.map(\.newID))
-                guard let item = items[id], !matched.contains(id) else { continue }
-                // An item that turned out to be a duplicate never stands for the one the library had.
-                let unknown = matched.union(batch[index...]).union(waiting)
-                let known = items.values.filter { !unknown.contains($0.id) && $0.canReplace(item) }
-                if let match = await find(item, known) { matches.append(match) }
+    /// Runs on its own, because measuring takes long the first time in a large library.
+    private func comparePictures(in context: ModelContext, folders: Folders) {
+        guard comparingPictures == nil else { return }
+        comparingPictures = Task(priority: .utility) {
+            while !unseen.isEmpty {
+                let batch = unseen
+                unseen = []
+                await comparePictures(of: batch, in: context, folders: folders)
             }
+            comparingPictures = nil
+            // The ones someone kept are part of the library from now on.
+            if comparingFiles == nil { reported = Set(matches.map(\.newID)) }
         }
+    }
 
-        await search { await Self.sameFile(as: $0, among: $1, in: folders.originals) }
-        // Takes long the first time in a large library.
-        await looks.update(thumbnails: items.mapValues {
-            folders.thumbnails.appendingPathComponent("\($0.id).jpg")
-        })
+    /// Returns when nothing is left to check.
+    func finish() async {
+        while let task = comparingFiles ?? comparingPictures { await task.value }
+    }
+
+    private func compareFiles(of batch: [String], in context: ModelContext, folders: Folders) async {
+        guard let items = allItems(in: context) else { return }
+        for (index, id) in batch.enumerated() {
+            guard let item = items[id] else { continue }
+            let others = knownItems(items, besides: batch[index...], for: item)
+            report(await Self.sameFile(as: item, among: others, in: folders.originals), in: context)
+        }
+    }
+
+    private func comparePictures(of batch: [String], in context: ModelContext, folders: Folders) async {
+        guard let all = allItems(in: context) else { return }
+        await looks.update(thumbnails: all.mapValues { folders.thumbnails.appendingPathComponent("\($0.id).jpg") })
+        // Measuring can take minutes, in which items come and go.
+        guard let items = allItems(in: context) else { return }
         let measured = looks.byItem
-        await search { await Self.samePicture(as: $0, among: $1, looks: measured, in: folders.thumbnails) }
+        for (index, id) in batch.enumerated() {
+            guard let item = items[id], !reported.contains(id) else { continue }
+            let others = knownItems(items, besides: batch[index...], for: item)
+            report(
+                await Self.samePicture(as: item, among: others, looks: measured, in: folders.thumbnails), in: context)
+        }
     }
 
-    /// On iPhone, sync adds items to the store after their files are saved.
+    private func allItems(in context: ModelContext) -> [String: DuplicateItem]? {
+        guard let all = try? context.fetch(FetchDescriptor<MediaItem>()) else { return nil }
+        return Dictionary(all.map { ($0.id, DuplicateItem($0)) }) { first, _ in first }
+    }
+
+    private func knownItems(
+        _ items: [String: DuplicateItem], besides unchecked: ArraySlice<String>, for item: DuplicateItem
+    ) -> [DuplicateItem] {
+        let unknown = reported.union(unchecked).union(waiting)
+        return items.values.filter { !unknown.contains($0.id) && $0.canReplace(item) }
+    }
+
+    private func report(_ match: Match?, in context: ModelContext) {
+        guard let match, !reported.contains(match.newID) else { return }
+        // Either can have been deleted during the check.
+        let ids = [match.newID, match.existingID]
+        let descriptor = FetchDescriptor<MediaItem>(predicate: #Predicate { ids.contains($0.id) })
+        guard (try? context.fetchCount(descriptor)) == 2 else { return }
+        reported.insert(match.newID)
+        matches.append(match)
+    }
+
+    #if os(iOS)
+    /// Sync adds items to the store after their files are saved.
     private func waitForItems(_ ids: [String], in context: ModelContext) async {
         let descriptor = FetchDescriptor<MediaItem>(predicate: #Predicate { ids.contains($0.id) })
         for _ in 0..<20 {
@@ -127,6 +198,7 @@ final class DuplicateCheck {
             try? await Task.sleep(for: .milliseconds(500))
         }
     }
+    #endif
 
     // MARK: - In the background
 

@@ -192,7 +192,6 @@ struct ContentView: View {
                     }
             }
         }
-        .animation(SnapSpring.standard(reduced: reduceMotion), value: duplicateNotice?.matches)
         .frame(minWidth: 720, minHeight: 400)
         .coordinateSpace(name: DetailCoordinateSpace.splitViewRoot)
         .navigationTitle(detailNavigationTitle)
@@ -856,27 +855,31 @@ struct ContentView: View {
     private var duplicateNotice: (matches: [DuplicateCheck.Match], existing: MediaItem)? {
         guard appState.detailItem == nil, !duplicateCheck.matches.isEmpty else { return nil }
         let ids = Set(allItems.map(\.id))
-        let matches = duplicateCheck.matches.filter { ids.contains($0.newID) && ids.contains($0.existingID) }
+        let matches = duplicateCheck.current.filter { ids.contains($0.newID) && ids.contains($0.existingID) }
         guard let first = matches.first, let existing = allItems.first(where: { $0.id == first.existingID }) else { return nil }
         return (matches, existing)
     }
 
-    @ViewBuilder
     private var duplicateNoticeOverlay: some View {
-        if let notice = duplicateNotice {
-            VStack {
-                Spacer()
-                DuplicateNotice(
-                    matches: notice.matches, existing: notice.existing,
-                    thumbnails: MediaStorageService.shared.thumbnailDir,
-                    onShow: { frame, picture in showExisting(notice.existing, from: frame, picture: picture) },
-                    onRemoveNew: { removeNewDuplicates(notice.matches) },
-                    onDismiss: { duplicateCheck.dismiss() }
-                )
-                .padding(.bottom, 20)
+        let notice = duplicateNotice
+        // Animates only the notice, because Show also opens full screen.
+        return ZStack {
+            if let notice {
+                VStack {
+                    Spacer()
+                    DuplicateNotice(
+                        matches: notice.matches, existing: notice.existing,
+                        thumbnails: MediaStorageService.shared.thumbnailDir,
+                        onShow: { frame, picture in showExisting(notice.existing, from: frame, picture: picture) },
+                        onRemoveNew: { removeNewDuplicates(notice.matches) },
+                        onDismiss: { duplicateCheck.dismiss(notice.matches) }
+                    )
+                    .padding(.bottom, 20)
+                }
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
-            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
+        .animation(SnapSpring.standard(reduced: reduceMotion), value: notice?.matches)
     }
 
     private func showExisting(_ item: MediaItem, from frame: CGRect, picture: CGImage?) {
@@ -888,10 +891,9 @@ struct ContentView: View {
 
     /// Moves only the ones that were just added to the trash.
     private func removeNewDuplicates(_ matches: [DuplicateCheck.Match]) {
-        duplicateCheck.dismiss()
+        duplicateCheck.dismiss(matches)
         deleteItems(
-            Set(matches.map(\.newID)),
-            keeping: Dictionary(matches.map { ($0.newID, $0.existingID) }) { first, _ in first })
+            Set(matches.map(\.newID)), keeping: DuplicateCheck.kept(for: matches))
     }
 
     private func takeOver(from item: MediaItem, by existingID: String) throws -> DuplicateRemoval.Takeover {
@@ -938,9 +940,13 @@ struct ContentView: View {
 
         syncWatcher.beginLocalChange()
         var trashed: [DeletedItemInfo] = []
+        var refused = 0
         for item in items {
             do {
                 trashed.append(try trash(item, keeping: existing[item.id]))
+            } catch let error as DuplicateRemoval.Failure {
+                refused += 1
+                appState.showToast(error.localizedDescription, duration: 5)
             } catch {
                 print("[Delete] Failed to trash \(item.id): \(error)")
             }
@@ -963,8 +969,9 @@ struct ContentView: View {
         if trashedCount > 0 {
             appState.showToast("Moved \(trashedCount) item\(trashedCount == 1 ? "" : "s") to trash")
         }
-        if trashedCount < items.count {
-            appState.showToast("Couldn't move \(items.count - trashedCount) item\(items.count - trashedCount == 1 ? "" : "s") to trash")
+        let failedCount = items.count - trashedCount - refused
+        if failedCount > 0 {
+            appState.showToast("Couldn't move \(failedCount) item\(failedCount == 1 ? "" : "s") to trash")
         }
     }
 
