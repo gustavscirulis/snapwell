@@ -143,20 +143,26 @@ enum DuplicateMatcher {
             let result = comparison.refined(from: whole)
             if result.isMatch { return describe(result.placement, partIsFirst: false) }
         }
-        var best: (result: Comparison.Result, partIsFirst: Bool)?
-        for (wide, part, partIsFirst) in [(first, second, false), (second, first, true)] {
-            let inner = part.trimmed(by: trim)
-            for candidate in placements(of: inner, in: wide) {
-                if Task.isCancelled { return nil }
-                var comparison = Comparison(wide: wide, part: inner, at: candidate)
-                guard let rough = comparison.roughlyAligned(from: candidate) else { continue }
-                let result = comparison.refined(from: rough)
-                guard result.isMatch, result.detail > best?.result.detail ?? 0 else { continue }
-                best = (result, partIsFirst)
-                if result.detail > 0.93, result.shared > 0.95 { break }
+        // Rarely, only the untrimmed copy is found, for example when what stands out is at the edge.
+        for trim in [Self.trim, 0] {
+            var best: (result: Comparison.Result, partIsFirst: Bool)?
+            search: for (wide, part, partIsFirst) in [(first, second, false), (second, first, true)] {
+                let inner = part.trimmed(by: trim)
+                for candidate in placements(of: inner, in: wide) {
+                    if Task.isCancelled { return nil }
+                    var comparison = Comparison(wide: wide, part: inner, at: candidate)
+                    guard let rough = comparison.roughlyAligned(from: candidate) else { continue }
+                    let result = comparison.refined(from: rough)
+                    guard result.isMatch, result.detail > best?.result.detail ?? 0 else { continue }
+                    best = (result, partIsFirst)
+                    if result.detail > 0.93, result.shared > 0.95 { break search }
+                }
+            }
+            if let best {
+                return describe(best.result.placement.expanded(from: trim), partIsFirst: best.partIsFirst)
             }
         }
-        return best.map { describe($0.result.placement.expanded(from: trim), partIsFirst: $0.partIsFirst) }
+        return nil
     }
 
     private static func describe(_ placement: Placement, partIsFirst: Bool) -> DuplicateMatch {
