@@ -206,6 +206,7 @@ struct RestoreBackupView: View {
     @State private var result: RestoreResult?
     @State private var restoring: Task<Void, Never>?
     @State private var isClosed = false
+    @State private var isConfirmingEmptyLibrary = false
     /// Goes up to look again at what is missing.
     @State private var revision = 0
 
@@ -471,10 +472,18 @@ struct RestoreBackupView: View {
                 }
                 .keyboardShortcut(.cancelAction)
                 if let plan, !plan.isEmpty, message == nil {
-                    Button(itemIDs.isEmpty ? "Restore" : "Restore \(BackupDate.count(itemIDs.count, "Item"))") { restore(plan) }
+                    Button(itemIDs.isEmpty ? "Restore" : "Restore \(BackupDate.count(itemIDs.count, "Item"))") {
+                        if plan.isLibraryEmpty { isConfirmingEmptyLibrary = true } else { restore(plan) }
+                    }
                         .keyboardShortcut(.defaultAction)
                         .modifier(MainActionStyle())
                         .disabled(restoring != nil || !hasSelection(plan))
+                        .confirmationDialog("Is your iCloud library empty?", isPresented: $isConfirmingEmptyLibrary, titleVisibility: .visible) {
+                            Button("Restore") { restore(plan) }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("No files from iCloud are on this device yet. If you have Snapwell on another device, wait until they arrive. Restoring now could mix older versions with newer ones.")
+                        }
                 }
             }
         }

@@ -647,6 +647,31 @@ struct LibraryBackupTests {
         await #expect(throws: LibraryBackupError.spacesNotDownloaded) { try await waiting.plan(for: summary) }
     }
 
+    @Test("An empty iCloud list needs an empty library and the user's agreement")
+    func handlesEmptyICloudList() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        var access = LibraryFileAccess.library(isUsingiCloud: false)
+        access.cloudPaths = { [] }
+        let restore = LibraryRestore(library: fixture.library, isUsingiCloud: true, source: fixture.backups, access: access)
+        await #expect(throws: LibraryBackupError.iCloudNotReady) { try await restore.plan(for: summary) }
+        try fixture.remove("metadata")
+        await #expect(throws: LibraryBackupError.iCloudNotReady) { try await restore.plan(for: summary) }
+
+        for name in ["images", "thumbnails", "comments", "canvas", "space-rules", "spaces.json"] { try fixture.remove(name) }
+        let plan = try await restore.plan(for: summary)
+        #expect(plan.isLibraryEmpty)
+        #expect(plan.items.count == 2)
+        // It wasn't empty when this list was made, so nobody was asked.
+        let earlier = try await fixture.restore().plan(for: summary)
+        #expect(!earlier.isLibraryEmpty)
+        await #expect(throws: LibraryBackupError.iCloudNotReady) {
+            try await restore.restore(earlier, itemIDs: ["a"], spaceIDs: [], includesDetails: false)
+        }
+        #expect(try await restore.restore(plan, itemIDs: ["a", "b"], spaceIDs: [], includesDetails: false).restoredItems == 2)
+    }
+
     @Test("A backup whose summary hasn't arrived yet keeps its copies")
     func keepsArrivingBackup() async throws {
         let fixture = try fullLibrary()

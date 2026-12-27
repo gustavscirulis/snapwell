@@ -191,6 +191,8 @@ external drive, and brings back what is missing. The Mac backs up daily while it
   and an item's sidecar goes last. A restored Space also gets back the items that are still in the library.
   Its layout and other files are added before it, and `SidecarWriteService` journals the Space and all its
   memberships together before writing them, so an interrupted restore never leaves a Space without its items.
+  Restoring stops when iCloud lists nothing although the library has files, and asks first when both are empty,
+  because a new device may not have received the library yet.
   When the library's own Spaces file is gone or damaged, Spaces that the store still has are written from there.
   Spaces and memberships go through `SidecarWriteService`, so they wait for iCloud like other edits. Missing
   comments and layouts of items and Spaces that are still there are a separate choice, off by default, because

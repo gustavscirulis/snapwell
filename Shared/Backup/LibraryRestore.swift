@@ -31,6 +31,8 @@ struct RestorePlan: Sendable {
     var hasDamagedSpaces = false
     /// Items still in the library whose damaged description may have named a missing Space.
     var unknownMemberships = 0
+    /// iCloud lists nothing and neither does this device. The library is gone, or hasn't arrived yet.
+    var isLibraryEmpty = false
 
     var isEmpty: Bool { items.isEmpty && spaces.isEmpty && details.isEmpty }
 
@@ -122,7 +124,7 @@ struct LibraryRestore: Sendable {
             spaces: missing.map { RestorePlan.MissingSpace(space: $0, itemIDs: (members[$0.id] ?? []).sorted()) },
             details: details, damagedCount: damaged,
             hasDamagedSpaces: spacesEntry != nil && savedSpaces == nil, unknownMemberships: unknownMemberships,
-            entries: entries
+            isLibraryEmpty: library.isEmptyInICloud, entries: entries
         )
     }
 
@@ -146,6 +148,7 @@ struct LibraryRestore: Sendable {
         let spaceIDs: Set<String>
 
         let cloudPaths: Set<String>
+        let isEmptyInICloud: Bool
 
         /// Also when the file is only in iCloud.
         func exists(_ entry: BackupEntry) -> Bool {
@@ -185,7 +188,7 @@ struct LibraryRestore: Sendable {
             return (try? JSONSerialization.jsonObject(with: data)) != nil
         }.map { ($0 as NSString).deletingPathExtension }
         // iCloud lists at least the files that are here, unless it isn't working.
-        if isUsingiCloud, !sidecars.isEmpty, !cloudPaths.contains(where: { $0.hasPrefix("metadata/") }) {
+        if isUsingiCloud, !sidecars.isEmpty || !media.isEmpty, !cloudPaths.contains(where: { $0.hasPrefix("metadata/") }) {
             throw LibraryBackupError.iCloudNotReady
         }
         // An item with any part on its way isn't missing. Its details may be newer than the backup's.
@@ -201,7 +204,7 @@ struct LibraryRestore: Sendable {
         let spaces = (try? Data(contentsOf: spacesURL)).flatMap(SpaceListFile.decode)?.spaces ?? []
         return CurrentLibrary(
             root: library, items: items, sidecarIDs: Set(sidecars), spaceIDs: Set(spaces.map(\.id)),
-            cloudPaths: cloudPaths)
+            cloudPaths: cloudPaths, isEmptyInICloud: isUsingiCloud && cloudPaths.isEmpty)
     }
 
     // MARK: - Restoring
@@ -227,6 +230,8 @@ struct LibraryRestore: Sendable {
     ) async throws -> RestoreResult {
         // More of the library may have arrived from iCloud since the plan was made.
         let current = try await currentLibrary()
+        // Only a library that was already empty when the user agreed to restore may be empty now.
+        guard !current.isEmptyInICloud || plan.isLibraryEmpty else { throw LibraryBackupError.iCloudNotReady }
         let items = plan.items.filter { itemIDs.contains($0.id) && !current.items.contains($0.id) }
         let spaces = plan.spaces.filter { spaceIDs.contains($0.id) && !current.spaceIDs.contains($0.id) }
         var result = RestoreResult()
