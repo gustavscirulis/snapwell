@@ -508,7 +508,7 @@ enum SidecarWriteService {
             else { json["spaceIds"] = ids }
         }
         let savedLink = json["sourceURL"] as? String ?? ""
-        if let link = edit.removedSourceURL, link == savedLink {
+        if let link = edit.removedSourceURL, savedLink.isEmpty || link == savedLink {
             json.removeValue(forKey: "sourceURL")
             // A missing link can also mean that it was never saved, so other devices are told which one to remove.
             json["removedSourceURL"] = link
