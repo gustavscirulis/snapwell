@@ -27,8 +27,10 @@ private enum CommentMotion {
         reduced ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.75)
     }
 
-    static func appear(reduced: Bool) -> AnyTransition {
-        reduced ? .opacity : .scale(scale: 0.94).combined(with: .opacity)
+    /// Fades in where it is, growing a little out of the pin beside it.
+    static func appear(from anchor: UnitPoint, reduced: Bool) -> AnyTransition {
+        (reduced ? .opacity : .scale(scale: 0.96, anchor: anchor).combined(with: .opacity))
+            .animation(.easeOut(duration: 0.15))
     }
 }
 
@@ -80,6 +82,10 @@ struct ImageCommentPins: View {
     let itemId: String
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(macOS)
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+    @State private var hoveredID: String?
+    #endif
     @State private var hasAppeared = false
 
     var body: some View {
@@ -116,6 +122,16 @@ struct ImageCommentPins: View {
         }
     }
 
+    /// On the Mac, a pin stays out of the way until the pointer comes near.
+    private func isShown(_ comment: ImageComment) -> Bool {
+        #if os(macOS)
+        isVoiceOverOn || session.isPlacing || session.activeID == comment.id
+            || session.nearbyIDs.contains(comment.id) || hoveredID == comment.id
+        #else
+        true
+        #endif
+    }
+
     #if os(macOS)
     private func placingLayer(size: CGSize) -> some View {
         Color.clear
@@ -130,6 +146,7 @@ struct ImageCommentPins: View {
 
     private func pin(_ comment: ImageComment) -> some View {
         let isActive = session.activeID == comment.id
+        let isShown = isShown(comment)
         let radius = CommentMetrics.pin / 2
         let shape = UnevenRoundedRectangle(
             topLeadingRadius: radius, bottomLeadingRadius: 2, bottomTrailingRadius: radius, topTrailingRadius: radius
@@ -150,6 +167,14 @@ struct ImageCommentPins: View {
         .buttonStyle(.plain)
         // While a spot is picked, a pin nearby isn't in the way.
         .allowsHitTesting(!session.isPlacing)
+        #if os(macOS)
+        // A pin can stick out of the image, where the image doesn't notice the pointer.
+        .onHover { isInside in
+            if isInside { hoveredID = comment.id } else if hoveredID == comment.id { hoveredID = nil }
+        }
+        #endif
+        .opacity(isShown ? 1 : 0)
+        .animation(.easeOut(duration: 0.2), value: isShown)
         .transition(
             reduceMotion ? .opacity
                 : .scale(scale: 0.4, anchor: .bottomLeading).combined(with: .offset(y: -18)).combined(with: .opacity)
@@ -194,18 +219,24 @@ private struct CommentBubbleLayout: Layout {
     let pin: CGRect
     let topInset: CGFloat
 
+    static func fitsRight(of pin: CGRect, in width: CGFloat) -> Bool {
+        pin.maxX + gap + min(CommentMetrics.bubbleWidth, width - CommentMetrics.margin * 2) <= width - CommentMetrics.margin
+    }
+
+    private static let gap: CGFloat = 10
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let margin = CommentMetrics.margin, gap: CGFloat = 10
+        let margin = CommentMetrics.margin, gap = Self.gap
         let width = min(CommentMetrics.bubbleWidth, bounds.width - margin * 2)
         let top = topInset + margin
         for subview in subviews {
             let height = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
             var x = pin.maxX + gap, y = pin.minY - 6
-            if x + width > bounds.width - margin {
+            if !Self.fitsRight(of: pin, in: bounds.width) {
                 x = pin.minX - gap - width
                 if x < margin {
                     // Too narrow for either side.
@@ -254,6 +285,10 @@ private struct ImageCommentBubble: View {
         let pin = pin ?? .zero
         // Zooming, panning and scrolling can move the pin out of the window.
         let isPinVisible = self.pin != nil && pin.intersects(CGRect(origin: .zero, size: viewport))
+        let transition = CommentMotion.appear(
+            from: CommentBubbleLayout.fitsRight(of: pin, in: viewport.width) ? .topLeading : .topTrailing,
+            reduced: reduceMotion
+        )
         CommentBubbleLayout(pin: pin, topInset: topInset) {
             if self.pin != nil {
                 #if os(macOS)
@@ -261,7 +296,8 @@ private struct ImageCommentBubble: View {
                     ImageCommentEditor(session: session)
                         .modifier(CommentGlass(cornerRadius: 20))
                         .id(draft.id + "-edit")
-                        .transition(CommentMotion.appear(reduced: reduceMotion))
+                        .transition(transition)
+                        .geometryGroup()
                 }
                 #endif
                 if let comment = session.openComment(on: itemId) {
@@ -269,12 +305,13 @@ private struct ImageCommentBubble: View {
                         .opacity(isPinVisible ? 1 : 0)
                         .allowsHitTesting(isPinVisible)
                         .id(comment.id)
-                        .transition(CommentMotion.appear(reduced: reduceMotion))
+                        .transition(transition)
+                        .geometryGroup()
                 }
             }
         }
-        .animation(CommentMotion.spring(reduced: reduceMotion), value: session.activeID)
-        .animation(CommentMotion.spring(reduced: reduceMotion), value: session.draft == nil)
+        // Its place follows the pin. Animating that would make the bubble fly in from elsewhere.
+        .transaction { $0.animation = nil }
     }
 
     private func reading(_ comment: ImageComment) -> some View {
@@ -342,7 +379,7 @@ private struct ImageCommentEditor: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Why did you save this?", text: Binding(
+            TextField("Add a comment", text: Binding(
                 get: { session.draft?.text ?? "" },
                 set: { session.draft?.text = $0 }
             ), axis: .vertical)
@@ -404,9 +441,9 @@ struct ImageCommentComposer: View {
 struct ImageCommentHint: View {
     var body: some View {
         #if os(macOS)
-        let text = "Click the part you like"
+        let text = "Click where you want to comment"
         #else
-        let text = "Tap the part you like"
+        let text = "Tap where you want to comment"
         #endif
         Text(text)
             .font(.callout.weight(.medium))
@@ -489,11 +526,11 @@ struct ImageCommentCaption: View {
             .font(.caption)
             .lineLimit(2)
             .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .modifier(CommentGlass(cornerRadius: 10))
             .padding(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

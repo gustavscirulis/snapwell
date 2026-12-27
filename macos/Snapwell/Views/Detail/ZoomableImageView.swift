@@ -37,10 +37,12 @@ struct ZoomableImageView: View {
     var body: some View {
         roundedImage
             .onContinuousHover { hover in
-                guard case .active(let location) = hover, frameSize.width > 0, frameSize.height > 0 else { return }
-                comments.pointer = CGPoint(
-                    x: location.x / (frameSize.width * zoomScale), y: location.y / (frameSize.height * zoomScale)
-                )
+                let size = CGSize(width: frameSize.width * zoomScale, height: frameSize.height * zoomScale)
+                if case .active(let location) = hover {
+                    comments.pointerMoved(to: location, in: size, itemId: itemId)
+                } else {
+                    comments.pointerMoved(to: nil, in: size, itemId: itemId)
+                }
             }
             .offset(panOffset)
             .frame(width: frameSize.width, height: frameSize.height)

@@ -604,7 +604,7 @@ final class LibraryBridgeService {
         let type: String
         let summary: String?
         let patterns: [String]
-        /// What the user wrote about parts of the image, often why they saved it.
+        /// What the user wrote about parts of the image.
         let comments: [String]?
         let spaces: [String]
         let savedAt: Date
