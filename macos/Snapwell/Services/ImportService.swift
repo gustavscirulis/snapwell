@@ -106,6 +106,7 @@ final class ImportService {
             context.insert(item)
             try context.save()
             sidecarService.writeSidecar(for: item)
+            checkForDuplicates(of: item, context: context)
 
             Task { @MainActor [weak self] in
                 await self?.analyzeItem(item, context: context)
@@ -196,6 +197,7 @@ final class ImportService {
 
         try context.save()
         sidecarService.writeSidecar(for: item)
+        checkForDuplicates(of: item, context: context)
 
         if analyze {
             Task { @MainActor [weak self] in
@@ -203,6 +205,13 @@ final class ImportService {
             }
         }
         return item
+    }
+
+    private func checkForDuplicates(of item: MediaItem, context: ModelContext) {
+        // Other storage has no window that shows the answer.
+        guard storage === MediaStorageService.shared else { return }
+        DuplicateCheck.shared.check(
+            [item.id], in: context, folders: .init(originals: storage.mediaDir, thumbnails: storage.thumbnailDir))
     }
 
     // Shared by every window and the import queue, which each have their own ImportService.

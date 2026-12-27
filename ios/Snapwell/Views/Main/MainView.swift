@@ -33,6 +33,7 @@ struct MainView: View {
     @State private var nudgeMetrics = NudgeSheetMetrics()
     @State private var savingCanvases: Task<Void, Never>?
     private let nudges = NudgeStore()
+    private let duplicateCheck = DuplicateCheck.shared
 
     // MARK: - Filtering
 
@@ -114,7 +115,8 @@ struct MainView: View {
 
     var body: some View {
         presentationContent
-        #if DEBUG
+        // Its button would cover part of the screen in interface tests.
+        #if DEBUG && !SNAPWELL_AUTOMATION
         .overlay {
             DebugDialOverlay(
                 metrics: $nudgeMetrics,
@@ -374,15 +376,31 @@ struct MainView: View {
                 .background(.regularMaterial, in: Capsule())
                 .padding(.bottom, 70)
                 .transition(.opacity)
+            } else if let notice = duplicateNotice, let thumbnails = fileSystem.thumbnailsDir {
+                VStack(spacing: 8) {
+                    if let message = appState.importMessage { importToast(message) }
+                    DuplicateNotice(
+                        matches: notice.matches, existing: notice.existing, thumbnails: thumbnails,
+                        onShow: { frame, picture in showExisting(notice.existing, from: frame, picture: picture) },
+                        onRemoveNew: { removeNewDuplicates(notice.matches) },
+                        onDismiss: { withAnimation(SnapSpring.resolvedStandard) { duplicateCheck.dismiss(notice.matches) } }
+                    )
+                }
+                .padding(.bottom, 70)
+                .transition(.opacity)
             } else if let message = appState.importMessage {
-                Text(message)
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(.regularMaterial, in: Capsule())
+                importToast(message)
                     .padding(.bottom, 70)
             }
         }
+    }
+
+    private func importToast(_ message: String) -> some View {
+        Text(message)
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(.regularMaterial, in: Capsule())
     }
 
     #if SNAPWELL_AUTOMATION
@@ -412,8 +430,9 @@ struct MainView: View {
                     Task {
                         let root = AutomationEnvironment.rootURL
                         if let image = UIImage(contentsOfFile: root.appendingPathComponent("incoming/sample.png").path) {
-                            _ = await ImageImportService.importImages([image], to: root)
+                            let result = await ImageImportService.importImages([image], to: root)
                             await loadContent()
+                            checkForDuplicates(result.importedIDs, rootURL: root)
                         }
                     }
                 }.accessibilityIdentifier("automation-import")
@@ -760,14 +779,46 @@ struct MainView: View {
             return false
         }
         do {
-            try MediaDeleteService.moveToTrash(filename: item.filename, id: item.id, rootURL: rootURL)
+            offerUndo(of: [try trash(item, keeping: nil, rootURL: rootURL)])
         } catch {
             deleteError = error.localizedDescription
             return false
         }
+        return true
+    }
+
+    /// Moves the files to the trash and takes the item out of the store. When it throws, nothing has changed.
+    /// - Parameter existing: For a duplicate, the item that stays in the library.
+    private func trash(_ item: MediaItem, keeping existing: MediaItem?, rootURL: URL) throws -> UndoableDeletion.Item {
+        var deleted = UndoableDeletion.Item(id: item.id, filename: item.filename)
+        if let existing {
+            let previous = existing.orderedSpaceIDs
+            deleted.takeover = try DuplicateRemoval.takeOver(
+                from: item, by: existing, context: modelContext, rootURL: rootURL, isUsingiCloud: fileSystem.isUsingiCloud)
+            SpaceFiller.shared.membershipEdited(existing.id, from: previous, to: existing.orderedSpaceIDs)
+        }
+        do {
+            try MediaDeleteService.moveToTrash(filename: item.filename, id: item.id, rootURL: rootURL)
+        } catch {
+            undoTakeover(of: deleted, rootURL: rootURL)
+            throw error
+        }
         SidecarWriteService.discardItemEdit(id: item.id, rootURL: rootURL)
-        let deletion = UndoableDeletion(id: item.id, filename: item.filename)
         modelContext.delete(item)
+        return deleted
+    }
+
+    private func undoTakeover(of deleted: UndoableDeletion.Item, rootURL: URL) {
+        guard let takeover = deleted.takeover,
+              let existing = allItems.first(where: { $0.id == takeover.existingID }) else { return }
+        let previous = existing.orderedSpaceIDs
+        DuplicateRemoval.undo(
+            takeover, on: existing, context: modelContext, rootURL: rootURL, isUsingiCloud: fileSystem.isUsingiCloud)
+        SpaceFiller.shared.membershipEdited(existing.id, from: previous, to: existing.orderedSpaceIDs)
+    }
+
+    private func offerUndo(of items: [UndoableDeletion.Item]) {
+        let deletion = UndoableDeletion(items: items)
         withAnimation(SnapSpring.resolvedStandard) {
             modelContext.saveOrLog()
             appState.undoableDeletion = deletion
@@ -779,7 +830,6 @@ struct MainView: View {
             guard appState.undoableDeletion == deletion else { return }
             withAnimation(SnapSpring.resolvedStandard) { appState.undoableDeletion = nil }
         }
-        return true
     }
 
     private func undoDeletion(_ deletion: UndoableDeletion) {
@@ -788,13 +838,61 @@ struct MainView: View {
             restoreError = "The Snapwell folder is unavailable. Try again when access returns."
             return
         }
-        do {
-            try MediaDeleteService.restoreFromTrash(filename: deletion.filename, id: deletion.id, rootURL: rootURL)
-        } catch {
-            restoreError = error.localizedDescription
-            return
+        for item in deletion.items {
+            do {
+                try MediaDeleteService.restoreFromTrash(filename: item.filename, id: item.id, rootURL: rootURL)
+                undoTakeover(of: item, rootURL: rootURL)
+            } catch {
+                restoreError = error.localizedDescription
+            }
         }
         Task { await loadContent() }
+    }
+
+    // MARK: - Duplicates
+
+    /// Waits while full screen is open.
+    private var duplicateNotice: (matches: [DuplicateCheck.Match], existing: MediaItem)? {
+        guard !appState.showOverlay, !duplicateCheck.matches.isEmpty else { return nil }
+        let matches = duplicateCheck.current(in: Set(allItems.map(\.id)))
+        guard let first = matches.first, let existing = allItems.first(where: { $0.id == first.existingID }) else { return nil }
+        return (matches, existing)
+    }
+
+    private func checkForDuplicates(_ ids: [String], rootURL: URL) {
+        guard !ids.isEmpty else { return }
+        duplicateCheck.check(ids, in: modelContext, folders: .init(
+            originals: rootURL.appendingPathComponent("images"), thumbnails: rootURL.appendingPathComponent("thumbnails")))
+    }
+
+    private func showExisting(_ item: MediaItem, from frame: CGRect, picture: CGImage?) {
+        let host: DetailHost = switch appState.selectedTab {
+        case .spaces: appState.activeSpaceId.map(DetailHost.space) ?? .all
+        case .all, .search: .all
+        }
+        handleItemSelected(item, frame, picture.map { UIImage(cgImage: $0) }, host: host)
+        // It opens from the notice, not from a cell in the grid.
+        appState.detailGridTarget = nil
+    }
+
+    /// Moves only the ones that were just added to the trash.
+    private func removeNewDuplicates(_ matches: [DuplicateCheck.Match]) {
+        guard let rootURL = fileSystem.rootURL else {
+            deleteError = "The Snapwell folder is unavailable. Try again when access returns."
+            return
+        }
+        let items = Dictionary(allItems.map { ($0.id, $0) }) { first, _ in first }
+        var deleted: [UndoableDeletion.Item] = []
+        for (newID, existingID) in DuplicateCheck.kept(for: matches) {
+            guard let new = items[newID], let existing = items[existingID] else { continue }
+            do {
+                deleted.append(try trash(new, keeping: existing, rootURL: rootURL))
+            } catch {
+                deleteError = error.localizedDescription
+            }
+        }
+        duplicateCheck.dismiss(matches)
+        if !deleted.isEmpty { offerUndo(of: deleted) }
     }
 
     // MARK: - Item Sharing
@@ -885,6 +983,7 @@ struct MainView: View {
             if result.successCount > 0 {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 await loadContent()
+                checkForDuplicates(result.importedIDs, rootURL: rootURL)
             } else {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
             }
@@ -918,6 +1017,7 @@ struct MainView: View {
         }
         appState.isLibraryUnavailable = false
         isLoading = false
+        checkForDuplicates(syncService.takeImportedShareIDs(), rootURL: rootURL)
 
         if isInitialLoad {
             MediaDeleteService.emptyOldTrash(rootURL: rootURL)

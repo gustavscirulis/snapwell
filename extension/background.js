@@ -52,9 +52,9 @@ chrome.action.onClicked.addListener(async (tab) => {
       return;
     }
     console.error(error);
-    const message = error instanceof CaptureError ? error.message : "Chrome doesn't allow this page to be captured.";
+    const message = error instanceof CaptureError ? error.message : "This page couldn't be saved. Reload it and try again.";
     await showStatus(tab.id, '!', message);
-    await toast(tab, message, true);
+    if (!await toast(tab, message, true)) await showPopup(tab, message);
   } finally {
     isCapturing = false;
   }
@@ -131,9 +131,20 @@ async function sendEach(connectAgain) {
   return { reason };
 }
 
+/** Returns whether the page could show it. */
 async function toast(tab, message, isError = false) {
-  await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: showToast, args: [message, isError] })
-    .catch(() => {});
+  return chrome.scripting.executeScript({ target: { tabId: tab.id }, func: showToast, args: [message, isError] })
+    .then(() => true, () => false);
+}
+
+/** Shows a message under the toolbar button. The browser clears it when the tab goes to another page. */
+async function showPopup(tab, message) {
+  try {
+    await chrome.action.setPopup({ tabId: tab.id, popup: `message.html#${encodeURIComponent(message)}` });
+    await chrome.action.openPopup({ windowId: tab.windowId });
+  } catch (error) {
+    console.error(error); // Older browsers show it at the next click.
+  }
 }
 
 async function showStatus(tabId, badge, title) {
@@ -150,7 +161,11 @@ async function capture(tab) {
   const inPage = async (func, ...args) =>
     (await chrome.scripting.executeScript({ target, func, args }))[0].result;
 
-  await chrome.scripting.executeScript({ target, files: ['page.js'] });
+  await chrome.scripting.executeScript({ target, files: ['page.js'] }).catch((error) => {
+    console.error(error);
+    throw new CaptureError(
+      "Browsers don't let extensions save this page. Open the website you want to save, then click Snapwell there.");
+  });
   try {
     const page = await inPage((limit) => snapwellCapture.prepare(limit), MAX_PAGE_HEIGHT);
     if (!page) throw new CaptureError("This page couldn't be read. Reload it and try again.");
