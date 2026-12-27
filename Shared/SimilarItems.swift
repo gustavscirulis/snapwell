@@ -13,6 +13,23 @@ enum SimilarItems {
         let looks = looks ?? .shared
         await looks.load()
         let ids = await index.traits.closest(to: itemID, looks: looks.byItem)
+        return visible(ids, beside: item, context: context)
+    }
+
+    /// Items with a similar palette, closest first. With a color, items that have that color.
+    @MainActor
+    static func find(
+        withColorsOf item: MediaItem, color: PaletteColor? = nil, palettes: ImagePalettes? = nil, context: ModelContext
+    ) async -> [MediaItem] {
+        let itemID = item.id
+        let palettes = palettes ?? .shared
+        await palettes.load()
+        let ids = await ImagePalettes.closest(to: itemID, color: color, in: palettes.byItem)
+        return visible(ids, beside: item, context: context)
+    }
+
+    @MainActor
+    private static func visible(_ ids: [String], beside item: MediaItem, context: ModelContext) -> [MediaItem] {
         guard !Task.isCancelled, !item.isRemoved, !ids.isEmpty else { return [] }
         let matches = (try? context.fetch(FetchDescriptor<MediaItem>(predicate: #Predicate { ids.contains($0.id) }))) ?? []
         let byID = Dictionary(matches.map { ($0.id, $0) }) { first, _ in first }
