@@ -180,7 +180,8 @@ checked, and the library isn't searched for older duplicates.
 - Comments on the new one move to the old one too, read from their files at that moment. While some are only in
   iCloud, or can't be saved with the old one, the new one stays. After a crop they keep pointing at the same detail.
   One outside the old picture goes to its nearest edge, and all keep their relative position when the thumbnails
-  can't be compared. Undo moves them back with any later edits. A comment that another device adds to the new one
+  can't be compared. Undo moves them back, and the latest edit wins. When it can't,
+  they stay with the old one and a message says so. A comment that another device adds to the new one
   after its removal goes to the trash with it.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,

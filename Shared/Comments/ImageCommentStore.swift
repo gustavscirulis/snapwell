@@ -149,25 +149,13 @@ final class ImageCommentStore {
         guard let files = openLibrary() else { throw CocoaError(.fileNoSuchFile) }
         let originals = try files.comments(onItem: itemId).filter { ids?.contains($0.id) ?? true }
         guard !originals.isEmpty else { return [] }
-        let moves = originals.map { (from: $0, to: destination($0)) }
-        var saved: [ImageComment] = []
-        do {
-            for move in moves {
-                try files.write(move.to, movedFrom: move.from)
-                saved.append(move.to)
-            }
-        } catch {
-            for comment in saved { try? files.remove(comment) }
-            throw error
-        }
-        // One that can't be removed only leaves a copy.
-        for comment in originals { try? files.remove(comment) }
+        let moved = try files.move(originals.map { (from: $0, to: destination($0)) })
         localChanges += 1
-        for move in moves {
-            comments[move.from.itemId]?.removeAll { $0.id == move.from.id }
-            if comments[move.from.itemId]?.isEmpty == true { comments[move.from.itemId] = nil }
-            let others = comments(on: move.to.itemId).filter { $0.id != move.to.id }
-            comments[move.to.itemId] = Self.sorted(others + [move.to])
+        let left = comments(on: itemId).filter { comment in !originals.contains { $0.id == comment.id } }
+        comments[itemId] = left.isEmpty ? nil : left
+        for comment in moved {
+            let others = comments(on: comment.itemId).filter { $0.id != comment.id }
+            comments[comment.itemId] = Self.sorted(others + [comment])
         }
         revision += 1
         return originals

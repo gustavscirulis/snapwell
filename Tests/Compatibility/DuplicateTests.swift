@@ -464,6 +464,26 @@ struct DuplicateTests {
         #expect(try json("new_a.json")["color"] as? String == "yellow")
     }
 
+    @Test("Undo keeps a newer edit that another device made on the new one")
+    func undoKeepsNewerEdit() throws {
+        let library = try duplicates()
+        defer { try? FileManager.default.removeItem(at: library.root) }
+        let store = comments(in: library)
+        let comment = ImageComment(id: "a", itemId: "new", x: 0.5, y: 0.5, text: "Before")
+        try store.apply(.save(comment))
+        let takeover = try takeOver(in: library, comments: store)
+
+        var edited = comment
+        edited.text = "After"
+        try comments(in: library).apply(.save(edited), now: .now.addingTimeInterval(60))
+        try DuplicateRemoval.undo(
+            takeover, on: library.item("old"), comments: store, context: library.context, rootURL: library.root,
+            isUsingiCloud: false)
+        #expect(store.comments(on: "new").map(\.text) == ["After"])
+        #expect(try store.savedComments(on: "new").map(\.text) == ["After"])
+        #expect(try store.savedComments(on: "old").isEmpty)
+    }
+
     @Test("The new one stays while a comment on it is only in iCloud")
     func waitsForComments() throws {
         let library = try duplicates()

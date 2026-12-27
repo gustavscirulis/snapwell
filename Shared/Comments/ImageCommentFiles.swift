@@ -133,7 +133,13 @@ struct ImageCommentFiles: Sendable {
         for file in waiting { DownloadRequester.shared.requestDownload(for: file.url) }
         guard waiting.isEmpty else { throw CocoaError(.ubiquitousFileUnavailable) }
         return try own.compactMap { name, file in
-            if isUsingiCloud { keepLatestVersion(at: file.url) }
+            if isUsingiCloud {
+                keepLatestVersion(at: file.url)
+                // Moving the file would lose a version that can't be read yet.
+                guard NSFileVersion.unresolvedConflictVersionsOfItem(at: file.url)?.isEmpty != false else {
+                    throw CocoaError(.ubiquitousFileUnavailable)
+                }
+            }
             let comment = Self.decode(try Data(contentsOf: file.url))
             return comment.flatMap { Self.name(of: $0) == name ? $0 : nil }
         }
@@ -179,6 +185,36 @@ struct ImageCommentFiles: Sendable {
         let data = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
+    }
+
+    /// Saves each comment in its new place, then removes the old files. A newer edit that is already in the new place
+    /// stays. Returns what is there now. When it throws, nothing has changed.
+    func move(_ moves: [(from: ImageComment, to: ImageComment)]) throws -> [ImageComment] {
+        var result: [ImageComment] = []
+        var replaced: [(url: URL, previous: Data?)] = []
+        do {
+            for move in moves {
+                let url = url(named: Self.name(of: move.to))
+                let previous = try? Data(contentsOf: url)
+                if let newer = previous.flatMap(Self.decode), newer.editedAt > move.to.editedAt {
+                    result.append(newer)
+                    continue
+                }
+                try write(move.to, movedFrom: move.from)
+                replaced.append((url, previous))
+                result.append(move.to)
+            }
+        } catch {
+            for (url, previous) in replaced {
+                if let previous { try? previous.write(to: url, options: .atomic) } else {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            throw error
+        }
+        // One that can't be removed only leaves a copy.
+        for move in moves { try? remove(move.from) }
+        return result
     }
 
     func remove(_ comment: ImageComment) throws { try remove(named: Self.name(of: comment)) }
