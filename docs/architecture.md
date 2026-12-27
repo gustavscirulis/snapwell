@@ -220,12 +220,12 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
 
 ## Browser extension
 
-`extension/` saves the whole height of the page in the current tab to the Mac app with one click. Settings > Browser
+`extension/` saves the whole height of the page in the current tab to the Mac app with one click. Settings > Extension
 opens its Chrome Web Store page (`PageCapture.storePage`), and `PageCapture.storeExtensionID` is the ID the store gave it. The store zip
 leaves out the manifest's `key`.
 
 To work on the extension, turn on Developer mode in `chrome://extensions`, choose Load unpacked and pick the folder. The `key`
-fixes its ID, which only Debug builds of the Mac app accept. In Settings > Browser, click Add first and close the store page.
+fixes its ID, which only Debug builds of the Mac app accept. In Settings > Extension, click Add first and close the store page.
 
 Capturing:
 
@@ -239,7 +239,7 @@ Capturing:
 
 Saving:
 
-- Settings > Browser lists Chrome and Dia. Add opens the store page in that browser and turns on
+- Settings > Extension lists Chrome and Dia. Add opens the store page in that browser and turns on
   `PageCaptureServer`, so adding the extension is the whole setup. It's off until then.
 - The extension sends the PNG and its link to the app over HTTP on 127.0.0.1, at the first free port of three.
   Nothing listens on the network, and this is separate from the MCP server. Chromium lets an extension with

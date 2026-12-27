@@ -22,6 +22,17 @@ struct BrowserSettingsTab: View {
     var body: some View {
         Form {
             Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Save whole web pages")
+                    Text("The Snapwell extension adds a button to your browser. Click it to save the full height of the page you're viewing, even if you're signed in, together with its link.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+
+            Section("Browsers") {
                 ForEach(browsers) { browser in
                     LabeledContent {
                         Button("Add") { add(to: browser) }
@@ -40,10 +51,6 @@ struct BrowserSettingsTab: View {
                     Text("Install Google Chrome or Dia to save pages from your browser.")
                         .foregroundStyle(.secondary)
                 }
-            } footer: {
-                Text("Add Snapwell to your browser to save the full height of any web page with one click.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             if access.isOn {

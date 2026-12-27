@@ -25,7 +25,7 @@ struct SettingsView: View {
 
             BrowserSettingsTab()
                 .tabItem {
-                    Label("Browser", systemImage: "globe")
+                    Label("Extension", systemImage: "puzzlepiece.extension")
                 }
 
             #if DEBUG
