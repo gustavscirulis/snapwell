@@ -7,9 +7,11 @@ private enum CommentMetrics {
     #if os(macOS)
     static let pinTarget: CGFloat = 32
     static let button: CGFloat = 26
+    static let editorRow: CGFloat = 30
     #else
     static let pinTarget: CGFloat = 44
     static let button: CGFloat = 44
+    static let editorRow: CGFloat = 32
     #endif
 }
 
@@ -420,6 +422,8 @@ private struct ImageCommentEditor: View {
                 .lineLimit(1...8)
                 .focused($isFocused)
                 .padding(.vertical, 5)
+                // As high as the button, so that one line is level with it.
+                .frame(minHeight: CommentMetrics.editorRow)
                 .accessibilityIdentifier("comment-text")
                 #if os(macOS)
                 .font(.callout)
@@ -437,8 +441,10 @@ private struct ImageCommentEditor: View {
                     .foregroundStyle(.white, isEmpty ? Color.secondary.opacity(0.5) : CommentColor.active)
                     #if os(iOS)
                     .frame(width: 44, height: 44)
-                    .padding(-9)
                     .contentShape(Rectangle())
+                    .padding((CommentMetrics.editorRow - 44) / 2)
+                    #else
+                    .frame(width: CommentMetrics.editorRow, height: CommentMetrics.editorRow)
                     #endif
             }
             .buttonStyle(.plain)
