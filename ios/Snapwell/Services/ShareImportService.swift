@@ -9,27 +9,29 @@ enum ShareImportService {
     /// Check the App Group pending directory and publish any media + metadata
     /// into the iCloud container. Safe to call multiple times — completed
     /// imports are deleted from the staging area.
-    static func importPendingItems(to rootURL: URL) {
+    /// Returns the IDs of the items that were added.
+    static func importPendingItems(to rootURL: URL) -> [String] {
         // Automation hosts must never consult the real App Group.
         guard !AutomationEnvironment.isEnabled,
-              let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else { return }
+              let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else { return [] }
 
-        importPendingItems(from: containerURL.appendingPathComponent("pending", isDirectory: true), to: rootURL)
+        return importPendingItems(from: containerURL.appendingPathComponent("pending", isDirectory: true), to: rootURL)
     }
 
     /// Syncs can overlap, and two of them must not move the same staged file.
     private static let importLock = NSLock()
 
-    static func importPendingItems(from pendingDir: URL, to rootURL: URL) {
+    @discardableResult
+    static func importPendingItems(from pendingDir: URL, to rootURL: URL) -> [String] {
         importLock.withLock { publishPendingItems(from: pendingDir, to: rootURL) }
     }
 
-    private static func publishPendingItems(from pendingDir: URL, to rootURL: URL) {
+    private static func publishPendingItems(from pendingDir: URL, to rootURL: URL) -> [String] {
         let fm = FileManager.default
         let pendingImages = pendingDir.appendingPathComponent("images", isDirectory: true)
         let pendingMetadata = pendingDir.appendingPathComponent("metadata", isDirectory: true)
 
-        guard fm.fileExists(atPath: pendingMetadata.path) else { return }
+        guard fm.fileExists(atPath: pendingMetadata.path) else { return [] }
 
         let imagesDir = rootURL.appendingPathComponent("images", isDirectory: true)
         let metadataDir = rootURL.appendingPathComponent("metadata", isDirectory: true)
@@ -39,22 +41,23 @@ enum ShareImportService {
             try fm.createDirectory(at: metadataDir, withIntermediateDirectories: true)
         } catch {
             print("[ShareImport] Cannot prepare destination: \(error)")
-            return
+            return []
         }
 
         // List pending metadata files
         guard let metadataFiles = try? fm.contentsOfDirectory(
             at: pendingMetadata,
             includingPropertiesForKeys: nil
-        ) else { return }
+        ) else { return [] }
 
         let jsonFiles = metadataFiles.filter { $0.pathExtension == "json" }
-        guard !jsonFiles.isEmpty else { return }
+        guard !jsonFiles.isEmpty else { return [] }
 
         #if DEBUG
         print("[ShareImport] Found \(jsonFiles.count) pending import(s)")
         #endif
 
+        var added: [String] = []
         for jsonURL in jsonFiles {
             let id = jsonURL.deletingPathExtension().lastPathComponent
 
@@ -130,6 +133,7 @@ enum ShareImportService {
                     try fm.removeItem(at: receipt)
                 }
                 try fm.removeItem(at: jsonURL)
+                added.append(id)
             } catch {
                 print("[ShareImport] Pending import \(id) will be retried: \(error)")
                 continue
@@ -139,6 +143,7 @@ enum ShareImportService {
             print("[ShareImport] Imported \(id)")
             #endif
         }
+        return added
     }
 
     /// Sidecars only say whether this is a video or an image, so the file gives the extension.

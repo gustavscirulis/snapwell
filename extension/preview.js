@@ -3,9 +3,9 @@ import { loadCapture, waitingCaptures } from './storage.js';
 
 const element = (id) => document.getElementById(id);
 const TEXTS = {
-  closed: ['Add this browser in Snapwell', 'Open Snapwell on your Mac, go to Settings > Browser and click Add. This page is then saved when you come back.', 'Try Again'],
-  waiting: ["Snapwell isn't collecting your pages", "Open Snapwell on your Mac. If it's already open, go to Settings > Browser and click Add. This page is then saved when you come back.", 'Try Again'],
-  needsApproval: ['Allow this browser in Snapwell', 'In Snapwell on your Mac, open Settings > Browser and click Allow. This page is then saved when you come back.', 'Try Again'],
+  closed: ['Add this browser in Snapwell', 'Open Snapwell on your Mac, go to Settings > Extension and click Add. This page is then saved when you come back.', 'Try Again'],
+  waiting: ["Snapwell isn't collecting your pages", "Open Snapwell on your Mac. If it's already open, go to Settings > Extension and click Add. This page is then saved when you come back.", 'Try Again'],
+  needsApproval: ['Allow this browser in Snapwell', 'In Snapwell on your Mac, open Settings > Extension and click Allow. This page is then saved when you come back.', 'Try Again'],
   changed: ["This isn't the Snapwell you used before", 'If you reinstalled or reset Snapwell, connect to it again. If not, quit other apps that may be taking its place.', 'Connect Again'],
   failed: ["Snapwell couldn't save this page", 'Check that Snapwell is open and your Mac has free space, then try again.', 'Try Again'],
 };

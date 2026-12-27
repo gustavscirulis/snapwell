@@ -209,6 +209,7 @@ final class SyncService {
     private let embeddedVideoMetadataBackfill = EmbeddedVideoMetadataBackfill()
     private var syncGeneration = 0
     private(set) var searchRevision = 0
+    private var importedShareIDs: [String] = []
     /// iCloud sidecars from the last sync whose original isn't in the library.
     private(set) var missingMediaIDs = Set<String>()
     private var previewBackfillTask: Task<Void, Never>?
@@ -225,6 +226,12 @@ final class SyncService {
         self.downloadRequester = downloadRequester
         self.keepsThumbnails = keepsThumbnails
         self.keepsOriginals = keepsOriginals
+    }
+
+    /// Items that came from the share sheet since the last call.
+    func takeImportedShareIDs() -> [String] {
+        defer { importedShareIDs = [] }
+        return importedShareIDs
     }
 
     /// Full sync from disk to SwiftData. Call on app launch and when returning to foreground.
@@ -254,9 +261,10 @@ final class SyncService {
 
         // Check before allowing a staged import or pending edit to recreate a missing directory.
         if importPendingShares {
-            await Task.detached(priority: .userInitiated) {
+            let added = await Task.detached(priority: .userInitiated) {
                 ShareImportService.importPendingItems(to: rootURL)
             }.value
+            importedShareIDs += added
             guard isCurrent() else { return nil }
         }
         SidecarWriteService.flushPending(rootURL: rootURL)

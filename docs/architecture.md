@@ -158,6 +158,26 @@ held picture's menu opens when it is let go without moving, because an open menu
 view also turns off swiping back while the canvas is on screen. Tidy Up, Undo and Show All float at the
 bottom.
 
+**Duplicates**: when something is added on this device, `DuplicateCheck` in `Shared/Duplicates` looks for it among
+the items the library already had, and `DuplicateNotice` tells the user. Items that arrive through sync aren't
+checked, and the library isn't searched for older duplicates.
+
+- The Mac's `ImportService` and the iPhone's `MainView` pass on the IDs of added items, including those from the
+  share sheet, the import folder, the browser extension and AI apps.
+- It first compares the content of files with the same size, then compares the item with the 12 that look most
+  alike by `ImageLook.print`. It never starts a download, so an online-only original can still match by its
+  thumbnail, but not as an exact copy. `ImageLooks` therefore measures every item, not only described ones.
+- `DuplicateMatcher` slides one thumbnail over the other at many sizes, then compares the detail where it fits
+  best. The same subject, style or layout isn't enough, but one small edited area, such as a label, is allowed.
+  Its limits come from trials with altered pictures and a real library.
+- Images, GIFs and videos are never mixed. Videos must also have the same length. An item hidden from All Media
+  only matches items of the same hidden Space, so that the notice never hides or reveals anything.
+- Identical files are told as soon as they are compared, together. Similar pictures follow one at a time. The first
+  measuring of a large library can take minutes, and similar pictures wait for it.
+- The new item is always added. Remove New first gives the old one its Spaces, and its link when the old one has
+  none, through `DuplicateRemoval`, then moves only the new one to the trash. It does nothing when the old original is gone.
+  Undo and Redo include what the old one took over.
+
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while
 the store has items, the window, Settings and AI app access show or report that instead of opening the
@@ -236,11 +256,12 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
 
 ## Browser extension
 
-`extension/` saves the whole height of the page in the current tab to the Mac app with one click. It isn't in
-the Chrome Web Store yet, so Settings > Browser shows only in Debug builds. To load it, turn on Developer mode in
-`chrome://extensions`, choose Load unpacked and pick the folder. The `key` in its manifest fixes its ID.
-Before the first release with it, turn on `PageCapture.isPublished`. The store zip leaves out the manifest's `key`, and the store gives it
-`PageCapture.storeExtensionID`.
+`extension/` saves the whole height of the page in the current tab to the Mac app with one click. Settings > Extension
+opens its Chrome Web Store page (`PageCapture.storePage`), and `PageCapture.storeExtensionID` is the ID the store gave it. The store zip
+leaves out the manifest's `key`.
+
+To work on the extension, turn on Developer mode in `chrome://extensions`, choose Load unpacked and pick the folder. The `key`
+fixes its ID, which only Debug builds of the Mac app accept. In Settings > Extension, click Add first and close the store page.
 
 Capturing:
 
@@ -251,10 +272,12 @@ Capturing:
 - `background.js` joins the screens and stops if another tab comes to the front, so that tab is never
   captured. Pages stop at 30,000 CSS pixels and images at 80 megapixels, so they still open on an iPhone.
 - An app that scrolls a panel instead of the page has that panel extended.
+- Browsers block extensions on some pages, including the Chrome Web Store, where people first click the button. A page
+  that can't show the message gets a popup under the toolbar button instead (`message.html`).
 
 Saving:
 
-- Settings > Browser lists Chrome and Dia. Add opens the store page in that browser and turns on
+- Settings > Extension lists Chrome and Dia. Add opens the store page in that browser and turns on
   `PageCaptureServer`, so adding the extension is the whole setup. It's off until then.
 - The extension sends the PNG and its link to the app over HTTP on 127.0.0.1, at the first free port of three.
   Nothing listens on the network, and this is separate from the MCP server. Chromium lets an extension with

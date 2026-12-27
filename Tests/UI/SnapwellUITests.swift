@@ -106,6 +106,30 @@ final class SnapwellUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'media-'")).firstMatch.waitForExistence(timeout: 30))
     }
 
+    func testAddingAnImageAgainOffersToRemoveTheNewOne() {
+        launch("empty")
+        waitForCount(0)
+        let add = app.buttons["automation-import"]
+        let removeNew = app.buttons["duplicate-remove-new"]
+        #if os(macOS)
+        add.click()
+        waitForCount(1)
+        add.click()
+        waitForCount(2)
+        XCTAssertTrue(removeNew.waitForExistence(timeout: 30))
+        removeNew.click()
+        #else
+        add.tap()
+        waitForCount(1)
+        add.tap()
+        waitForCount(2)
+        XCTAssertTrue(removeNew.waitForExistence(timeout: 30))
+        removeNew.tap()
+        #endif
+        waitForCount(1)
+        XCTAssertFalse(removeNew.exists)
+    }
+
     #if os(iOS)
     func testMissingLibraryShowsRecoveryAndRetriesAfterFolderReturns() {
         launch("library", extraArguments: ["--snapwell-test-library-recovery", "1"])
@@ -361,6 +385,36 @@ final class SnapwellUITests: XCTestCase {
         // An undone deletion would show up well within this time.
         Thread.sleep(forTimeInterval: 2)
         waitForCount(1)
+    }
+
+    func testFindFocusesSearchFromAnOpenItem() {
+        launch("library")
+        let thumbnail = media("fixture-orange")
+        XCTAssertTrue(thumbnail.waitForExistence(timeout: 30))
+        clickMacMedia(thumbnail)
+        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 30))
+        assertFindTypesIntoSearch("blue")
+    }
+
+    func testFindFocusesSearchAgainAfterOpeningAResult() {
+        launch("library")
+        XCTAssertTrue(media("fixture-orange").waitForExistence(timeout: 30))
+        assertFindTypesIntoSearch("orange")
+        clickMacMedia(media("fixture-orange"))
+        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 30))
+        // Find selects the previous search, so typing replaces it.
+        assertFindTypesIntoSearch("blue")
+    }
+
+    private func assertFindTypesIntoSearch(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        app.typeKey("f", modifierFlags: .command)
+        app.typeText(text)
+        let search = app.searchFields.firstMatch
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            search.value as? String == text
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 10), .completed,
+                       "Search contains \(String(describing: search.value))", file: file, line: line)
     }
     #endif
 

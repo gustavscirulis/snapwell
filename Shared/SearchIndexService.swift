@@ -16,6 +16,8 @@ final class SearchIndexService {
     /// The comments on an item. Each app connects this to its `ImageCommentStore`.
     @ObservationIgnored var commentTexts: @MainActor (String) -> [String] = { _ in [] }
     var isEmpty: Bool { docLengths.isEmpty }
+    /// Every item in the library, also those without searchable text.
+    var itemIDs: Set<String> { Set(indexedContent.keys) }
 
     // MARK: - BM25 Parameters
 
