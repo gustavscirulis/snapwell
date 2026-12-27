@@ -267,6 +267,8 @@ struct RestoreBackupView: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(source.backups.first { $0.id == backupID }.map { BackupDate.text($0.createdAt) } ?? "")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                     #if os(iOS)
                     Image(systemName: "chevron.up.chevron.down").imageScale(.small)
                     #endif
@@ -373,10 +375,17 @@ struct RestoreBackupView: View {
     }
 
     private func row(_ title: String, detail: String) -> some View {
-        HStack {
-            Text(title)
-            Text(detail).foregroundStyle(.secondary)
-            Spacer()
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(title)
+                Text(detail).foregroundStyle(.secondary)
+                Spacer()
+            }
+            VStack(alignment: .leading) {
+                Text(title)
+                Text(detail).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -513,6 +522,8 @@ private struct MainActionStyle: ViewModifier {
         #if os(iOS)
         // The app's tint is white in dark mode, and so is the label by default.
         content
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
             .buttonStyle(.borderedProminent)
             .tint(Color.snapForeground)
             .foregroundStyle(Color.snapBackground)
