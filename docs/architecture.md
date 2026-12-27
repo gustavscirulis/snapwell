@@ -220,11 +220,12 @@ AI apps look up the library and add to it through `snapwell-mcp`, an MCP server 
 
 ## Browser extension
 
-`extension/` saves the whole height of the page in the current tab to the Mac app with one click. It isn't in
-the Chrome Web Store yet, so Settings > Browser shows only in Debug builds. To load it, turn on Developer mode in
-`chrome://extensions`, choose Load unpacked and pick the folder. The `key` in its manifest fixes its ID.
-Before the first release with it, turn on `PageCapture.isPublished`. The store zip leaves out the manifest's `key`, and the store gives it
-`PageCapture.storeExtensionID`.
+`extension/` saves the whole height of the page in the current tab to the Mac app with one click. Settings > Extension
+opens its Chrome Web Store page (`PageCapture.storePage`), and `PageCapture.storeExtensionID` is the ID the store gave it. The store zip
+leaves out the manifest's `key`.
+
+To work on the extension, turn on Developer mode in `chrome://extensions`, choose Load unpacked and pick the folder. The `key`
+fixes its ID, which only Debug builds of the Mac app accept. In Settings > Extension, click Add first and close the store page.
 
 Capturing:
 
@@ -235,10 +236,12 @@ Capturing:
 - `background.js` joins the screens and stops if another tab comes to the front, so that tab is never
   captured. Pages stop at 30,000 CSS pixels and images at 80 megapixels, so they still open on an iPhone.
 - An app that scrolls a panel instead of the page has that panel extended.
+- Browsers block extensions on some pages, including the Chrome Web Store, where people first click the button. A page
+  that can't show the message gets a popup under the toolbar button instead (`message.html`).
 
 Saving:
 
-- Settings > Browser lists Chrome and Dia. Add opens the store page in that browser and turns on
+- Settings > Extension lists Chrome and Dia. Add opens the store page in that browser and turns on
   `PageCaptureServer`, so adding the extension is the whole setup. It's off until then.
 - The extension sends the PNG and its link to the app over HTTP on 127.0.0.1, at the first free port of three.
   Nothing listens on the network, and this is separate from the MCP server. Chromium lets an extension with
