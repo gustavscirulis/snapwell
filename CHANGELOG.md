@@ -5,10 +5,6 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ## Unreleased
 
-### Website
-
-- [site-examples] Refresh the website examples with a static illustration, a monochrome focus timer and a matte black slatted TV wall.
-
 ### macOS
 
 - [library-backup] Back up your whole library to a drive or folder every day, independently of iCloud, and restore missing items and Spaces with their descriptions, comments and canvas layouts. Backups are ordinary files, kept for a month and then monthly for a year. Set it up in Settings > Backup.
@@ -111,6 +107,10 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [fullscreen-hero-motion] Open and close fullscreen media with a smooth eased transition, keeping the image and its crop synchronized on iOS.
 - [library-shuffle] Shuffle media in All Media and Spaces from Settings, or turn shuffle off to return to newest first.
 - [grid-columns] Adjust media-grid columns with a native slider in Settings: 1–4 on iPhone, 1–8 on iPad and 2–8 on Mac. Layouts adapt to available space.
+
+## Website
+
+- [site-examples] Refresh the website examples with a static illustration, a monochrome focus timer and a matte black slatted TV wall.
 
 ## Releases
 

@@ -1449,7 +1449,7 @@ struct FullScreenImageOverlay: View {
     }
 
     private enum MediaLoadStatus {
-        case idle, downloading, delayed, unavailable
+        case idle, downloading, delayed, downloadUnavailable, unavailable
     }
 
     @ViewBuilder
@@ -1460,7 +1460,8 @@ struct FullScreenImageOverlay: View {
                 case .idle: EmptyView()
                 case .downloading: Label("Downloading from iCloud…", systemImage: "icloud.and.arrow.down")
                 case .delayed: Label("Still downloading from iCloud…", systemImage: "icloud.and.arrow.down")
-                case .unavailable: Label("Couldn’t open the original", systemImage: "icloud")
+                case .downloadUnavailable: Label("Couldn’t download the original", systemImage: "icloud")
+                case .unavailable: Label("Couldn’t open the original", systemImage: "exclamationmark.circle")
                 }
                 if mediaLoadStatus != .downloading {
                     Button("Retry") { startLoadingCurrentItem(retry: true) }
@@ -1528,7 +1529,7 @@ struct FullScreenImageOverlay: View {
         }
         delayedStatus?.cancel()
         guard canFinishLoad(for: itemID) else { return }
-        guard monitor.isDownloaded(url) else { mediaLoadStatus = .unavailable; return }
+        guard monitor.isDownloaded(url) else { mediaLoadStatus = downloading ? .downloadUnavailable : .unavailable; return }
         mediaLoadStatus = .idle
 
         if downloading, let thumbnail {
