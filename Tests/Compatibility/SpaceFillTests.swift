@@ -30,6 +30,9 @@ struct SpaceFillPlanTests {
         #expect(check(false, entry(.noMatch, "old")))
         #expect(!check(false, entry(.noMatch, "new")))
         #expect(!check(true, entry(.noMatch, "old")))
+        #expect(check(false, entry(.possible, "old")))
+        #expect(!check(false, entry(.possible, "new")))
+        #expect(!check(true, entry(.possible, "old")), "Someone put it there")
         #expect(!check(true, entry(.kept)))
         #expect(!check(false, entry(.removed)))
         #expect(!SpaceFillPlan.needsCheck(item(isMember: false, analyzedAt: nil), entry: nil, revision: "new"))
@@ -140,6 +143,23 @@ struct SpaceFillFileTests {
     }
 }
 
+struct SpaceFillComparisonTests {
+    private func library(_ extra: [SpaceFillComparison.Item]) -> [SpaceFillComparison.Item] {
+        extra + (0..<120).map { SpaceFillComparison.Item(id: "\($0)", summary: "Chart", tags: ["Dashboard"], description: "") }
+    }
+
+    @Test("An item with the description's own words needs no comparison, unless it has something that's ruled out")
+    func trusted() {
+        let library = library([
+            .init(id: "cat", summary: "Cat", tags: ["Animal"], description: "A sleeping cat"),
+            .init(id: "dark", summary: "Cat", tags: ["Animal"], description: "A cat app in dark mode"),
+        ])
+        #expect(SpaceFillComparison.trusted(description: "Cats", library: library) == ["cat", "dark"])
+        #expect(SpaceFillComparison.trusted(description: "Cats, no dark mode", library: library) == ["cat"])
+        #expect(SpaceFillComparison.trusted(description: "", library: library).isEmpty)
+    }
+}
+
 struct SpaceMatcherTests {
     private func candidate(_ id: String, length: Int = 100) -> SpaceMatchCandidate {
         SpaceMatchCandidate(
@@ -181,6 +201,7 @@ struct SpaceMatcherTests {
         let body = String(decoding: try #require(request.httpBody), as: UTF8.self)
         #expect(body.contains("Warm rooms"))
         #expect(!body.contains("fake-test-key"))
+        #expect(!body.contains(#"\"fits\": true"#), "Small models copy an example answer")
         #expect(request.url?.absoluteString.contains("fake-test-key") == false)
         #expect(request.allHTTPHeaderFields?.values.contains { $0.contains("fake-test-key") } == true)
     }
@@ -202,6 +223,7 @@ struct SpaceFillerTests {
         /// Items that the provider refuses to answer for.
         var refused: Set<String> = []
         var isUsingiCloud = false
+        var provider = AIProvider.openai
         var whileAsking: () -> Void = {}
         private(set) var filler: SpaceFiller!
 
@@ -236,14 +258,17 @@ struct SpaceFillerTests {
         }
 
         @discardableResult
-        func add(_ id: String, inSpace: Bool = false, analyzedAt: Date? = analyzed) -> MediaItem {
+        func add(
+            _ id: String, inSpace: Bool = false, analyzedAt: Date? = analyzed, tags: [String] = []
+        ) -> MediaItem {
             // Edits to an item without files are dropped, because another device deleted it.
             try? Data().write(to: root.appendingPathComponent("images/\(id).png"))
             let item = MediaItem(id: id, mediaType: .image, filename: "\(id).png", width: 1, height: 1)
             context.insert(item)
             if let analyzedAt {
                 item.analysisResult = AnalysisResult(
-                    imageContext: "About \(id)", imageSummary: id, patterns: [], analyzedAt: analyzedAt,
+                    imageContext: "About \(id)", imageSummary: id,
+                    patterns: tags.map { PatternTag(name: $0, confidence: 1) }, analyzedAt: analyzedAt,
                     provider: "test", model: "test"
                 )
             }
@@ -251,11 +276,18 @@ struct SpaceFillerTests {
             return item
         }
 
+        /// Houses that have words in common, and other items that don't.
+        func addLibrary() {
+            for index in 0..<6 { add("house-\(index)", tags: ["House", "Facade", "Brick"]) }
+            for index in 0..<114 { add("screen-\(index)", tags: ["Dashboard"]) }
+        }
+
         func run() async {
             let root = root
+            let provider = provider
             filler.update(SpaceFiller.Library(
                 context: context,
-                provider: { SpaceMatchProvider(provider: .openai, storedModel: "test", apiKey: "") },
+                provider: { SpaceMatchProvider(provider: provider, storedModel: "test", apiKey: "") },
                 saveMembership: {
                     SidecarWriteService.writeSpaceMembership(for: $0, previous: $1, rootURL: root, isUsingiCloud: false)
                 }
@@ -436,6 +468,77 @@ struct SpaceFillerTests {
         await fixture.describe("Everything")
         #expect(fixture.asked.count == 8)
         #expect(fixture.filler.problem != nil)
+    }
+
+    @Test("On the device, accepted items with nothing in common with the others stay out")
+    func onDevice() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        fixture.provider = .ollama
+        fixture.addLibrary()
+        let houses = Set((0..<6).map { "house-\($0)" })
+        fixture.fits = houses.union(["screen-1", "screen-2"])
+        fixture.whileAsking = { [unowned fixture] in
+            #expect(fixture.members.isEmpty, "The comparison needs every answer first")
+        }
+        await fixture.describe("Qwxz")
+        #expect(fixture.asked.count == 120, "One item per request")
+        #expect(fixture.members == houses)
+        #expect(fixture.filler.store.records["space"]?.entries["screen-1"]?.status == .possible)
+
+        // Later imports are compared with everything that was accepted.
+        fixture.whileAsking = {}
+        fixture.relaunch()
+        await fixture.run()
+        fixture.fits.formUnion(["house-new", "screen-new"])
+        for (id, tag) in [("house-new", "House"), ("screen-new", "Dashboard")] {
+            fixture.add(id, analyzedAt: fixture.now, tags: [tag, "Facade", "Brick"].filter { tag == "House" || $0 == tag })
+            fixture.filler.itemAnalyzed(id)
+        }
+        await fixture.filler.waitUntilIdle()
+        #expect(fixture.members == houses.union(["house-new"]))
+        #expect(fixture.asked.count == 122)
+    }
+
+    @Test("On the device, work that was cut off continues, and is compared at the end")
+    func onDeviceContinues() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        fixture.provider = .ollama
+        fixture.addLibrary()
+        let houses = Set((0..<6).map { "house-\($0)" })
+        fixture.fits = houses.union(["screen-1"])
+        fixture.whileAsking = { [unowned fixture] in
+            if fixture.asked.count == 60 { fixture.failure = URLError(.notConnectedToInternet) }
+        }
+        await fixture.describe("Qwxz")
+        #expect(fixture.asked.count == 60)
+        #expect(fixture.members.isEmpty)
+        fixture.whileAsking = {}
+        fixture.failure = nil
+        fixture.relaunch()
+        await fixture.run()
+        #expect(fixture.asked.count == 120, "Answers from before are kept")
+        #expect(fixture.members == houses)
+    }
+
+    @Test("On the device, a new description also compares what an earlier one added")
+    func onDeviceNewDescription() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        fixture.addLibrary()
+        let houses = Set((0..<6).map { "house-\($0)" })
+        fixture.fits = houses.union(["screen-1"])
+        await fixture.describe("Everything")
+        #expect(fixture.members == fixture.fits)
+        fixture.provider = .ollama
+        fixture.now += 1
+        await fixture.describe("Qwxz")
+        #expect(fixture.members == houses)
+        let entries = fixture.filler.store.records["space"]?.entries
+        #expect(entries?["house-0"]?.status == .added)
+        #expect(entries?["house-0"]?.isUncompared == false)
+        #expect(entries?["screen-1"]?.status == .possible)
     }
 
     @Test("On a new device, nothing is filled before iCloud had time to list the rule file")

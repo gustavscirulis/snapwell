@@ -23,6 +23,8 @@ struct SpaceFillEntry: Equatable, Sendable {
         case added
         /// It didn't fit the description.
         case noMatch
+        /// The AI said yes, but it had too little in common with the other items, or wasn't compared yet.
+        case possible
         /// A person put it in the Space, so Snapwell never takes it out.
         case kept
         /// A person took it out of the Space, so Snapwell never puts it back.
@@ -30,12 +32,14 @@ struct SpaceFillEntry: Equatable, Sendable {
     }
 
     var status: Status
-    /// The wording that `added` and `noMatch` were decided for.
+    /// The wording a decision was made for.
     var revision: String?
     var at: TimeInterval
+    /// An `added` item from an earlier description that is still to be compared for the current one.
+    var isUncompared = false
 
     /// Made by Snapwell, not by a person.
-    var isDecision: Bool { status == .added || status == .noMatch }
+    var isDecision: Bool { status == .added || status == .noMatch || status == .possible }
 }
 
 struct SpaceFillRecord: Equatable, Sendable {
@@ -71,7 +75,10 @@ enum SpaceFillFile {
             entries: items.compactMapValues { item in
                 guard let status = (item["status"] as? String).flatMap(SpaceFillEntry.Status.init(rawValue:)),
                       let at = item["at"] as? Double else { return nil }
-                return SpaceFillEntry(status: status, revision: item["rule"] as? String, at: at)
+                return SpaceFillEntry(
+                    status: status, revision: item["rule"] as? String, at: at,
+                    isUncompared: item["uncompared"] as? Bool ?? false
+                )
             }
         )
     }
@@ -96,6 +103,7 @@ enum SpaceFillFile {
             item["status"] = entry.status.rawValue
             item["rule"] = entry.revision
             item["at"] = entry.at
+            item["uncompared"] = entry.isUncompared ? true : nil
             items[id] = item
         }
         json["items"] = items
@@ -123,7 +131,7 @@ enum SpaceFillPlan {
             return !item.isMember
         case .added:
             return item.isMember && entry?.revision != revision
-        case .noMatch:
+        case .noMatch, .possible:
             // A later analysis can say more about the item. Files store whole seconds.
             return !item.isMember
                 && (entry?.revision != revision || analyzedAt.timeIntervalSince1970 > (entry?.at ?? 0) + 1)

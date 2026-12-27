@@ -31,6 +31,10 @@ final class SpaceFiller {
     private static let maxAttempts = 2
     /// Without a single answer in between, something else is wrong than one of the items.
     private static let maxFailedItems = 3
+    /// Models on the device get one item at a time and refuse some, so a few in a row can happen.
+    private static let maxFailedItemsOnDevice = 10
+    /// Decisions are saved in groups, because each save writes the whole file.
+    private static let decisionsPerSave = 10
 
     typealias Matcher = @MainActor (String, [SpaceMatchCandidate], SpaceMatchProvider) async throws -> [String: Bool]
 
@@ -56,6 +60,8 @@ final class SpaceFiller {
     /// How often an item was asked about without getting a decision that settles it.
     @ObservationIgnored private var attempts: [Attempt: Int] = [:]
     @ObservationIgnored private var failedRuns = 0
+    /// The accepted items that were compared last in each Space.
+    @ObservationIgnored private var compared: [String: Set<String>] = [:]
     /// Items analyzed by this device, which checks them without waiting for another one.
     @ObservationIgnored private var analyzedHere: Set<String> = []
     @ObservationIgnored private var lastDecisionHere: [String: TimeInterval] = [:]
@@ -204,6 +210,7 @@ final class SpaceFiller {
                 && attempts[attempt($0, spaceId, revision), default: 0] < Self.maxAttempts
         }
         guard !unchecked.isEmpty else {
+            await compareAccepted(in: spaceId, revision: revision, library: library)
             filling.remove(spaceId)
             return nil
         }
@@ -231,8 +238,34 @@ final class SpaceFiller {
         progress[spaceId] = Progress(checked: 0, total: candidates.count)
         let plannedByID = Dictionary(planned.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var batches = SpaceMatcher.batches(candidates, limits: .limits(for: provider.provider))
+        // Items that match by their own words are added right away. The others wait for the comparison.
+        var trusted: Set<String>?
+        let described = items.compactMap(comparisonItem)
+        if provider.provider.isLocalProvider, described.count >= SpaceFillComparison.minimumLibrary {
+            let text = rule.trimmedText
+            trusted = await Task.detached(priority: .utility) {
+                SpaceFillComparison.trusted(description: text, library: described)
+            }.value
+        }
+        let maxFailed = provider.provider.isLocalProvider ? Self.maxFailedItemsOnDevice : Self.maxFailedItems
         /// Items that failed on their own since the last answer.
         var failed: [Attempt] = []
+        var unsaved: [String: Bool] = [:]
+        var unsavedSince = now()
+        /// Returns false when the Space or its description is no longer the one that was asked about.
+        func saveDecisions() -> Bool {
+            store.load(spaceId, now: now())
+            guard let space = self.space(spaceId, in: library.context) else { return false }
+            guard store.isActive(spaceId), store.rule(for: spaceId).revision == revision else {
+                needsRun = true
+                return false
+            }
+            if !unsaved.isEmpty {
+                apply(unsaved, trusted: trusted, to: space, revision: revision, askedAt: unsavedSince, in: library)
+                unsaved = [:]
+            }
+            return true
+        }
         while !batches.isEmpty {
             let batch = batches.removeFirst()
             let asked = now()
@@ -242,7 +275,10 @@ final class SpaceFiller {
                 failed = []
             } catch {
                 guard !(error is CancellationError), !Task.isCancelled,
-                      !SpaceMatcher.affectsEveryItem(error) else { throw error }
+                      !SpaceMatcher.affectsEveryItem(error) else {
+                    _ = saveDecisions()
+                    throw error
+                }
                 print("[SpaceFill] \(batch.count) item(s) failed: \(error)")
                 if batch.count > 1 {
                     // Find the item that the provider can't answer for, so the others aren't held up.
@@ -255,37 +291,43 @@ final class SpaceFiller {
                     attempts[key] = Self.maxAttempts
                     failed.append(key)
                 }
-                guard failed.count < Self.maxFailedItems else {
+                guard failed.count < maxFailed else {
                     // Some providers report account problems as a bad request. Those say nothing about the items.
                     if case AIAnalysisService.AnalysisError.apiError = error {
                         for key in failed { attempts[key] = nil }
                     }
+                    _ = saveDecisions()
                     throw error
                 }
             }
             try Task.checkCancellation()
-            store.load(spaceId, now: now())
-            guard let space = space(spaceId, in: library.context) else { return nil }
-            guard store.isActive(spaceId), store.rule(for: spaceId).revision == revision else {
-                needsRun = true
-                return nil
-            }
             for candidate in batch {
                 if let item = plannedByID[candidate.id] { attempts[attempt(item, spaceId, revision), default: 0] += 1 }
             }
             if !decisions.isEmpty {
-                apply(decisions, to: space, revision: revision, askedAt: asked, in: library)
+                if unsaved.isEmpty { unsavedSince = asked }
+                unsaved.merge(decisions) { $1 }
                 problem = nil
                 failedRuns = 0
             }
+            // A changed description or a deleted Space stops the work after the current request.
+            let isCurrent = space(spaceId, in: library.context) != nil && store.isActive(spaceId)
+                && store.rule(for: spaceId).revision == revision
+            if !isCurrent || unsaved.count >= Self.decisionsPerSave || batches.isEmpty {
+                guard saveDecisions() else { return nil }
+            }
             progress[spaceId]?.checked += batch.count
         }
+        // Comparing works only once the whole library was checked.
+        if next == nil { await compareAccepted(in: spaceId, revision: revision, library: library) }
         filling.remove(spaceId)
         return next
     }
 
+    /// - Parameter trusted: The items that need no comparison when the AI says yes. Nil if none of them do.
     private func apply(
-        _ decisions: [String: Bool], to space: Space, revision: String, askedAt: Date, in library: Library
+        _ decisions: [String: Bool], trusted: Set<String>?, to space: Space, revision: String, askedAt: Date,
+        in library: Library
     ) {
         let spaceId = space.id
         let ids = Array(decisions.keys)
@@ -302,13 +344,69 @@ final class SpaceFiller {
                   SpaceFillPlan.needsCheck(
                       planItem(item, spaceId: spaceId), entry: known[item.id], revision: revision
                   ) else { continue }
-            let previous = item.orderedSpaceIDs
-            if fits ? item.addSpace(space) : item.removeSpace(id: spaceId) { changed.append((item, previous)) }
+            let mustCompare = fits && trusted.map { !$0.contains(item.id) } ?? false
+            let isMember = item.belongs(to: spaceId)
+            if !mustCompare {
+                let previous = item.orderedSpaceIDs
+                if fits ? item.addSpace(space) : item.removeSpace(id: spaceId) { changed.append((item, previous)) }
+            }
             decided[item.id] = SpaceFillEntry(
-                status: fits ? .added : .noMatch, revision: revision,
-                at: max(askedAt.timeIntervalSince1970, (known[item.id]?.at ?? 0) + 0.001)
+                status: !fits ? .noMatch : mustCompare && !isMember ? .possible : .added, revision: revision,
+                at: max(askedAt.timeIntervalSince1970, (known[item.id]?.at ?? 0) + 0.001),
+                isUncompared: mustCompare && isMember
             )
         }
+        save(changed, decided, in: spaceId, library: library)
+    }
+
+    /// Adds the accepted items that have enough in common, and takes out those from an earlier description
+    /// that don't. Later runs can add more, but don't take anything out again.
+    private func compareAccepted(in spaceId: String, revision: String, library: Library) async {
+        let before = entries(of: spaceId).filter {
+            $0.value.revision == revision && ($0.value.status == .added || $0.value.status == .possible)
+        }
+        let accepted = Set(before.keys)
+        guard compared[spaceId] != accepted || before.values.contains(where: \.isUncompared),
+              before.values.contains(where: { $0.status == .possible || $0.isUncompared }) else { return }
+        let items = (try? library.context.fetch(FetchDescriptor<MediaItem>())) ?? []
+        let described = items.compactMap(comparisonItem)
+        guard described.count >= SpaceFillComparison.minimumLibrary else { return }
+        let text = store.rule(for: spaceId).trimmedText
+        let kept = await Task.detached(priority: .utility) {
+            SpaceFillComparison.keep(accepted: accepted, description: text, library: described)
+        }.value
+
+        store.load(spaceId, now: now())
+        guard let space = self.space(spaceId, in: library.context), store.isActive(spaceId),
+              store.rule(for: spaceId).revision == revision else { return }
+        let current = entries(of: spaceId)
+        var decided: [String: SpaceFillEntry] = [:]
+        var changed: [(item: MediaItem, previous: [String])] = []
+        for observer in changeObservers.values { observer(true) }
+        for item in items {
+            guard let entry = before[item.id], current[item.id] == entry, !item.isRemoved else { continue }
+            let isMember = item.belongs(to: spaceId)
+            let isKept = kept.contains(item.id)
+            let previous = item.orderedSpaceIDs
+            if entry.isUncompared, isMember {
+                if !isKept, item.removeSpace(id: spaceId) { changed.append((item, previous)) }
+            } else if entry.status == .possible, !isMember, isKept {
+                if item.addSpace(space) { changed.append((item, previous)) }
+            } else {
+                continue
+            }
+            // Barely later, so that an analysis from the meantime still gets its own check.
+            decided[item.id] = SpaceFillEntry(status: isKept ? .added : .possible, revision: revision, at: entry.at + 0.001)
+        }
+        save(changed, decided, in: spaceId, library: library)
+        compared[spaceId] = accepted
+    }
+
+    /// Expects that the observers know that memberships are changing, and tells them when it's done.
+    private func save(
+        _ changed: [(item: MediaItem, previous: [String])], _ decided: [String: SpaceFillEntry],
+        in spaceId: String, library: Library
+    ) {
         if !changed.isEmpty { library.context.saveOrLog() }
         // Items first. An added item without an entry only counts as someone's own choice.
         for change in changed { library.saveMembership(change.item, change.previous) }
@@ -338,6 +436,14 @@ final class SpaceFiller {
 
     private func hasDescription(_ item: MediaItem) -> Bool {
         item.analysisResult.map { !$0.imageContext.isEmpty || !$0.patterns.isEmpty } ?? false
+    }
+
+    private func comparisonItem(_ item: MediaItem) -> SpaceFillComparison.Item? {
+        guard hasDescription(item), let analysis = item.analysisResult else { return nil }
+        return SpaceFillComparison.Item(
+            id: item.id, summary: analysis.imageSummary, tags: analysis.patterns.map(\.name),
+            description: analysis.imageContext
+        )
     }
 
     private func candidate(_ item: MediaItem) -> SpaceMatchCandidate? {

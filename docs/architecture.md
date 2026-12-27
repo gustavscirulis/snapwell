@@ -147,13 +147,20 @@ bottom.
 it filled on both platforms. It's off for every Space until someone turns it on, and separate from a
 Space's analysis guidance.
 
-- `SpaceMatcher` sends the description and up to 20 items' existing analyses (5 for models on the device)
-  to the selected AI provider in one request. It sends no images. Items that aren't analyzed yet wait.
+- `SpaceMatcher` sends the description and up to 20 items' existing analyses (one for models on the device)
+  to the selected AI provider in one request. It sends no images. Items that aren't analyzed yet wait. The
+  instructions must not contain an example answer: small models copy it instead of judging the items.
+- Models on the device accept too much. In libraries of 100 or more analyzed items, `SpaceFillComparison`
+  therefore decides which accepted items are added, without AI: those that have the description's own words, right
+  away, and once everything is checked, those whose titles and tags share enough rare words with the other accepted
+  items. The rest are saved as `possible` and compared again when more items are accepted. Its numbers come from
+  trials with Apple Intelligence, 14 descriptions and one library. Cloud providers' answers are used as they are.
 - `SpaceFiller` does the work, one request at a time, when a description changes, after an analysis, and
   after each launch, activation or iOS sync. Items it adds aren't analyzed again with the Space's guidance.
-- `space-rules/{spaceId}.json` holds the description and one entry per item: `added`, `noMatch`, `kept` or
-  `removed`. The latest change to each wins, but a person's `kept` or `removed` always wins over a decision. It stays out of `spaces.json` for the same reason as canvas
-  layouts, and unsaved changes are kept in `UserDefaults` in the same way.
+- `space-rules/{spaceId}.json` holds the description and one entry per item: `added`, `noMatch`,
+  `possible`, `kept` or `removed`. The latest change to each wins, but a person's `kept` or `removed` always wins
+  over a decision. It stays out of `spaces.json` for the same reason as canvas layouts, and unsaved changes are kept
+  in `UserDefaults` in the same way.
 - Snapwell only takes out items that it added, and only when a new description doesn't fit them. Turning
   it off changes nothing in the Space.
 - The views report edits by hand, including Undo and AI apps, to `membershipEdited`. They are never guessed
@@ -163,7 +170,7 @@ Space's analysis guidance.
 - For a minute after opening an iCloud library, a Space without a rule file isn't filled, because the file
   may not be listed yet.
 - A request that fails because of its items is split until the item is found, which is then skipped. Other
-  failures, and three such items in a row, stop the work. It's tried again at the next change, and up to
+  failures, and three such items in a row (ten on the device), stop the work. It's tried again at the next change, and up to
   four times by itself, further apart each time. An item that gets no clear decision twice is left alone
   until the next launch, analysis or description.
 - The device that analyzed an item or changed a description checks it. Other devices step in after 10

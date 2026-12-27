@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		B5BCA97214A2BD07896FA3D7 /* SpaceFillFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 351D6DF60751AB6B1135665E /* SpaceFillFiles.swift */; };
 		3B548837083450E66EF22942 /* SpaceFillRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = B35683C13AF5199DDC5B9D62 /* SpaceFillRules.swift */; };
+		1FEB7E30A2AF0A14AAD489AC /* SpaceFillComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40F4DF35585E2CE9F4D4D778 /* SpaceFillComparison.swift */; };
 		BB73A17F06D370507C769379 /* SpaceFillStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5375274875F2499358664C28 /* SpaceFillStatus.swift */; };
 		10D95A603A07E8ADFCB20A43 /* SpaceFillStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D01C5181D44A2E76A2EF23D0 /* SpaceFillStore.swift */; };
 		F6835DD34D49B32F79B99750 /* SpaceFiller.swift in Sources */ = {isa = PBXBuildFile; fileRef = E66700B2489E4EFE5952434F /* SpaceFiller.swift */; };
@@ -187,6 +188,7 @@
 /* Begin PBXFileReference section */
 		351D6DF60751AB6B1135665E /* SpaceFillFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillFiles.swift; sourceTree = "<group>"; };
 		B35683C13AF5199DDC5B9D62 /* SpaceFillRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillRules.swift; sourceTree = "<group>"; };
+		40F4DF35585E2CE9F4D4D778 /* SpaceFillComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillComparison.swift; sourceTree = "<group>"; };
 		5375274875F2499358664C28 /* SpaceFillStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillStatus.swift; sourceTree = "<group>"; };
 		D01C5181D44A2E76A2EF23D0 /* SpaceFillStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillStore.swift; sourceTree = "<group>"; };
 		E66700B2489E4EFE5952434F /* SpaceFiller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFiller.swift; sourceTree = "<group>"; };
@@ -502,6 +504,7 @@
 			children = (
 				351D6DF60751AB6B1135665E /* SpaceFillFiles.swift */,
 				B35683C13AF5199DDC5B9D62 /* SpaceFillRules.swift */,
+				40F4DF35585E2CE9F4D4D778 /* SpaceFillComparison.swift */,
 				5375274875F2499358664C28 /* SpaceFillStatus.swift */,
 				D01C5181D44A2E76A2EF23D0 /* SpaceFillStore.swift */,
 				E66700B2489E4EFE5952434F /* SpaceFiller.swift */,
@@ -947,6 +950,7 @@
 				72366AE0A80484F3593BAD0C /* SpaceMatcher.swift in Sources */,
 				F6835DD34D49B32F79B99750 /* SpaceFiller.swift in Sources */,
 				10D95A603A07E8ADFCB20A43 /* SpaceFillStore.swift in Sources */,
+				1FEB7E30A2AF0A14AAD489AC /* SpaceFillComparison.swift in Sources */,
 				BB73A17F06D370507C769379 /* SpaceFillStatus.swift in Sources */,
 				3B548837083450E66EF22942 /* SpaceFillRules.swift in Sources */,
 				B5BCA97214A2BD07896FA3D7 /* SpaceFillFiles.swift in Sources */,
