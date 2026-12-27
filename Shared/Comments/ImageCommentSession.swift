@@ -19,8 +19,7 @@ final class ImageCommentSession {
     @ObservationIgnored var onChange: ((ImageCommentChange) -> Void)?
     /// The last spot of the image under the pointer, for the shortcut menu.
     @ObservationIgnored private(set) var pointer: CGPoint?
-    /// The comments whose pins the pointer is close to.
-    private(set) var nearbyIDs: Set<String> = []
+    private(set) var isPointerOnImage = false
 
     /// The comment as it was when editing began. Nil for a new one.
     @ObservationIgnored private var original: ImageComment?
@@ -45,16 +44,12 @@ final class ImageCommentSession {
     }
 
     /// `location` is in an image of `size`, nil when the pointer leaves it.
-    func pointerMoved(to location: CGPoint?, in size: CGSize, itemId: String) {
-        var nearby: Set<String> = []
+    func pointerMoved(to location: CGPoint?, in size: CGSize) {
         if let location, size.width > 0, size.height > 0 {
             pointer = CGPoint(x: location.x / size.width, y: location.y / size.height)
-            nearby = Set(comments(on: itemId).filter {
-                hypot($0.x * size.width - location.x, $0.y * size.height - location.y) < 120
-            }.map(\.id))
         }
         // Not for each move, which would draw the pins again.
-        if nearby != nearbyIDs { nearbyIDs = nearby }
+        if isPointerOnImage != (location != nil) { isPointerOnImage = location != nil }
     }
 
     // MARK: - Actions
@@ -131,7 +126,7 @@ final class ImageCommentSession {
         }
         isPlacing = false
         pointer = nil
-        nearbyIDs = []
+        isPointerOnImage = false
         self.openID = openID
         if openID != nil { showsPins = true }
     }

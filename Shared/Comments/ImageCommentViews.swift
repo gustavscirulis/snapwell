@@ -83,6 +83,7 @@ struct ImageCommentPins: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(macOS)
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @State private var hoveredID: String?
     #endif
     @State private var hasAppeared = false
@@ -138,11 +139,20 @@ struct ImageCommentPins: View {
         )
     }
 
-    /// On the Mac, a pin is see-through until the pointer comes near.
+    /// On the Mac, pins show while the pointer is over the image.
+    private func isShown(_ comment: ImageComment) -> Bool {
+        #if os(macOS)
+        session.isPointerOnImage || hoveredID != nil || session.isPlacing || isVoiceOverOn
+            || session.activeID == comment.id
+        #else
+        true
+        #endif
+    }
+
+    /// On the Mac, a pin is an outline until the pointer is on it.
     private func isSolid(_ comment: ImageComment) -> Bool {
         #if os(macOS)
-        session.isPlacing || session.activeID == comment.id
-            || session.nearbyIDs.contains(comment.id) || hoveredID == comment.id
+        session.activeID == comment.id || hoveredID == comment.id
         #else
         true
         #endif
@@ -162,6 +172,7 @@ struct ImageCommentPins: View {
 
     private func pin(_ comment: ImageComment) -> some View {
         let isActive = session.activeID == comment.id
+        let isShown = isShown(comment)
         let isSolid = isSolid(comment)
         let radius = CommentMetrics.pin / 2
         let shape = UnevenRoundedRectangle(
@@ -171,12 +182,15 @@ struct ImageCommentPins: View {
             session.open(isActive ? nil : comment)
         } label: {
             shape
-                .fill(isActive ? CommentColor.active : .white.opacity(isSolid ? 1 : 0.45))
+                .fill(isActive ? CommentColor.active : .white.opacity(isSolid ? 1 : 0))
                 .overlay {
-                    // Dark enough to find the pin on a white image.
-                    shape.strokeBorder(
-                        isActive ? Color.white : .black.opacity(isSolid ? 0.15 : 0.35), lineWidth: isActive ? 1.5 : 1
-                    )
+                    if isSolid {
+                        shape.strokeBorder(isActive ? Color.white : .black.opacity(0.15), lineWidth: isActive ? 1.5 : 1)
+                    } else {
+                        // White with dark edges, to stand out on any image.
+                        shape.strokeBorder(.black.opacity(0.4), lineWidth: 3.5)
+                        shape.inset(by: 0.75).strokeBorder(.white, lineWidth: 2)
+                    }
                 }
                 .frame(width: CommentMetrics.pin, height: CommentMetrics.pin)
                 .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
@@ -193,7 +207,9 @@ struct ImageCommentPins: View {
             if isInside { hoveredID = comment.id } else if hoveredID == comment.id { hoveredID = nil }
         }
         #endif
-        .animation(.easeOut(duration: 0.2), value: isSolid)
+        .opacity(isShown ? 1 : 0)
+        .animation(.easeOut(duration: 0.15), value: isSolid)
+        .animation(.easeOut(duration: 0.2), value: isShown)
         .accessibilityLabel(comment.text.isEmpty ? "New comment" : "Comment: \(comment.text)")
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityIdentifier("comment-pin")

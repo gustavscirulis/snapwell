@@ -323,24 +323,6 @@ struct ImageCommentTests {
         #expect(Set(session.store.comments(on: "item-1").map(\.text)) == ["From the iPhone", "Typed offline"])
     }
 
-    @Test("The pointer is near the comments around it, also on a zoomed image")
-    func pointerIsNearComments() throws {
-        let library = try Library()
-        let session = ImageCommentSession(store: library.store())
-        let near = ImageComment(itemId: "item-1", x: 0.5, y: 0.5, text: "Near")
-        let far = ImageComment(itemId: "item-1", x: 0.9, y: 0.9, text: "Far")
-        try session.store.apply(.save(near))
-        try session.store.apply(.save(far))
-
-        session.pointerMoved(to: CGPoint(x: 540, y: 500), in: CGSize(width: 1000, height: 1000), itemId: "item-1")
-        #expect(session.nearbyIDs == [near.id])
-        session.pointerMoved(to: CGPoint(x: 540, y: 500), in: CGSize(width: 4000, height: 4000), itemId: "item-1")
-        #expect(session.nearbyIDs.isEmpty)
-        session.pointerMoved(to: nil, in: CGSize(width: 1000, height: 1000), itemId: "item-1")
-        #expect(session.nearbyIDs.isEmpty)
-        #expect(session.pointer != nil)
-    }
-
     @Test("A draft that can't be saved stays open")
     func failedDraft() {
         let session = ImageCommentSession(store: ImageCommentStore(library: { nil }))

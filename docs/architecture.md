@@ -129,7 +129,7 @@ downloaded, which can't be edited until then. An unreadable library keeps what i
 latest edit wins. Deleting an item leaves its comments in place, so that Undo brings them back, and they
 are removed just before its original leaves the trash for good. `SearchIndexService.commentTexts` adds them to
 the search index, and connected AI apps see them in item summaries. `ImageCommentSession` holds what the
-viewer is doing. On the Mac, a pin is see-through until the pointer is near it. Leaving a comment that is being written saves it, also when the app goes to the background on iOS or
+viewer is doing. On the Mac, pins show while the pointer is over the image, as outlines until it is on them. Leaving a comment that is being written saves it, also when the app goes to the background on iOS or
 quits on the Mac, and only Escape discards it. If it can't be saved, it is tried again while the app is open,
 as a separate comment when another device changed the same one meanwhile.
 

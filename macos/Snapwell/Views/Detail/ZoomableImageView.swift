@@ -39,9 +39,9 @@ struct ZoomableImageView: View {
             .onContinuousHover { hover in
                 let size = CGSize(width: frameSize.width * zoomScale, height: frameSize.height * zoomScale)
                 if case .active(let location) = hover {
-                    comments.pointerMoved(to: location, in: size, itemId: itemId)
+                    comments.pointerMoved(to: location, in: size)
                 } else {
-                    comments.pointerMoved(to: nil, in: size, itemId: itemId)
+                    comments.pointerMoved(to: nil, in: size)
                 }
             }
             .offset(panOffset)
