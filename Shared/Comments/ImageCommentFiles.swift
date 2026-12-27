@@ -24,6 +24,7 @@ struct ImageComment: Identifiable, Equatable, Sendable {
         self.editedAt = editedAt
     }
 
+    /// The same words at a spot of another item.
     func moved(to itemId: String, x: Double, y: Double) -> ImageComment {
         ImageComment(id: id, itemId: itemId, x: x, y: y, text: text, createdAt: createdAt, editedAt: editedAt)
     }
@@ -119,6 +120,25 @@ struct ImageCommentFiles: Sendable {
         return scan
     }
 
+    /// The comments on one item as they are in the files now, not as they were last read. Throws when some aren't on
+    /// this device yet, and asks for them.
+    func comments(onItem itemId: String) throws -> [ImageComment] {
+        guard isLibraryPresent else { throw CocoaError(.fileNoSuchFile) }
+        guard let files = ContainerScanner.scanMetadata(folder, isUsingiCloud: isUsingiCloud) else {
+            guard !FileManager.default.fileExists(atPath: folder.path) else { throw CocoaError(.fileReadUnknown) }
+            return []
+        }
+        let own = files.filter { Self.itemId(fromName: $0.key) == itemId }
+        let waiting = own.values.filter { $0.state != .downloaded }
+        for file in waiting { DownloadRequester.shared.requestDownload(for: file.url) }
+        guard waiting.isEmpty else { throw CocoaError(.ubiquitousFileUnavailable) }
+        return try own.compactMap { name, file in
+            if isUsingiCloud { keepLatestVersion(at: file.url) }
+            let comment = Self.decode(try Data(contentsOf: file.url))
+            return comment.flatMap { Self.name(of: $0) == name ? $0 : nil }
+        }
+    }
+
     /// Two devices that edited the same comment while offline leave two versions of its file.
     private func keepLatestVersion(at url: URL) {
         for conflict in NSFileVersion.unresolvedConflictVersionsOfItem(at: url) ?? [] {
@@ -134,7 +154,8 @@ struct ImageCommentFiles: Sendable {
 
     // MARK: - Writing
 
-    func write(_ comment: ImageComment) throws {
+    /// - Parameter source: The comment that this one is a moved version of.
+    func write(_ comment: ImageComment, movedFrom source: ImageComment? = nil) throws {
         guard !comment.itemId.isEmpty, !comment.itemId.contains("/"), !comment.itemId.hasPrefix(".") else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
@@ -146,7 +167,7 @@ struct ImageCommentFiles: Sendable {
             throw CocoaError(.ubiquitousFileUnavailable)
         }
         // Fields from a later version of Snapwell stay.
-        var json = (try? Data(contentsOf: url))
+        var json = (try? Data(contentsOf: source.map { self.url(named: Self.name(of: $0)) } ?? url))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? ["version": 1]
         json["id"] = comment.id
         json["itemId"] = comment.itemId

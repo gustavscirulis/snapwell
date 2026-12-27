@@ -6,9 +6,15 @@ import SwiftData
 @MainActor
 enum DuplicateRemoval {
     enum Failure: LocalizedError, Equatable {
-        case existingMissing
+        case existingMissing, commentsUnavailable, commentsStayed
 
-        var errorDescription: String? { "The one in your library has changed, so the new one was kept." }
+        var errorDescription: String? {
+            switch self {
+            case .existingMissing: "The one in your library has changed, so the new one was kept."
+            case .commentsUnavailable: "Couldn’t move the comments yet, so the new one was kept. Try again in a moment."
+            case .commentsStayed: "Couldn’t move the comments back. They’re on the one you had."
+            }
+        }
     }
 
     /// What Undo needs to put back.
@@ -31,15 +37,7 @@ enum DuplicateRemoval {
             throw Failure.existingMissing
         }
         // First, because it can fail, and nothing may have changed then.
-        let moved = comments.comments(on: new.id)
-        if !moved.isEmpty {
-            let placement = Self.placement(of: new.id, to: existing.id, thumbnails: rootURL.appendingPathComponent("thumbnails"))
-            try comments.move(moved.map { comment in
-                let spot = placement?.spotInSecond(of: CGPoint(x: comment.x, y: comment.y))
-                    ?? CGPoint(x: comment.x, y: comment.y)
-                return (comment, comment.moved(to: existing.id, x: spot.x, y: spot.y))
-            })
-        }
+        let moved = try moveComments(from: new.id, to: existing.id, in: comments, rootURL: rootURL)
         let previous = existing.orderedSpaceIDs
         let addedSpaceIDs = new.orderedSpaces.filter { existing.addSpace($0) }.map(\.id)
         let hasLink = !(existing.sourceURL ?? "").isEmpty
@@ -54,29 +52,63 @@ enum DuplicateRemoval {
         return Takeover(existingID: existing.id, addedSpaceIDs: addedSpaceIDs, addedLink: link, comments: moved)
     }
 
-    /// How the duplicate fits the one that stays, so that comments keep pointing at the same detail after a crop.
+    /// Throws when the comments on a duplicate can't be moved yet. Call before anything is taken off the screen.
+    static func checkComments(on ids: [String], in comments: ImageCommentStore) throws {
+        for id in ids {
+            do { _ = try comments.savedComments(on: id) } catch { throw Failure.commentsUnavailable }
+        }
+    }
+
+    /// Returns the comments as they were on the duplicate.
+    private static func moveComments(
+        from newID: String, to existingID: String, in comments: ImageCommentStore, rootURL: URL
+    ) throws -> [ImageComment] {
+        do {
+            guard try !comments.savedComments(on: newID).isEmpty else { return [] }
+            // After a crop, comments keep pointing at the same detail.
+            let placement = Self.placement(
+                of: newID, to: existingID, thumbnails: rootURL.appendingPathComponent("thumbnails"))
+            return try comments.move(from: newID) { comment in
+                let spot = CGPoint(x: comment.x, y: comment.y)
+                let moved = placement?.spotInSecond(of: spot) ?? spot
+                return comment.moved(to: existingID, x: moved.x, y: moved.y)
+            }
+        } catch {
+            throw Failure.commentsUnavailable
+        }
+    }
+
     private static func placement(of newID: String, to existingID: String, thumbnails: URL) -> DuplicateMatch? {
         guard let new = DuplicateCheck.grayImage(newID, in: thumbnails),
               let existing = DuplicateCheck.grayImage(existingID, in: thumbnails) else { return nil }
         return DuplicateMatcher.match(new, existing)
     }
 
+    /// Throws when the comments had to stay with the existing item. The rest is undone also then.
     /// - Parameter existing: Nil when it was deleted since. The comments still return to the duplicate.
     static func undo(
         _ takeover: Takeover, on existing: MediaItem?, comments: ImageCommentStore, context: ModelContext, rootURL: URL,
         isUsingiCloud: Bool
-    ) {
-        let current = comments.comments(on: takeover.existingID)
-        for original in takeover.comments {
-            // One that was removed in the meantime stays removed, and one that was edited keeps its new words.
-            guard let comment = current.first(where: { $0.id == original.id }) else { continue }
-            var restored = original
-            restored.text = comment.text
-            do { try comments.move([(comment, restored)]) } catch {
-                print("[Duplicates] Couldn't move a comment back: \(error)")
-            }
+    ) throws {
+        if let existing {
+            undoMembership(takeover, on: existing, context: context, rootURL: rootURL, isUsingiCloud: isUsingiCloud)
         }
-        guard let existing else { return }
+        guard !takeover.comments.isEmpty else { return }
+        let originals = Dictionary(takeover.comments.map { ($0.id, $0) }) { first, _ in first }
+        do {
+            // One that was removed in the meantime stays removed, and one that was edited keeps its new words.
+            try comments.move(from: takeover.existingID, only: Set(originals.keys)) { comment in
+                guard let original = originals[comment.id] else { return comment }
+                return comment.moved(to: original.itemId, x: original.x, y: original.y)
+            }
+        } catch {
+            throw Failure.commentsStayed
+        }
+    }
+
+    private static func undoMembership(
+        _ takeover: Takeover, on existing: MediaItem, context: ModelContext, rootURL: URL, isUsingiCloud: Bool
+    ) {
         let previous = existing.orderedSpaceIDs
         for id in takeover.addedSpaceIDs { existing.removeSpace(id: id) }
         if let link = takeover.addedLink, existing.sourceURL == link { existing.sourceURL = nil }

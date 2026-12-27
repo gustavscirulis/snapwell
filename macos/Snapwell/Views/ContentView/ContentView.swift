@@ -929,6 +929,12 @@ struct ContentView: View {
 
     /// Moves only the ones that were just added to the trash.
     private func removeNewDuplicates(_ matches: [DuplicateCheck.Match]) {
+        do {
+            try DuplicateRemoval.checkComments(on: matches.map(\.newID), in: commentStore)
+        } catch {
+            appState.showToast(error.localizedDescription, duration: 5)
+            return
+        }
         duplicateCheck.dismiss(matches)
         deleteItems(
             Set(matches.map(\.newID)), keeping: DuplicateCheck.kept(for: matches))
@@ -943,9 +949,13 @@ struct ContentView: View {
 
     private func undo(_ takeover: DuplicateRemoval.Takeover) {
         let storage = MediaStorageService.shared
-        DuplicateRemoval.undo(
-            takeover, on: allItems.first { $0.id == takeover.existingID }, comments: commentStore, context: modelContext,
-            rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
+        do {
+            try DuplicateRemoval.undo(
+                takeover, on: allItems.first { $0.id == takeover.existingID }, comments: commentStore,
+                context: modelContext, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
+        } catch {
+            appState.showToast(error.localizedDescription, duration: 5)
+        }
     }
 
     /// - Parameter existing: For duplicates, the item that stays in the library for each deleted one.

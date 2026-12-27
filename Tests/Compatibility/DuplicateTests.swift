@@ -357,7 +357,7 @@ struct DuplicateTests {
         #expect(json["sourceURL"] as? String == "https://example.com/picture")
         #expect(json["future"] as? String == "kept")
 
-        DuplicateRemoval.undo(
+        try DuplicateRemoval.undo(
             takeover, on: old, comments: comments(in: library), context: library.context, rootURL: library.root, isUsingiCloud: false)
         #expect(old.orderedSpaces.map(\.name) == ["Rooms"])
         #expect(old.sourceURL == nil)
@@ -376,7 +376,7 @@ struct DuplicateTests {
 
         let takeover = try takeOver(in: library)
         #expect(try library.sidecar("old")["sourceURL"] as? String == "https://example.com/newer")
-        DuplicateRemoval.undo(
+        try DuplicateRemoval.undo(
             takeover, on: try library.item("old"), comments: comments(in: library), context: library.context,
             rootURL: library.root, isUsingiCloud: false)
         #expect(try library.sidecar("old")["sourceURL"] as? String == "https://example.com/newer")
@@ -404,7 +404,7 @@ struct DuplicateTests {
         moved.text = "Lower corner"
         try store.apply(.save(moved))
         try store.apply(.remove(try #require(store.comments(on: "old").first { $0.id == "removed" })))
-        DuplicateRemoval.undo(
+        try DuplicateRemoval.undo(
             takeover, on: nil, comments: store, context: library.context, rootURL: library.root, isUsingiCloud: false)
         #expect(store.comments(on: "old").map(\.id) == ["own"])
         let restored = try #require(store.comments(on: "new").first)
@@ -427,10 +427,59 @@ struct DuplicateTests {
         try FileManager.default.createDirectory(
             at: library.root.appendingPathComponent("comments/old_b.json/x"), withIntermediateDirectories: true)
 
-        #expect(throws: Error.self) { try takeOver(in: library, comments: store) }
+        #expect(throws: DuplicateRemoval.Failure.commentsUnavailable) { try takeOver(in: library, comments: store) }
         #expect(store.comments(on: "old").isEmpty)
         #expect(Set(store.comments(on: "new").map(\.id)) == ["a", "b"])
         #expect(try library.item("old").orderedSpaces.map(\.name) == ["Rooms"])
+    }
+
+    @Test("Words that another device changed since the last look move, with fields of a later version")
+    func movesNewestWords() throws {
+        let library = try duplicates()
+        defer { try? FileManager.default.removeItem(at: library.root) }
+        let store = comments(in: library)
+        try store.apply(.save(ImageComment(id: "a", itemId: "new", x: 0.5, y: 0.5, text: "Before")))
+        let folder = library.root.appendingPathComponent("comments")
+        func json(_ name: String) throws -> [String: Any] {
+            let data = try Data(contentsOf: folder.appendingPathComponent(name))
+            return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        var changed = try json("new_a.json")
+        changed["text"] = "After"
+        changed["color"] = "yellow"
+        try JSONSerialization.data(withJSONObject: changed).write(to: folder.appendingPathComponent("new_a.json"))
+        // This one was never read here.
+        try comments(in: library).apply(.save(ImageComment(id: "b", itemId: "new", x: 0.5, y: 0.5, text: "Unread")))
+
+        let takeover = try takeOver(in: library, comments: store)
+        #expect(Set(store.comments(on: "old").map(\.text)) == ["After", "Unread"])
+        #expect(try json("old_a.json")["color"] as? String == "yellow")
+
+        // Removed on another device, so Undo must not bring it back.
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("old_b.json"))
+        try DuplicateRemoval.undo(
+            takeover, on: library.item("old"), comments: store, context: library.context, rootURL: library.root,
+            isUsingiCloud: false)
+        #expect(store.comments(on: "new").map(\.text) == ["After"])
+        #expect(try json("new_a.json")["color"] as? String == "yellow")
+    }
+
+    @Test("The new one stays while a comment on it is only in iCloud")
+    func waitsForComments() throws {
+        let library = try duplicates()
+        defer { try? FileManager.default.removeItem(at: library.root) }
+        let folder = library.root.appendingPathComponent("comments")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent(".new_a.json.icloud"))
+        let files = ImageCommentFiles(root: library.root, isUsingiCloud: true)
+        let store = ImageCommentStore(library: { files })
+
+        #expect(throws: DuplicateRemoval.Failure.commentsUnavailable) {
+            try DuplicateRemoval.checkComments(on: ["new"], in: store)
+        }
+        #expect(throws: DuplicateRemoval.Failure.commentsUnavailable) { try takeOver(in: library, comments: store) }
+        #expect(try library.item("old").orderedSpaces.map(\.name) == ["Rooms"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [".new_a.json.icloud"])
     }
 
     @Test("A spot keeps its detail between a picture and its crop")

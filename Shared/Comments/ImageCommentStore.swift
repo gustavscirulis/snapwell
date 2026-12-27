@@ -134,21 +134,43 @@ final class ImageCommentStore {
         return ImageCommentChange(id: change.id, itemId: change.itemId, comment: previous)
     }
 
-    /// Saves comments under another item, then removes the originals. Throws when one couldn't be saved. Nothing
-    /// changes then.
-    func move(_ moves: [(from: ImageComment, to: ImageComment)]) throws {
+    /// The comments on an item, read from the files now. Throws when some can't be read yet.
+    func savedComments(on itemId: String) throws -> [ImageComment] {
+        guard let files = openLibrary() else { throw CocoaError(.fileNoSuchFile) }
+        return try files.comments(onItem: itemId)
+    }
+
+    /// Moves comments to where `destination` puts them, and returns them as they were. Uses the files instead of what
+    /// was read earlier, because another device may have changed them. When it throws, nothing has changed.
+    @discardableResult
+    func move(
+        from itemId: String, only ids: Set<String>? = nil, destination: (ImageComment) -> ImageComment
+    ) throws -> [ImageComment] {
+        guard let files = openLibrary() else { throw CocoaError(.fileNoSuchFile) }
+        let originals = try files.comments(onItem: itemId).filter { ids?.contains($0.id) ?? true }
+        guard !originals.isEmpty else { return [] }
+        let moves = originals.map { (from: $0, to: destination($0)) }
         var saved: [ImageComment] = []
         do {
             for move in moves {
-                try apply(.save(move.to))
+                try files.write(move.to, movedFrom: move.from)
                 saved.append(move.to)
             }
         } catch {
-            for comment in saved { _ = try? apply(.remove(comment)) }
+            for comment in saved { try? files.remove(comment) }
             throw error
         }
-        // One that can't be removed only leaves a copy with the item that is going away.
-        for move in moves { _ = try? apply(.remove(move.from)) }
+        // One that can't be removed only leaves a copy.
+        for comment in originals { try? files.remove(comment) }
+        localChanges += 1
+        for move in moves {
+            comments[move.from.itemId]?.removeAll { $0.id == move.from.id }
+            if comments[move.from.itemId]?.isEmpty == true { comments[move.from.itemId] = nil }
+            let others = comments(on: move.to.itemId).filter { $0.id != move.to.id }
+            comments[move.to.itemId] = Self.sorted(others + [move.to])
+        }
+        revision += 1
+        return originals
     }
 
     /// Moves comments saved while iCloud was unavailable into the iCloud library.

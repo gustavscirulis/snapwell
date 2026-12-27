@@ -815,9 +815,13 @@ struct MainView: View {
 
     private func undoTakeover(of deleted: UndoableDeletion.Item, rootURL: URL) {
         guard let takeover = deleted.takeover else { return }
-        DuplicateRemoval.undo(
-            takeover, on: allItems.first { $0.id == takeover.existingID }, comments: commentStore, context: modelContext,
-            rootURL: rootURL, isUsingiCloud: fileSystem.isUsingiCloud)
+        do {
+            try DuplicateRemoval.undo(
+                takeover, on: allItems.first { $0.id == takeover.existingID }, comments: commentStore,
+                context: modelContext, rootURL: rootURL, isUsingiCloud: fileSystem.isUsingiCloud)
+        } catch {
+            restoreError = error.localizedDescription
+        }
     }
 
     private func offerUndo(of items: [UndoableDeletion.Item]) {
@@ -882,6 +886,12 @@ struct MainView: View {
     private func removeNewDuplicates(_ matches: [DuplicateCheck.Match]) {
         guard let rootURL = fileSystem.rootURL else {
             deleteError = "The Snapwell folder is unavailable. Try again when access returns."
+            return
+        }
+        do {
+            try DuplicateRemoval.checkComments(on: matches.map(\.newID), in: commentStore)
+        } catch {
+            deleteError = error.localizedDescription
             return
         }
         let items = Dictionary(allItems.map { ($0.id, $0) }) { first, _ in first }
