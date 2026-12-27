@@ -151,7 +151,7 @@ struct ImageCommentPins: View {
         #endif
     }
 
-    /// On the Mac, a pin is an outline until the pointer is on it.
+    /// On the Mac, a pin is a faded outline until the pointer is on it.
     private func isSolid(_ comment: ImageComment) -> Bool {
         #if os(macOS)
         session.activeID == comment.id || hoveredID == comment.id
@@ -209,7 +209,7 @@ struct ImageCommentPins: View {
             if isInside { hoveredID = comment.id } else if hoveredID == comment.id { hoveredID = nil }
         }
         #endif
-        .opacity(isShown ? 1 : 0)
+        .opacity(isShown ? (isSolid ? 1 : 0.5) : 0)
         .animation(.easeOut(duration: 0.15), value: isSolid)
         .animation(.easeOut(duration: 0.2), value: isShown)
         .accessibilityLabel(comment.text.isEmpty ? "New comment" : "Comment: \(comment.text)")
