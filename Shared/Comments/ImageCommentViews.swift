@@ -190,12 +190,13 @@ struct ImageCommentPins: View {
                         shape.strokeBorder(isActive ? Color.white : .black.opacity(0.15), lineWidth: isActive ? 1.5 : 1)
                     } else {
                         // White with dark edges, to stand out on any image.
-                        shape.strokeBorder(.black.opacity(0.4), lineWidth: 3.5)
-                        shape.inset(by: 0.75).strokeBorder(.white, lineWidth: 2)
+                        shape.strokeBorder(.black.opacity(0.55), lineWidth: 4)
+                        shape.inset(by: 1).strokeBorder(.white, lineWidth: 2)
                     }
                 }
                 .frame(width: CommentMetrics.pin, height: CommentMetrics.pin)
-                .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+                // Inside an outline, a shadow would look like a smudge.
+                .shadow(color: .black.opacity(isSolid ? 0.3 : 0), radius: 4, y: 2)
                 .scaleEffect(isActive ? 1.15 : 1, anchor: .bottomLeading)
                 .frame(width: CommentMetrics.pinTarget, height: CommentMetrics.pinTarget)
                 .contentShape(Rectangle())
@@ -427,6 +428,8 @@ private struct ImageCommentEditor: View {
                 .accessibilityIdentifier("comment-text")
                 #if os(macOS)
                 .font(.callout)
+                // Letters sit low in their line, which shows beside the round button.
+                .offset(y: -1)
                 .onSubmit { session.save() }
                 .onKeyPress(.escape) {
                     session.cancelDraft()
