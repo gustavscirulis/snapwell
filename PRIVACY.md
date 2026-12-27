@@ -1,6 +1,6 @@
 # Snapwell Privacy Policy
 
-**Last updated:** December 26, 2026
+**Last updated:** December 27, 2026
 
 Snapwell is a local-first media library app. Your privacy is fundamental to how Snapwell is built.
 
@@ -10,6 +10,7 @@ All your media files, metadata, and thumbnails are stored on your devices and yo
 
 - **Media files** are stored in `~/Documents/Snapwell/` (Mac) or your iCloud Drive container (iOS).
 - **App preferences** are stored locally using UserDefaults on your device.
+- **Backups** you turn on are copies of your library, saved only to the drive or folder you choose. They don't include API keys.
 - **API keys** you provide are stored locally on your Mac and optionally synced to your iOS device via your iCloud Drive using AES-GCM encryption.
 
 ## AI Analysis (Optional)
@@ -31,7 +32,7 @@ When a selected on-device provider is unavailable, Snapwell leaves the media una
 
 ## MCP Server (Optional, Mac)
 
-Snapwell includes an MCP server that lets AI apps on your Mac, such as Claude and ChatGPT, search, view, add to and organise your Snapwell library. This is off by default. When you turn it on in Settings > MCP, apps you connect can request descriptions, tags, Space names, source links and resized images. They can also ask Snapwell to add an image, GIF or video from a public web link, which Snapwell downloads directly from that site (or through X's public post service for X posts). AI apps that can already use files on your Mac can also add them by copying them into Snapwell's `queue` folder. They can create Spaces, move items in and out of them, and delete Spaces, which keeps the items in your library. They cannot delete items, and Snapwell does not give them access to other files on your Mac.
+Snapwell includes an MCP server that lets AI apps on your Mac, such as Claude and ChatGPT, search, view, add to and organize your Snapwell library. This is off by default. When you turn it on in Settings > MCP, apps you connect can request descriptions, tags, your comments, Space names, source links and resized images. They can also ask Snapwell to add an image, GIF or video from a public web link, which Snapwell downloads directly from that site (or through X's public post service for X posts). AI apps that can already use files on your Mac can also add them by copying them into Snapwell's `queue` folder. They can create Spaces, move items in and out of them, and delete Spaces, which keeps the items in your library. They cannot delete items, and Snapwell does not give them access to other files on your Mac.
 
 Snapwell answers these requests on your Mac and does not send your library to its own servers. The AI app receives whatever it requests and normally sends it to the company that runs it, such as Anthropic or OpenAI, under that company's privacy policy. Turn the setting off to stop all access.
 

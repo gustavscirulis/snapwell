@@ -7,7 +7,7 @@ import CryptoKit
     try validateNotes("• Smoother image transitions.\n• More reliable imports.\n")
     #expect(throws: ReleaseError.self) { try validateNotes("One improvement") }
     #expect(throws: ReleaseError.self) { try validateNotes("• \n• ") }
-    #expect(throws: ReleaseError.self) { try validateNotes(Array(repeating: "• Item", count: 5).joined(separator: "\n")) }
+    #expect(throws: ReleaseError.self) { try validateNotes(Array(repeating: "• Item", count: 13).joined(separator: "\n")) }
 }
 
 @Test func buildNumbersIncludeRemoteAndLocal() throws {

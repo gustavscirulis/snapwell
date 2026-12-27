@@ -37,7 +37,7 @@ export default function PrivacyPage() {
         </Link>
 
         <h1 className="t-h2">Privacy Policy</h1>
-        <p className="mt-4 text-sm text-muted">Last updated — December 26, 2026</p>
+        <p className="mt-4 text-sm text-muted">Last updated — December 27, 2026</p>
 
         <div className="mt-12 space-y-10 text-[15px] leading-relaxed text-muted [&_h2]:mb-3 [&_h2]:text-lg [&_h2]:font-medium [&_h2]:text-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-accent [&_strong]:font-medium [&_strong]:text-foreground/80 [&_ul]:list-disc [&_ul]:space-y-1.5 [&_ul]:pl-5">
           <section>
@@ -55,14 +55,16 @@ export default function PrivacyPage() {
             <ul>
               <li>Images and videos you import</li>
               <li>AI-generated descriptions and tags</li>
+              <li>Comments you leave on images</li>
               <li>Spaces, organization, and preferences</li>
               <li>Thumbnails and cached data</li>
             </ul>
             <p className="mt-3">
               On Mac, this lives in your local{" "}
               <strong>~/Documents/Snapwell/</strong> folder. On iOS, it syncs
-              through your personal iCloud Drive. Either way, we never have
-              access to it.
+              through your personal iCloud Drive. Backups you turn on are saved
+              only to the drive or folder you choose. We never have access to
+              any of it.
             </p>
           </section>
 
@@ -101,7 +103,7 @@ export default function PrivacyPage() {
             <p className="mt-3">
               The server runs only on your Mac and has no network listener.
               What a connected app reads, including images, descriptions,
-              tags, source links, and Space names, is handled by that app and may be sent to its
+              tags, your comments, source links, and Space names, is handled by that app and may be sent to its
               provider under{" "}
               <strong>that provider&rsquo;s privacy policy</strong>. It never
               passes through Snapwell infrastructure. You can turn access off
