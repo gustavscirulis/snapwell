@@ -80,8 +80,10 @@ struct SimilarItemsSection: View {
 
     #if os(macOS)
     private let spacing = MasonryLayout.spacing
+    private let headerHeight: CGFloat = 24
     #else
     private let spacing: CGFloat = 8
+    private let headerHeight: CGFloat = 44
     #endif
 
     var body: some View {
@@ -132,6 +134,8 @@ struct SimilarItemsSection: View {
             Spacer(minLength: 0)
             if showsColors { colorFilter }
         }
+        // The dots are taller than the titles, so without this the grid would move when they appear.
+        .frame(height: headerHeight)
     }
 
     private func tab(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
@@ -182,9 +186,10 @@ struct SimilarItemsSection: View {
     private var grid: some View {
         let count = gridColumns.columns(availableWidth: width, spacing: spacing)
         let columnWidth = max(1, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
-        let assignments = MasonryLayout.columnAssignments(
-            itemHeights: matches.map { columnWidth / $0.aspectRatio }, columns: count, spacing: spacing
-        )
+        let assignments = columnAssignments(of: matches, columnWidth: columnWidth, count: count)
+        let tallest = [related, similarColors].map {
+            gridHeight(of: $0, columnWidth: columnWidth, count: count)
+        }.max() ?? 0
         return HStack(alignment: .top, spacing: spacing) {
             ForEach(0..<count, id: \.self) { column in
                 LazyVStack(spacing: spacing) {
@@ -195,6 +200,22 @@ struct SimilarItemsSection: View {
                 .frame(width: columnWidth)
             }
         }
+        // Keeps the scroll position when the other tab has fewer items.
+        .frame(minHeight: tallest, alignment: .top)
+    }
+
+    private func columnAssignments(of matches: [Match], columnWidth: CGFloat, count: Int) -> [Int] {
+        MasonryLayout.columnAssignments(
+            itemHeights: matches.map { columnWidth / $0.aspectRatio }, columns: count, spacing: spacing
+        )
+    }
+
+    private func gridHeight(of matches: [Match], columnWidth: CGFloat, count: Int) -> CGFloat {
+        var heights = [CGFloat](repeating: 0, count: count)
+        for (match, column) in zip(matches, columnAssignments(of: matches, columnWidth: columnWidth, count: count)) {
+            heights[column] += columnWidth / match.aspectRatio + (heights[column] > 0 ? spacing : 0)
+        }
+        return heights.max() ?? 0
     }
 
     private func open(_ match: Match, thumbnail: SimilarItemThumbnail?) {
