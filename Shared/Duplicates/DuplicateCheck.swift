@@ -206,11 +206,16 @@ final class DuplicateCheck {
         as item: DuplicateItem, among known: [DuplicateItem], looks: [String: ImageLook], in thumbnails: URL
     ) async -> Match? {
         guard let look = looks[item.id], let image = grayImage(item.id, in: thumbnails) else { return nil }
-        let nearest = known
-            .compactMap { other in looks[other.id].map { (id: other.id, similarity: look.printSimilarity(to: $0)) } }
-            .sorted { $0.similarity == $1.similarity ? $0.id < $1.id : $0.similarity > $1.similarity }
-            .prefix(neighborCount)
-        for other in nearest {
+        var candidates: [(id: String, similarity: Double)] = []
+        for other in known {
+            guard let otherLook = looks[other.id] else { continue }
+            candidates.append((id: other.id, similarity: look.printSimilarity(to: otherLook)))
+        }
+        candidates.sort { first, second in
+            if first.similarity == second.similarity { return first.id < second.id }
+            return first.similarity > second.similarity
+        }
+        for other in candidates.prefix(neighborCount) {
             let isMatch = autoreleasepool {
                 grayImage(other.id, in: thumbnails).map { DuplicateMatcher.match(image, $0) != nil } ?? false
             }
