@@ -312,26 +312,30 @@ enum SidecarWriteService {
     }
 
     /// Adds Spaces that are missing from the library, and puts items back in them. A Space with the
-    /// same ID in the file is newer. `guidance` is only used when the library has no Spaces file at all.
+    /// same ID in the file is newer. Without a Spaces file, so are the Spaces in the store, and `guidance`
+    /// is only used when the store has none.
     ///
     /// Everything is saved in the journal before the library changes, so that a Space can't come
     /// back without its items when the app quits halfway. Returns false when that isn't possible, for
-    /// example because the disk is full. Nothing has changed then.
+    /// example because the disk is full. The Spaces and items are as before then.
     static func restoreSpaces(
         _ spaces: [SidecarSpace], memberships: [RestoredMembership], guidance: SidecarSpacesFile?,
         context: ModelContext? = nil, rootURL: URL, isUsingiCloud: Bool
     ) -> Bool {
         let rootKey = key(for: rootURL)
         var root = journal[rootKey] ?? PendingRoot()
-        let edits = spaces.filter { root.spaces[$0.id]?.value == nil }
-            .map { PendingSpaceEdit(id: $0.id, value: $0, isMigrated: true) }
         let hasFile = ICloudFile.entryURL(for: rootURL.appendingPathComponent("spaces.json")) != nil
+        let stored = hasFile ? [] : (try? context?.fetch(FetchDescriptor<Space>())) ?? []
+        let current = Dictionary(stored.map { ($0.id, sidecar(for: $0)) }, uniquingKeysWith: { first, _ in first })
+        let edits = spaces.filter { root.spaces[$0.id]?.value == nil }
+            .map { PendingSpaceEdit(id: $0.id, value: current[$0.id] ?? $0, isMigrated: true) }
         queueSpaces(
             edits,
-            guidance: hasFile ? nil : guidance.map { PendingGuidance(text: $0.allSpaceGuidance, isEnabled: $0.useAllSpaceGuidance) },
+            guidance: hasFile || !stored.isEmpty || root.guidance != nil ? nil : guidance.map { PendingGuidance(text: $0.allSpaceGuidance, isEnabled: $0.useAllSpaceGuidance) },
             context: context, rootURL: rootURL, in: &root
         )
-        for membership in memberships {
+        // Items that aren't in a Space of the store were taken out of it.
+        for membership in memberships where current[membership.spaceID] == nil {
             let id = membership.sidecar.id, spaceID = membership.spaceID
             guard ICloudFile.entryURL(for: rootURL.appendingPathComponent("metadata/\(id).json")) != nil else { continue }
             var edit = root.items[id] ?? PendingItemEdit(baseline: membership.sidecar, filename: membership.filename)

@@ -49,6 +49,7 @@ enum LibraryBackupError: LocalizedError, Equatable {
     case newerBackup
     case spacesNotDownloaded
     case iCloudNotReady
+    case changesNotSaved
 
     var errorDescription: String? {
         switch self {
@@ -63,6 +64,7 @@ enum LibraryBackupError: LocalizedError, Equatable {
         case .newerBackup: "This backup was made by a newer version of Snapwell. Update Snapwell to restore it."
         case .spacesNotDownloaded: "Your Spaces are still downloading from iCloud. Try again in a moment."
         case .iCloudNotReady: "iCloud isn’t answering, so Snapwell can’t tell what is missing. Try again in a moment."
+        case .changesNotSaved: "Snapwell couldn’t save your Spaces. Check that this device has free space."
         }
     }
 }
@@ -300,8 +302,12 @@ struct BackupFolder: Equatable, Sendable {
             let isExpired = marked.contains(id) && !fm.fileExists(atPath: summaryURL(id).path)
             let summary = (try? Data(contentsOf: isExpired ? expiredURL(id) : summaryURL(id)))
                 .flatMap { try? Self.decoder.decode(BackupSummary.self, from: $0) }
-            // A damaged list might need any of the copies too.
-            guard let index = index(of: id, listChecksum: summary?.listChecksum) else { return }
+            guard let index = index(of: id, listChecksum: summary?.listChecksum) else {
+                // Goes away without its copies, because nobody can tell which they are.
+                if isExpired { continue }
+                // This one might need any of the copies too.
+                return
+            }
             if isExpired {
                 candidates.formUnion(index.files.map(\.stored))
             } else {

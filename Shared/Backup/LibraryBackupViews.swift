@@ -201,6 +201,8 @@ struct RestoreBackupView: View {
     @State private var includesDetails = false
     @State private var isChoosingFolder = false
     @State private var message: String?
+    /// The message is about restoring, not about opening the backup.
+    @State private var didStop = false
     @State private var result: RestoreResult?
     @State private var restoring: Task<Void, Never>?
     @State private var isClosed = false
@@ -301,11 +303,15 @@ struct RestoreBackupView: View {
             }
         } else if let message {
             ContentUnavailableView {
-                Label("Can’t open the backup", systemImage: "externaldrive.badge.exclamationmark")
+                Label(didStop ? "The restore stopped" : "Can’t open the backup", systemImage: "externaldrive.badge.exclamationmark")
             } description: {
-                Text(message)
+                Text(didStop ? "\(message) Anything already restored stays in your library." : message)
             } actions: {
-                Button("Choose Folder…") { isChoosingFolder = true }
+                if didStop {
+                    Button("Try Again") { revision += 1 }
+                } else {
+                    Button("Choose Folder…") { isChoosingFolder = true }
+                }
             }
         } else if source == nil, !controller.hasLocation {
             ContentUnavailableView {
@@ -402,6 +408,9 @@ struct RestoreBackupView: View {
     }
 
     private func damage(in plan: RestorePlan) -> String? {
+        if plan.damagedCount > 0, plan.hasDamagedSpaces {
+            return "\(BackupDate.count(plan.damagedCount, "missing item")) and the Spaces in this backup can’t be restored, because the copies are damaged. Another backup may have good ones."
+        }
         if plan.damagedCount > 0 {
             return "\(BackupDate.count(plan.damagedCount, "missing item")) can’t be restored, because the copy is damaged. Another backup may have a good one."
         }
@@ -479,6 +488,7 @@ struct RestoreBackupView: View {
 
     private func open(_ url: URL?) async {
         message = nil
+        didStop = false
         plan = nil
         backupID = nil
         source?.close()
@@ -496,6 +506,7 @@ struct RestoreBackupView: View {
     private func loadPlan() async {
         guard let source, let backup = source.backups.first(where: { $0.id == backupID }) else { return }
         message = nil
+        didStop = false
         plan = nil
         do {
             let loaded = try await controller.plan(for: backup, in: source)
@@ -523,6 +534,7 @@ struct RestoreBackupView: View {
                 // Shows what is still missing.
                 revision += 1
             } catch {
+                didStop = true
                 message = error.localizedDescription
             }
         }

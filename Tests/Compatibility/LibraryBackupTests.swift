@@ -262,6 +262,9 @@ struct LibraryBackupTests {
         #expect(plan.damagedCount == 1)
         #expect(plan.hasDamagedSpaces)
         #expect(plan.spaces.isEmpty)
+        // Another backup can still bring back the Spaces it was in.
+        try await fixture.restoreAll(summary)
+        #expect(fixture.json("metadata/b.json")?["spaceIds"] as? [String] == ["kitchen", "hall"])
     }
 
     @Test("A changed name in a backup's list makes that backup unreadable and stops the removal of copies")
@@ -280,6 +283,8 @@ struct LibraryBackupTests {
         try fixture.addItem("c")
         let latest = try await fixture.backup().run(now: Self.day(0))
         #expect(fixture.read("images/a.png", in: fixture.backups.root) == "original a")
+        // It is gone by now, so that later backups can remove copies again.
+        #expect(fixture.read(list, in: fixture.backups.root) == nil)
         try fixture.remove("images/b.png")
         #expect(try await fixture.restoreAll(latest).restoredItems == 1)
     }
@@ -364,6 +369,74 @@ struct LibraryBackupTests {
             #expect((fixture.json("metadata/\(id).json")?["spaceIds"] as? [String])?.contains("kitchen") == true)
         }
         #expect(fixture.read("canvas/kitchen.json") != nil)
+    }
+
+    @Test("An item whose original is gone gets its place in a restored Space back")
+    func restoresPlaceOfIncompleteItem() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        try fixture.addItem("a")
+        try fixture.remove("images/a.png")
+        try fixture.writeSpaces(["hall"])
+        try await fixture.restoreAll(summary)
+        #expect(fixture.read("images/a.png") == "original a")
+        #expect(fixture.json("metadata/a.json")?["spaceIds"] as? [String] == ["kitchen"])
+    }
+
+    @Test("A Space waits for items that are still arriving")
+    func waitsForArrivingMembers() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        try fixture.writeSpaces(["hall"])
+        try fixture.remove("metadata/a.json")
+        var access = LibraryFileAccess.library(isUsingiCloud: false)
+        access.cloudPaths = { ["metadata/a.json"] }
+        let restore = LibraryRestore(
+            library: fixture.library, isUsingiCloud: false, source: fixture.backups, access: access)
+        let plan = try await restore.plan(for: summary)
+        #expect(plan.spaces.map(\.id) == ["kitchen"])
+        await #expect(throws: LibraryBackupError.iCloudNotReady) {
+            try await restore.restore(plan, itemIDs: [], spaceIDs: ["kitchen"], includesDetails: false)
+        }
+        #expect(fixture.read("spaces.json")?.contains("kitchen") == false)
+    }
+
+    @Test("A Spaces file with a damaged key is set aside")
+    func setsAsideUndecodableSpaces() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        let text = try #require(fixture.read("spaces.json"))
+        try fixture.write(text.replacingOccurrences(of: #""name":"Name hall""#, with: #""nbme":"Name hall""#), to: "spaces.json")
+        try await fixture.restoreAll(summary)
+        #expect(try await fixture.restore().plan(for: summary).isEmpty)
+        let names = try FileManager.default.contentsOfDirectory(atPath: fixture.library.path)
+        #expect(names.contains { $0.hasPrefix("spaces damaged") })
+    }
+
+    @Test("A damaged item leaves no comments behind")
+    func leavesNoCommentsOfDamagedItem() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        try fixture.write("ORIGINAL a", to: "images/a.png", in: fixture.backups.root)
+        for path in ["images/a.png", "metadata/a.json", "comments/a_c1.json"] { try fixture.remove(path) }
+        #expect(try await fixture.restoreAll(summary).failedItems == 1)
+        #expect(fixture.read("comments/a_c1.json") == nil)
+    }
+
+    @Test("A damaged list doesn't make the next backup start over")
+    func continuesFromOlderList() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        _ = try await fixture.backup().run(now: Self.day(0))
+        try fixture.addItem("c")
+        let second = try await fixture.backup().run(now: Self.day(1))
+        try fixture.write("{ broken", to: "Backups/\(second.id).files.json", in: fixture.backups.root)
+        let offline = CloudFiles(onlineOnly: ["a.png"], unreachable: ["a.png"])
+        #expect(try await fixture.backup(access: offline.access).run(now: Self.day(2)).incompleteCount == 0)
     }
 
     @Test("A sidecar that can't be read is replaced")
@@ -603,6 +676,17 @@ struct LibraryBackupTests {
         defer { fixture.clean() }
         let summary = try await fixture.backup().run()
         for name in ["images", "metadata"] { try fixture.remove(name) }
+        var access = LibraryFileAccess.library(isUsingiCloud: false)
+        let drive = fixture.drive, unplugged = fixture.root.appendingPathComponent("Unplugged")
+        access.cloudPaths = {
+            // Right after the backup's list was read.
+            try? FileManager.default.moveItem(at: drive, to: unplugged)
+            return []
+        }
+        let interrupted = LibraryRestore(
+            library: fixture.library, isUsingiCloud: false, source: fixture.backups, access: access)
+        await #expect(throws: LibraryBackupError.locationUnavailable) { try await interrupted.plan(for: summary) }
+        try FileManager.default.moveItem(at: unplugged, to: drive)
         let plan = try await fixture.restore().plan(for: summary)
         try FileManager.default.removeItem(at: fixture.drive)
         await #expect(throws: LibraryBackupError.locationUnavailable) {

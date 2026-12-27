@@ -163,7 +163,8 @@ external drive, and brings back what is missing. The Mac backs up daily while it
 
 - `BackupFolder` holds ordinary files: one copy of every library file in the same folders as the library, and in
   `Backups/` two files per backup, a summary and a list of which copy belongs where, with checksums. The
-  summary has the checksum of the list. With a damaged list, nothing is restored or deleted. A copy is
+  summary has the checksum of the list. With a damaged list, nothing is restored from that
+  backup, and no copies are deleted until it expires. A copy is
   never changed. A file that changed gets a second one, `{name}~{checksum}`, so old backups stay whole. The summary
   is written last, so an interrupted backup is never offered. The next one continues from `.unfinished`.
 - It backs up `images/`, `metadata/`, `thumbnails/`, `spaces.json` and the JSON files of every other folder in the
@@ -189,6 +190,7 @@ external drive, and brings back what is missing. The Mac backs up daily while it
   and an item's sidecar goes last. A restored Space also gets back the items that are still in the library.
   Its layout and other files are added before it, and `SidecarWriteService` journals the Space and all its
   memberships together before writing them, so an interrupted restore never leaves a Space without its items.
+  When the library's own Spaces file is gone or damaged, Spaces that the store still has are written from there.
   Spaces and memberships go through `SidecarWriteService`, so they wait for iCloud like other edits. Missing
   comments and layouts of items and Spaces that are still there are a separate choice, off by default, because
   they were most likely deleted on purpose.

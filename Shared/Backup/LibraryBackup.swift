@@ -68,10 +68,12 @@ struct LibraryBackup: Sendable {
         let backups = try destination.summaries()
         let previous = backups.first { $0.owner == owner }
         let previousEntries = previous.flatMap { try? destination.entries(of: $0) } ?? []
-        // Another device's backup may already have the same files.
-        let newestEntries = backups.first.flatMap { $0 == previous ? nil : try? destination.entries(of: $0) } ?? []
+        // Another device's backup may already have the same files. A list may be damaged, so the next one is used.
+        let ownEntries = !previousEntries.isEmpty ? previousEntries
+            : backups.lazy.filter { $0.owner == owner && $0 != previous }.compactMap { try? destination.entries(of: $0) }.first ?? []
+        let othersEntries = backups.lazy.filter { $0.owner != owner }.compactMap { try? destination.entries(of: $0) }.first ?? []
         var known: [String: BackupEntry] = [:]
-        for entry in newestEntries + previousEntries + destination.unfinishedEntries() { known[entry.path] = entry }
+        for entry in othersEntries + ownEntries + destination.unfinishedEntries() { known[entry.path] = entry }
 
         let parts = BackupFolder.partsToCheck(since: previous?.checkedAt, now: now)
         var entries: [BackupEntry] = []
