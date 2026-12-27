@@ -46,6 +46,7 @@ enum MigrationService {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let local = appSupport.appendingPathComponent("Snapwell", isDirectory: true)
         await SpaceCanvasStore.shared.adoptLayouts(from: local)
+        await ImageCommentStore.shared.adoptComments(from: local)
         guard LocalToiCloudMigrationService.hasLibrary(at: local) else { return }
         await LocalToiCloudMigrationService.migrate(from: local, to: storage.baseURL)
     }

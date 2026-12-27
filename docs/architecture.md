@@ -11,6 +11,7 @@ All apps read/write the same structure. iOS syncs via iCloud.
 ├── thumbnails/ (generated: {id}.jpg)
 ├── spaces.json (space definitions + guidance config)
 ├── canvas/     (canvas layouts: {spaceId}.json)
+├── comments/   (comments on images: {itemId}_{commentId}.json)
 ├── .trash/     (auto-emptied after 30 days)
 └── queue/      (drop folder, imported by the Mac app)
 ```
@@ -117,6 +118,21 @@ changed sidecars on a background thread. Before applying a file it checks that t
 it read. File events are ignored while a local change is written, and a sync always follows, so remote
 files that land in between are not missed. Sidecars without an original get four retries.
 
+**Comments on images**: people can pin notes to a spot of an image (`Shared/Comments`). Each comment is
+its own file, `comments/{itemId}_{commentId}.json`, written by `ImageCommentFiles`, which is reached
+through `MetadataSidecarService` or `SidecarWriteService`. They stay out of the item's sidecar and the
+SwiftData model, because analysis can't make them again and versions that don't know them must not drop
+them, and separate files let two devices comment on the same image. Positions are relative to the image,
+from 0 to 1. `ImageCommentStore` holds all comments in memory, reads changed files when the app becomes
+active, every five seconds while an image is open and every 30 seconds on the Mac, and asks iCloud for the ones that aren't
+downloaded, which can't be edited until then. An unreadable library keeps what is on screen. When two versions of a file conflict, the
+latest edit wins. Deleting an item leaves its comments in place, so that Undo brings them back, and they
+are removed just before its original leaves the trash for good. `SearchIndexService.commentTexts` adds them to
+the search index, and connected AI apps see them in item summaries. `ImageCommentSession` holds what the
+viewer is doing. On the Mac, pins show while the pointer is over the image, as faded outlines until it is on them. Leaving a comment that is being written saves it, also when the app goes to the background on iOS or
+quits on the Mac, and only Escape discards it. If it can't be saved, it is tried again while the app is open,
+as a separate comment when another device changed the same one meanwhile.
+
 **Space canvas**: both apps can show a Space as a board (`SpaceCanvasView`) where items are moved and
 resized. `Shared/Canvas` holds the layout rules, storage and camera, and each app has its own views and
 input. `SpaceCanvasStore` holds the layouts and saves them with `CanvasFiles`, reached through
@@ -161,6 +177,12 @@ checked, and the library isn't searched for older duplicates.
 - The new item is always added. Remove New first gives the old one its Spaces, and its link when the old one has
   none, through `DuplicateRemoval`, then moves only the new one to the trash. It does nothing when the old original is gone.
   Undo and Redo include what the old one took over.
+- Comments on the new one move to the old one too, read from their files at that moment. While some are only in
+  iCloud, or can't be saved with the old one, the new one stays. After a crop they keep pointing at the same detail.
+  One outside the old picture goes to its nearest edge, and all keep their relative position when the thumbnails
+  can't be compared. Undo moves them back, and the latest edit wins. When it can't,
+  they stay with the old one and a message says so. A comment that another device adds to the new one
+  after its removal goes to the trash with it.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while

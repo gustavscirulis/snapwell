@@ -240,9 +240,8 @@ final class MediaStorageService: Sendable {
         let fm = FileManager.default
         for dir in [trashMediaDir, trashMetadataDir, trashThumbnailDir] {
             if let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-                for file in files {
-                    try? fm.removeItem(at: file)
-                }
+                if dir == trashMediaDir, !removeComments(ofTrashed: files) { return }
+                for file in files { try? fm.removeItem(at: file) }
             }
         }
     }
@@ -255,12 +254,19 @@ final class MediaStorageService: Sendable {
 
         for dir in [trashMediaDir, trashMetadataDir, trashThumbnailDir] {
             guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.addedToDirectoryDateKey]) else { continue }
-            for file in files {
-                guard let trashed = try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate,
-                      trashed < cutoff else { continue }
-                try? fm.removeItem(at: file)
+            let expired = files.filter { file in
+                guard let trashed = try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
+                else { return false }
+                return trashed < cutoff
             }
+            if dir == trashMediaDir, !removeComments(ofTrashed: expired) { return }
+            for file in expired { try? fm.removeItem(at: file) }
         }
+    }
+
+    private func removeComments(ofTrashed files: [URL]) -> Bool {
+        ImageCommentFiles(root: baseURL, isUsingiCloud: isUsingiCloud)
+            .removeComments(ofItems: ImageCommentFiles.itemIds(ofTrashed: files))
     }
 }
 

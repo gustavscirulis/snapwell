@@ -112,11 +112,15 @@ enum MediaDeleteService {
                 includingPropertiesForKeys: [.addedToDirectoryDateKey]
             ) else { continue }
 
-            for file in files {
-                guard let trashed = try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate,
-                      trashed < cutoff else { continue }
-                try? fm.removeItem(at: file)
+            let expired = files.filter { file in
+                guard let trashed = try? file.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
+                else { return false }
+                return trashed < cutoff
             }
+            // Counting placeholders is also safe in a library that isn't in iCloud.
+            if dir == trashDirs[0], !ImageCommentFiles(root: rootURL, isUsingiCloud: true)
+                .removeComments(ofItems: ImageCommentFiles.itemIds(ofTrashed: expired)) { return }
+            for file in expired { try? fm.removeItem(at: file) }
         }
     }
 }
