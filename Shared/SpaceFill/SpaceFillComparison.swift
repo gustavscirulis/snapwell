@@ -15,6 +15,8 @@ enum SpaceFillComparison {
     /// In a smaller library, no word is rare enough to tell items apart.
     static let minimumLibrary = 100
     static let minimumAgreement = 0.6
+    /// When the AI says yes to so few, it isn't accepting too much, and they can't be compared well.
+    static let maximumUncompared = 3
     /// Items with at least this word score stay, even when they have little in common with the others.
     static let trustedWordScore = 5.5
 
@@ -22,8 +24,11 @@ enum SpaceFillComparison {
         Set(wordScores(description: description, library: library).filter { $0.value >= trustedWordScore }.keys)
     }
 
-    /// - Parameter accepted: every item the AI said yes to, including those that were left out before.
+    /// - Parameter accepted: every item the AI said yes to, including those that were left out before and
+    ///   those that aren't in the library. Items may still be on their way from iCloud.
     static func keep(accepted: Set<String>, description: String, library: [Item]) -> Set<String> {
+        let isComplete = accepted.isSubset(of: library.map(\.id))
+        if accepted.count <= maximumUncompared || (library.count < minimumLibrary && isComplete) { return accepted }
         let trusted = trusted(description: description, library: library)
         let agreement = agreement(accepted: accepted, library: library)
         return accepted.filter { trusted.contains($0) || agreement[$0, default: 0] >= minimumAgreement }
@@ -32,7 +37,8 @@ enum SpaceFillComparison {
     // MARK: - In common with the other accepted items
 
     /// The average of an item's four best title and tag words. A word is worth more the more of the other
-    /// accepted items have it, and the rarer it is in the library.
+    /// accepted items have it, and the rarer it is in the library. Accepted items that are missing count as
+    /// having nothing in common, so that a library that is still syncing leaves out too much, not too little.
     static func agreement(accepted: Set<String>, library: [Item]) -> [String: Double] {
         var inLibrary: [String: Int] = [:]
         var inAccepted: [String: Int] = [:]
@@ -46,7 +52,7 @@ enum SpaceFillComparison {
                 if isAccepted { inAccepted[word, default: 0] += 1 }
             }
         }
-        let others = Double(max(1, wordsByID.count - 1))
+        let others = Double(max(1, accepted.count - 1))
         return wordsByID.mapValues { words in
             let best = words.map { word in
                 Double(inAccepted[word, default: 1] - 1) / others

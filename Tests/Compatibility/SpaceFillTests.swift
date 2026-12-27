@@ -158,6 +158,30 @@ struct SpaceFillComparisonTests {
         #expect(SpaceFillComparison.trusted(description: "Cats, no dark mode", library: library) == ["cat"])
         #expect(SpaceFillComparison.trusted(description: "", library: library).isEmpty)
     }
+
+    @Test("A library that is still syncing doesn't let more items in")
+    func partialLibrary() {
+        let houses = (0..<12).map {
+            SpaceFillComparison.Item(id: "house-\($0)", summary: "House", tags: ["Facade"], description: "")
+        }
+        let odd = (0..<2).map {
+            SpaceFillComparison.Item(id: "odd-\($0)", summary: "Console", tags: ["Knobs", "Dials", "Metal"], description: "")
+        }
+        let accepted = Set((houses + odd).map(\.id))
+        func keep(_ items: [SpaceFillComparison.Item]) -> Set<String> {
+            SpaceFillComparison.keep(accepted: accepted, description: "Qwxz", library: items)
+        }
+        #expect(keep(library(houses + odd)) == Set(houses.map(\.id)))
+        #expect(keep(library(odd)).isEmpty)
+        #expect(keep(odd).isEmpty)
+        #expect(keep(houses + odd) == accepted, "A small library takes everything the AI accepts")
+    }
+
+    @Test("A few accepted items are all kept")
+    func fewAccepted() {
+        let library = library([.init(id: "map", summary: "Map", tags: [], description: "")])
+        #expect(SpaceFillComparison.keep(accepted: ["map"], description: "Qwxz", library: library) == ["map"])
+    }
 }
 
 struct SpaceMatcherTests {
@@ -488,8 +512,11 @@ struct SpaceFillerTests {
 
         // Later imports are compared with everything that was accepted.
         fixture.whileAsking = {}
+        let file = fixture.root.appendingPathComponent("space-rules/space.json")
+        let saved = try Data(contentsOf: file)
         fixture.relaunch()
         await fixture.run()
+        #expect(try Data(contentsOf: file) == saved, "Comparing again without a change saves nothing")
         fixture.fits.formUnion(["house-new", "screen-new"])
         for (id, tag) in [("house-new", "House"), ("screen-new", "Dashboard")] {
             fixture.add(id, analyzedAt: fixture.now, tags: [tag, "Facade", "Brick"].filter { tag == "House" || $0 == tag })

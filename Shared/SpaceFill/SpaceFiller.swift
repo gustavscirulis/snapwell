@@ -60,8 +60,8 @@ final class SpaceFiller {
     /// How often an item was asked about without getting a decision that settles it.
     @ObservationIgnored private var attempts: [Attempt: Int] = [:]
     @ObservationIgnored private var failedRuns = 0
-    /// The accepted items that were compared last in each Space.
-    @ObservationIgnored private var compared: [String: Set<String>] = [:]
+    /// The accepted items that were compared last in each Space, and when they were decided.
+    @ObservationIgnored private var compared: [String: [String: TimeInterval]] = [:]
     /// Items analyzed by this device, which checks them without waiting for another one.
     @ObservationIgnored private var analyzedHere: Set<String> = []
     @ObservationIgnored private var lastDecisionHere: [String: TimeInterval] = [:]
@@ -366,11 +366,10 @@ final class SpaceFiller {
             $0.value.revision == revision && ($0.value.status == .added || $0.value.status == .possible)
         }
         let accepted = Set(before.keys)
-        guard compared[spaceId] != accepted || before.values.contains(where: \.isUncompared),
+        guard compared[spaceId] != before.mapValues(\.at),
               before.values.contains(where: { $0.status == .possible || $0.isUncompared }) else { return }
         let items = (try? library.context.fetch(FetchDescriptor<MediaItem>())) ?? []
         let described = items.compactMap(comparisonItem)
-        guard described.count >= SpaceFillComparison.minimumLibrary else { return }
         let text = store.rule(for: spaceId).trimmedText
         let kept = await Task.detached(priority: .utility) {
             SpaceFillComparison.keep(accepted: accepted, description: text, library: described)
@@ -395,11 +394,15 @@ final class SpaceFiller {
             } else {
                 continue
             }
-            // Barely later, so that an analysis from the meantime still gets its own check.
-            decided[item.id] = SpaceFillEntry(status: isKept ? .added : .possible, revision: revision, at: entry.at + 0.001)
+            // An item that stays out is only barely later, so that an analysis from the meantime still gets a check
+            // and another device's addition wins.
+            decided[item.id] = SpaceFillEntry(
+                status: isKept ? .added : .possible, revision: revision,
+                at: isKept ? max(now().timeIntervalSince1970, entry.at + 0.001) : entry.at + 0.001
+            )
         }
         save(changed, decided, in: spaceId, library: library)
-        compared[spaceId] = accepted
+        compared[spaceId] = before.merging(decided) { $1 }.mapValues(\.at)
     }
 
     /// Expects that the observers know that memberships are changing, and tells them when it's done.

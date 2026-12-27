@@ -153,8 +153,10 @@ Space's analysis guidance.
 - Models on the device accept too much. In libraries of 100 or more analyzed items, `SpaceFillComparison`
   therefore decides which accepted items are added, without AI: those that have the description's own words, right
   away, and once everything is checked, those whose titles and tags share enough rare words with the other accepted
-  items. The rest are saved as `possible` and compared again when more items are accepted. Its numbers come from
-  trials with Apple Intelligence, 14 descriptions and one library. Cloud providers' answers are used as they are.
+  items. The rest are saved as `possible` and compared again when more items are accepted and after each launch.
+  Three or fewer accepted items aren't compared. Accepted items missing from this device count against the others,
+  because they may still be syncing. The numbers come from trials with Apple Intelligence, 14 descriptions and one
+  library. Cloud providers' answers are used as they are.
 - `SpaceFiller` does the work, one request at a time, when a description changes, after an analysis, and
   after each launch, activation or iOS sync. Items it adds aren't analyzed again with the Space's guidance.
 - `space-rules/{spaceId}.json` holds the description and one entry per item: `added`, `noMatch`,
