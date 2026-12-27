@@ -30,7 +30,7 @@ struct BrowserSettingsTab: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Snapwell browser extension")
                             .font(.headline)
-                        Text("Adds a button to your browser that saves full-page screenshots to Snapwell.")
+                        Text("Save full-page screenshots directly from your browser")
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
