@@ -149,14 +149,17 @@ struct SpaceFillComparisonTests {
     }
 
     @Test("An item with the description's own words needs no comparison, unless it has something that's ruled out")
-    func trusted() {
+    func trustedItems() {
         let library = library([
             .init(id: "cat", summary: "Cat", tags: ["Animal"], description: "A sleeping cat"),
             .init(id: "dark", summary: "Cat", tags: ["Animal"], description: "A cat app in dark mode"),
         ])
-        #expect(SpaceFillComparison.trusted(description: "Cats", library: library) == ["cat", "dark"])
-        #expect(SpaceFillComparison.trusted(description: "Cats, no dark mode", library: library) == ["cat"])
-        #expect(SpaceFillComparison.trusted(description: "", library: library).isEmpty)
+        func trusted(_ description: String) -> Set<String> {
+            SpaceFillComparison.trusted(SpaceFillComparison.wordScores(description: description, library: library))
+        }
+        #expect(trusted("Cats") == ["cat", "dark"])
+        #expect(trusted("Cats, no dark mode") == ["cat"])
+        #expect(trusted("").isEmpty)
     }
 
     @Test("A library that is still syncing doesn't let more items in")
@@ -495,8 +498,21 @@ struct SpaceFillerTests {
         for id in ids { fixture.add(id) }
         fixture.refused = Set(ids)
         await fixture.describe("Everything")
-        #expect(fixture.asked.count == 8)
+        #expect(fixture.asked.count <= 30)
         #expect(fixture.filler.problem != nil)
+    }
+
+    @Test("A cloud provider gets several requests at once, the likeliest items first")
+    func likeliestFirst() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        fixture.addLibrary()
+        let houses = Set((0..<6).map { "house-\($0)" })
+        fixture.fits = houses
+        await fixture.describe("House")
+        #expect(fixture.asked.count == 6)
+        #expect(fixture.asked.first.map { houses.isSubset(of: $0) } == true)
+        #expect(fixture.members == houses)
     }
 
     @Test("On the device, accepted items with nothing in common with the others stay out")

@@ -20,8 +20,8 @@ enum SpaceFillComparison {
     /// Items with at least this word score stay, even when they have little in common with the others.
     static let trustedWordScore = 5.5
 
-    static func trusted(description: String, library: [Item]) -> Set<String> {
-        Set(wordScores(description: description, library: library).filter { $0.value >= trustedWordScore }.keys)
+    static func trusted(_ wordScores: [String: Double]) -> Set<String> {
+        Set(wordScores.filter { $0.value >= trustedWordScore }.keys)
     }
 
     /// - Parameter accepted: every item the AI said yes to, including those that were left out before and
@@ -29,7 +29,7 @@ enum SpaceFillComparison {
     static func keep(accepted: Set<String>, description: String, library: [Item]) -> Set<String> {
         let isComplete = accepted.isSubset(of: library.map(\.id))
         if accepted.count <= maximumUncompared || (library.count < minimumLibrary && isComplete) { return accepted }
-        let trusted = trusted(description: description, library: library)
+        let trusted = trusted(wordScores(description: description, library: library))
         let agreement = agreement(accepted: accepted, library: library)
         return accepted.filter { trusted.contains($0) || agreement[$0, default: 0] >= minimumAgreement }
     }

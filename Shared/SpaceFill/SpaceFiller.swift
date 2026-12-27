@@ -3,7 +3,7 @@ import Observation
 import SwiftData
 
 /// Keeps Spaces with a description filled: checks the library when a description changes, and new
-/// items once they're analyzed. Runs one request at a time and is shared by all windows.
+/// items once they're analyzed. Works on one Space at a time and is shared by all windows.
 @Observable
 @MainActor
 final class SpaceFiller {
@@ -23,6 +23,12 @@ final class SpaceFiller {
         let total: Int
     }
 
+    private struct Answer: Sendable {
+        let batch: [SpaceMatchCandidate]
+        let asked: Date
+        let result: Result<[String: Bool], Error>
+    }
+
     private struct Attempt: Hashable {
         let spaceId: String
         let itemId: String
@@ -35,6 +41,8 @@ final class SpaceFiller {
     private static let maxFailedItems = 3
     /// Models on the device get one item at a time and refuse some, so a few in a row can happen.
     private static let maxFailedItemsOnDevice = 10
+    /// How many requests a cloud provider gets at the same time.
+    private static let maxRequests = 4
     /// Decisions are saved in groups, because each save writes the whole file.
     private static let decisionsPerSave = 10
 
@@ -248,22 +256,29 @@ final class SpaceFiller {
         }
         if providerAdvice != nil { providerAdvice = nil }
 
-        // Newest first, because those are the ones someone is looking for.
-        let candidates = items.filter { ready.contains($0.id) }
-            .sorted { $0.createdAt > $1.createdAt }.compactMap(candidate)
-        progress[spaceId] = Progress(checked: 0, total: candidates.count)
+        let isLocal = provider.provider.isLocalProvider
+        let waiting = items.filter { ready.contains($0.id) }.sorted { $0.createdAt > $1.createdAt }
+        progress[spaceId] = Progress(checked: 0, total: waiting.count)
+        let described = items.compactMap(comparisonItem)
+        var scores: [String: Double] = [:]
+        if isLocal || waiting.count > SpaceMatcher.Limits.cloud.items {
+            let text = rule.trimmedText
+            scores = await Task.detached(priority: .utility) {
+                SpaceFillComparison.wordScores(description: text, library: described)
+            }.value
+        }
+        // The likeliest first, so that a Space doesn't stay empty for long. Otherwise the newest first.
+        let candidates = waiting.enumerated().sorted {
+            let first = scores[$0.element.id] ?? -.infinity, second = scores[$1.element.id] ?? -.infinity
+            return first == second ? $0.offset < $1.offset : first > second
+        }.compactMap { candidate($0.element) }
         let plannedByID = Dictionary(planned.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var batches = SpaceMatcher.batches(candidates, limits: .limits(for: provider.provider))
         // Items that match by their own words are added right away. The others wait for the comparison.
-        var trusted: Set<String>?
-        let described = items.compactMap(comparisonItem)
-        if provider.provider.isLocalProvider, described.count >= SpaceFillComparison.minimumLibrary {
-            let text = rule.trimmedText
-            trusted = await Task.detached(priority: .utility) {
-                SpaceFillComparison.trusted(description: text, library: described)
-            }.value
-        }
-        let maxFailed = provider.provider.isLocalProvider ? Self.maxFailedItemsOnDevice : Self.maxFailedItems
+        let trusted = isLocal && described.count >= SpaceFillComparison.minimumLibrary
+            ? SpaceFillComparison.trusted(scores) : nil
+        let maxRequests = isLocal ? 1 : Self.maxRequests
+        let maxFailed = isLocal ? Self.maxFailedItemsOnDevice : Self.maxFailedItems
         /// Items that failed on their own since the last answer.
         var failed: [Attempt] = []
         var unsaved: [String: Bool] = [:]
@@ -282,58 +297,80 @@ final class SpaceFiller {
             }
             return true
         }
-        while !batches.isEmpty {
-            let batch = batches.removeFirst()
-            let asked = now()
-            var decisions: [String: Bool] = [:]
-            do {
-                decisions = try await matcher(rule.trimmedText, batch, provider)
-                failed = []
-            } catch {
-                guard !(error is CancellationError), !Task.isCancelled,
-                      !SpaceMatcher.affectsEveryItem(error) else {
-                    _ = saveDecisions()
-                    throw error
-                }
-                print("[SpaceFill] \(batch.count) item(s) failed: \(error)")
-                if batch.count > 1 {
-                    // Find the item that the provider can't answer for, so the others aren't held up.
-                    let half = batch.count / 2
-                    batches.insert(contentsOf: [Array(batch[..<half]), Array(batch[half...])], at: 0)
-                    continue
-                }
-                if let item = plannedByID[batch[0].id] {
-                    let key = attempt(item, spaceId, revision)
-                    attempts[key] = Self.maxAttempts
-                    failed.append(key)
-                }
-                guard failed.count < maxFailed else {
-                    // Some providers report account problems as a bad request. Those say nothing about the items.
-                    if case AIAnalysisService.AnalysisError.apiError = error {
-                        for key in failed { attempts[key] = nil }
+        let text = rule.trimmedText
+        let matcher = matcher
+        let isFinished = try await withThrowingTaskGroup(of: Answer.self) { group in
+            defer { group.cancelAll() }
+            var running = 0
+            while true {
+                while running < maxRequests, !batches.isEmpty {
+                    let batch = batches.removeFirst()
+                    let asked = now()
+                    group.addTask { @MainActor in
+                        do {
+                            let decisions = try await matcher(text, batch, provider)
+                            return Answer(batch: batch, asked: asked, result: .success(decisions))
+                        } catch {
+                            return Answer(batch: batch, asked: asked, result: .failure(error))
+                        }
                     }
-                    _ = saveDecisions()
-                    throw error
+                    running += 1
                 }
+                guard let answer = try await group.next() else { return true }
+                running -= 1
+                let batch = answer.batch
+                var decisions: [String: Bool] = [:]
+                switch answer.result {
+                case .success(let result):
+                    decisions = result
+                    failed = []
+                case .failure(let error):
+                    guard !(error is CancellationError), !Task.isCancelled,
+                          !SpaceMatcher.affectsEveryItem(error) else {
+                        _ = saveDecisions()
+                        throw error
+                    }
+                    print("[SpaceFill] \(batch.count) item(s) failed: \(error)")
+                    if batch.count > 1 {
+                        // Find the item that the provider can't answer for, so the others aren't held up.
+                        let half = batch.count / 2
+                        batches.insert(contentsOf: [Array(batch[..<half]), Array(batch[half...])], at: 0)
+                        continue
+                    }
+                    if let item = plannedByID[batch[0].id] {
+                        let key = attempt(item, spaceId, revision)
+                        attempts[key] = Self.maxAttempts
+                        failed.append(key)
+                    }
+                    guard failed.count < maxFailed else {
+                        // Some providers report account problems as a bad request. Those say nothing about the items.
+                        if case AIAnalysisService.AnalysisError.apiError = error {
+                            for key in failed { attempts[key] = nil }
+                        }
+                        _ = saveDecisions()
+                        throw error
+                    }
+                }
+                try Task.checkCancellation()
+                for candidate in batch {
+                    if let item = plannedByID[candidate.id] { attempts[attempt(item, spaceId, revision), default: 0] += 1 }
+                }
+                if !decisions.isEmpty {
+                    unsavedSince = unsaved.isEmpty ? answer.asked : min(unsavedSince, answer.asked)
+                    unsaved.merge(decisions) { $1 }
+                    problem = nil
+                    failedRuns = 0
+                }
+                // A changed description or a deleted Space stops the work after the current requests.
+                let isCurrent = space(spaceId, in: library.context) != nil && store.isActive(spaceId)
+                    && store.rule(for: spaceId).revision == revision
+                if !isCurrent || unsaved.count >= Self.decisionsPerSave || (batches.isEmpty && running == 0) {
+                    guard saveDecisions() else { return false }
+                }
+                progress[spaceId]?.checked += batch.count
             }
-            try Task.checkCancellation()
-            for candidate in batch {
-                if let item = plannedByID[candidate.id] { attempts[attempt(item, spaceId, revision), default: 0] += 1 }
-            }
-            if !decisions.isEmpty {
-                if unsaved.isEmpty { unsavedSince = asked }
-                unsaved.merge(decisions) { $1 }
-                problem = nil
-                failedRuns = 0
-            }
-            // A changed description or a deleted Space stops the work after the current request.
-            let isCurrent = space(spaceId, in: library.context) != nil && store.isActive(spaceId)
-                && store.rule(for: spaceId).revision == revision
-            if !isCurrent || unsaved.count >= Self.decisionsPerSave || batches.isEmpty {
-                guard saveDecisions() else { return nil }
-            }
-            progress[spaceId]?.checked += batch.count
         }
+        guard isFinished else { return nil }
         // Comparing works only once the whole library was checked.
         if next == nil { await compareAccepted(in: spaceId, revision: revision, library: library) }
         filling.remove(spaceId)

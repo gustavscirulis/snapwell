@@ -173,8 +173,8 @@ Space's analysis guidance.
   Three or fewer accepted items aren't compared. Accepted items missing from this device count against the others,
   because they may still be syncing. The numbers come from trials with Apple Intelligence, 14 descriptions and one
   library. Cloud providers' answers are used as they are.
-- `SpaceFiller` does the work, one request at a time, when a description changes, after an analysis, and
-  after each launch, activation or iOS sync. Items it adds aren't analyzed again with the Space's guidance.
+- `SpaceFiller` does the work, the likeliest items first, with up to four requests at once for cloud providers and
+  one on the device. It runs when a description changes, after an analysis, and after each launch, activation or iOS sync. Items it adds aren't analyzed again with the Space's guidance.
 - `space-rules/{spaceId}.json` holds the description and one entry per item: `added`, `noMatch`,
   `possible`, `kept` or `removed`. The latest change to each wins, but a person's `kept` or `removed` always wins
   over a decision. It stays out of `spaces.json` for the same reason as canvas layouts, and unsaved changes are kept
