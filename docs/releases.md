@@ -41,6 +41,11 @@ content before submission:
    absence of unpublished changes. After the release PR's normal merge/deployment, verify the
    relevant site pages.
 
+Vercel builds the site only when something under `site/` changed since the branch's last
+successful deployment (`site/skip-unchanged-deploy.sh`). A canceled deployment on an app-only
+push is expected. To build anyway, choose Redeploy in Vercel and clear the option to use the
+project's Ignore Build Step.
+
 For a platform-specific release, change only content that applies to that platform. When the
 release contains only reliability work or visual polish with no useful public documentation,
 record that no site or Help Center change is needed in the release handoff.
