@@ -64,6 +64,11 @@ struct EmptyStateView: View {
                             NotificationCenter.default.post(name: .importElectronLibrary, object: nil)
                         }
                         .controlSize(.large)
+
+                        Button("Restore from Backup…") {
+                            NotificationCenter.default.post(name: .restoreBackup, object: nil)
+                        }
+                        .buttonStyle(.link)
                     }
 
                     if mode == .appLevel, !AIProvider.hasAnyAIConfiguration {

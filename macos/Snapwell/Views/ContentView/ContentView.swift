@@ -412,6 +412,15 @@ struct ContentView: View {
 
             await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext)
         }
+        .modifier(RestoreBackupSheet())
+        .onChange(of: LibraryBackupController.shared.restoreCount) { _, _ in
+            // The folders may have been missing before, so watch the new ones.
+            syncWatcher.startWatching(context: modelContext)
+            Task {
+                await syncWatcher.resyncFromDisk()
+                await refreshComments()
+            }
+        }
         .task {
             // Re-sync when app regains focus (picks up iCloud changes from other devices).
             for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
@@ -1663,5 +1672,16 @@ private struct NotificationModifier: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .showAPIKeyToast)) { _ in
                 onShowAPIKeyToast()
             }
+    }
+}
+
+/// Belongs to the window and not to the empty state, which disappears with the first restored item.
+private struct RestoreBackupSheet: ViewModifier {
+    @State private var isPresented = false
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .restoreBackup)) { _ in isPresented = true }
+            .sheet(isPresented: $isPresented) { RestoreBackupView(controller: .shared) }
     }
 }

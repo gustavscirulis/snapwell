@@ -10,6 +10,18 @@ struct DeveloperSettingsTab: View {
     @State private var isRegenerating = false
     @State private var regeneratedCount = 0
     @State private var regenerationTotal = 0
+    @State private var iCloudCounts: String?
+
+    private static func countICloudFiles() async -> String {
+        let location = LibraryLocation.current()
+        guard location.isICloud else { return "The library isn’t in iCloud." }
+        guard let listed = await ICloudListing.paths() else { return "iCloud didn’t answer." }
+        return ["images", "metadata", "thumbnails"].map { folder in
+            let here = LibraryFile.names(in: location.url.appendingPathComponent(folder)) ?? []
+            let found = here.filter { listed.contains("\(folder)/\($0)") }.count
+            return "\(folder): \(found) of \(here.count)"
+        }.joined(separator: ", ")
+    }
 
     var body: some View {
         Form {
@@ -27,6 +39,16 @@ struct DeveloperSettingsTab: View {
                 }
 
                 Text("Resets the counter and triggers the AI setup nudge toast.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("iCloud") {
+                Button("Count Files in iCloud’s List") {
+                    iCloudCounts = "Counting…"
+                    Task { iCloudCounts = await Self.countICloudFiles() }
+                }
+                Text(iCloudCounts ?? "Restoring a backup relies on this list. Only reads file names.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

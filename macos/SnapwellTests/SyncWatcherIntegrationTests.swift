@@ -188,6 +188,25 @@ struct SyncWatcherIntegrationTests {
         #expect(items.first?.id == "new-after-init")
     }
 
+    @Test("An item that is deleted and put back between two syncs returns")
+    @MainActor func syncNoticesReturnedItem() async throws {
+        let sidecar = IntegrationTestSupport.makeSidecar(id: "returned")
+        try IntegrationTestSupport.writeSidecarJSON(sidecar, to: tempRoot)
+        try IntegrationTestSupport.createDummyMedia(id: "returned", in: tempRoot)
+        let watcher = makeWatcher()
+        await watcher.initialSync(context: context)
+        watcher.startWatching(context: context)
+        defer { watcher.stopWatching() }
+
+        context.delete(try #require(try context.fetch(FetchDescriptor<MediaItem>()).first))
+        context.saveOrLog()
+        let url = tempRoot.appendingPathComponent("metadata/returned.json")
+        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(5)], ofItemAtPath: url.path)
+        await watcher.syncMetadata()
+
+        #expect(try context.fetch(FetchDescriptor<MediaItem>()).map(\.id) == ["returned"])
+    }
+
     @Test("initialSync imports newer analysis from sidecar for existing item without analysis")
     @MainActor func syncImportsAnalysisForExistingItemWithoutAnalysis() async throws {
         // Pre-insert an item in SwiftData without analysis

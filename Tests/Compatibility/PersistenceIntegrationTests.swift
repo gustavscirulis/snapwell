@@ -154,6 +154,42 @@ struct PersistenceIntegrationTests {
         }
     }
 
+    @Test("Restoring without a Spaces file keeps the Spaces that the store still has")
+    func restoreKeepsStoredSpaces() throws {
+        let library = try IntegrationTestSupport.makeTempRoot()
+        defer { try? FileManager.default.removeItem(at: library) }
+        let item = IntegrationTestSupport.makeSidecar(id: "item", spaceIds: [])
+        try IntegrationTestSupport.writeSidecarJSON(item, to: library)
+        try IntegrationTestSupport.createDummyMedia(id: "item", in: library)
+        func saved(_ id: String, name: String, order: Int) -> SidecarSpace {
+            SidecarSpace(
+                id: id, name: name, order: order, createdAt: .now, customPrompt: "Old guidance", useCustomPrompt: true,
+                hideFromAllMedia: false, symbolName: nil, isSymbolManuallySelected: false)
+        }
+        let backup = SidecarSpacesFile(
+            spaces: [saved("work", name: "Old name", order: 0), saved("gone", name: "Gone", order: 1)],
+            allSpaceGuidance: "Guidance from the backup", useAllSpaceGuidance: true)
+        try withContext(at: library.appendingPathComponent("library.store")) { context in
+            let work = Space(id: "work", name: "New name", order: 0)
+            context.insert(work)
+            context.insert(Space(id: "home", name: "Home", order: 2))
+            try context.save()
+            #expect(SidecarWriteService.restoreSpaces(
+                backup.spaces,
+                memberships: ["work", "gone"].map { .init(sidecar: item, filename: "item.png", spaceID: $0) },
+                guidance: backup, context: context, rootURL: library, isUsingiCloud: false))
+        }
+        let data = try Data(contentsOf: library.appendingPathComponent("spaces.json"))
+        let file = try #require(SpaceListFile.decode(data))
+        #expect(file.spaces.map(\.name) == ["New name", "Gone", "Home"])
+        #expect(file.spaces.first?.customPrompt == nil)
+        #expect(file.allSpaceGuidance != "Guidance from the backup")
+        let sidecar = try Data(contentsOf: library.appendingPathComponent("metadata/item.json"))
+        // It was taken out of the Space that the store still has.
+        #expect((try JSONSerialization.jsonObject(with: sidecar) as? [String: Any])?["spaceIds"] as? [String] == ["gone"])
+        #expect(!SidecarWriteService.hasPendingSpaceEdits(rootURL: library))
+    }
+
     private func makeRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("SnapwellPersistenceTests/\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

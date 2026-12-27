@@ -302,6 +302,85 @@ enum SidecarWriteService {
         return persist()
     }
 
+    // MARK: - Restoring from a backup
+
+    /// An item that is still in the library and belongs back in a restored Space.
+    struct RestoredMembership: Sendable {
+        let sidecar: SidecarMetadata
+        let filename: String
+        let spaceID: String
+    }
+
+    /// Adds Spaces that are missing from the library, and puts items back in them. A Space with the
+    /// same ID in the file is newer. Without a Spaces file, so are the Spaces in the store, and `guidance`
+    /// is only used when the store has none.
+    ///
+    /// Everything is saved in the journal before the library changes, so that a Space can't come
+    /// back without its items when the app quits halfway. Returns false when that isn't possible, for
+    /// example because the disk is full. The Spaces and items are as before then.
+    static func restoreSpaces(
+        _ spaces: [SidecarSpace], memberships: [RestoredMembership], guidance: SidecarSpacesFile?,
+        context: ModelContext? = nil, rootURL: URL, isUsingiCloud: Bool
+    ) -> Bool {
+        let rootKey = key(for: rootURL)
+        var root = journal[rootKey] ?? PendingRoot()
+        let hasFile = ICloudFile.entryURL(for: rootURL.appendingPathComponent("spaces.json")) != nil
+        let stored = hasFile ? [] : (try? context?.fetch(FetchDescriptor<Space>())) ?? []
+        let current = Dictionary(stored.map { ($0.id, sidecar(for: $0)) }, uniquingKeysWith: { first, _ in first })
+        let edits = spaces.filter { root.spaces[$0.id]?.value == nil }
+            .map { PendingSpaceEdit(id: $0.id, value: current[$0.id] ?? $0, isMigrated: true) }
+        queueSpaces(
+            edits,
+            guidance: hasFile || !stored.isEmpty || root.guidance != nil ? nil : guidance.map { PendingGuidance(text: $0.allSpaceGuidance, isEnabled: $0.useAllSpaceGuidance) },
+            context: context, rootURL: rootURL, in: &root
+        )
+        // Items that aren't in a Space of the store were taken out of it.
+        for membership in memberships where current[membership.spaceID] == nil {
+            let id = membership.sidecar.id, spaceID = membership.spaceID
+            guard ICloudFile.entryURL(for: rootURL.appendingPathComponent("metadata/\(id).json")) != nil else { continue }
+            var edit = root.items[id] ?? PendingItemEdit(baseline: membership.sidecar, filename: membership.filename)
+            if edit.spaceIds != nil {
+                edit.spaceIds = (edit.spaceIds ?? []).filter { $0 != spaceID } + [spaceID]
+            } else {
+                edit.addedSpaceIds = (edit.addedSpaceIds ?? []).filter { $0 != spaceID } + [spaceID]
+                edit.removedSpaceIds = edit.removedSpaceIds?.filter { $0 != spaceID }
+            }
+            root.items[id] = edit
+        }
+        let previous = journal[rootKey]
+        journal[rootKey] = root.isEmpty ? nil : root
+        guard persist() else {
+            journal[rootKey] = previous
+            return false
+        }
+        flushPending(rootURL: rootURL, isUsingiCloud: isUsingiCloud)
+        return true
+    }
+
+    static func storedSpaceIDs(in context: ModelContext?) -> Set<String> {
+        Set(((try? context?.fetch(FetchDescriptor<Space>())) ?? []).map(\.id))
+    }
+
+    /// Adds an item's sidecar unless there is a readable one.
+    nonisolated static func restoreSidecar(
+        _ json: [String: Any], id: String, rootURL: URL, isUsingiCloud: Bool
+    ) throws {
+        let url = rootURL.appendingPathComponent("metadata/\(id).json")
+        let restored = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
+        if ICloudFile.entryURL(for: url) != nil {
+            guard ICloudFile.downloadState(of: url, isUsingiCloud: isUsingiCloud) == .downloaded,
+                  let data = try? Data(contentsOf: url),
+                  (try? JSONSerialization.jsonObject(with: data)) == nil else { return }
+            try restored.write(to: url, options: .atomic)
+            return
+        }
+        // A newer one may arrive from iCloud at this moment.
+        let partial = url.deletingLastPathComponent().appendingPathComponent(".restoring-\(id).json")
+        defer { try? FileManager.default.removeItem(at: partial) }
+        try restored.write(to: partial, options: .atomic)
+        _ = try FileManager.default.moveWithoutReplacing(partial, to: url)
+    }
+
     private static func sidecar(for space: Space) -> SidecarSpace {
         SidecarSpace(
             id: space.id, name: space.name, order: space.order, createdAt: space.createdAt,
@@ -319,6 +398,21 @@ enum SidecarWriteService {
         guard !edits.isEmpty || guidance != nil else { return }
         let rootKey = key(for: rootURL)
         var root = journal[rootKey] ?? PendingRoot()
+        queueSpaces(edits, guidance: guidance, context: context, rootURL: rootURL, in: &root)
+        if flushSpaces(root, rootURL: rootURL, isUsingiCloud: isUsingiCloud ?? usesICloud(rootURL)) {
+            root.spaces = [:]
+            root.guidance = nil
+            root.spacesQueuedAt = nil
+        }
+        guard journal[rootKey] != nil || !root.isEmpty else { return }
+        save(root, for: rootKey)
+    }
+
+    private static func queueSpaces(
+        _ edits: [PendingSpaceEdit], guidance: PendingGuidance?, context: ModelContext?, rootURL: URL,
+        in root: inout PendingRoot
+    ) {
+        guard !edits.isEmpty || guidance != nil else { return }
         for edit in edits { root.spaces[edit.id] = edit.following(root.spaces[edit.id]) }
         // A new file has to list every Space, or the next sync would remove the others.
         if let context, ICloudFile.entryURL(for: rootURL.appendingPathComponent("spaces.json")) == nil {
@@ -328,13 +422,6 @@ enum SidecarWriteService {
         }
         if let guidance { root.guidance = guidance }
         if root.spacesQueuedAt == nil { root.spacesQueuedAt = .now }
-        if flushSpaces(root, rootURL: rootURL, isUsingiCloud: isUsingiCloud ?? usesICloud(rootURL)) {
-            root.spaces = [:]
-            root.guidance = nil
-            root.spacesQueuedAt = nil
-        }
-        guard journal[rootKey] != nil || !root.isEmpty else { return }
-        save(root, for: rootKey)
     }
 
     /// Legacy bulk writer.

@@ -37,11 +37,17 @@ struct EmptyStateView: View {
             .padding(.horizontal, padding)
             .opacity(0.5)
 
-            EmptyStateContent(
-                icon: "photo.on.rectangle.angled",
-                title: "Add images or videos",
-                subtitle: "Tap + to import from Photos,\nor share from any app"
-            )
+            VStack(spacing: 12) {
+                EmptyStateContent(
+                    icon: "photo.on.rectangle.angled",
+                    title: "Add images or videos",
+                    subtitle: "Tap + to import from Photos,\nor share from any app"
+                )
+                Button("Restore from Backup…") { appState.isRestoringBackup = true }
+                    .font(.subheadline)
+                    .foregroundStyle(Color.snapMutedForeground)
+                    .frame(minHeight: 44)
+            }
             .frame(maxWidth: geometry.size.width - 48)
             .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
         }
@@ -113,6 +119,7 @@ struct ErrorStateView: View {
     let title: String
     let message: String
     let retry: () async -> Void
+    var restore: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -138,6 +145,13 @@ struct ErrorStateView: View {
             .padding(.vertical, 8)
             .background(Color.snapMuted)
             .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            if let restore {
+                Button("Restore from Backup…", action: restore)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.snapMutedForeground)
+                    .frame(minHeight: 44)
+            }
         }
         .padding()
     }

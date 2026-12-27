@@ -158,6 +158,51 @@ held picture's menu opens when it is let go without moving, because an open menu
 view also turns off swiping back while the canvas is on screen. Tidy Up, Undo and Show All float at the
 bottom.
 
+**Backup and restore**: `Shared/Backup` copies the whole library to a folder that the user picks, such as an
+external drive, and brings back what is missing. The Mac backs up daily while it's open, the iPhone when asked.
+
+- `BackupFolder` holds ordinary files: one copy of every library file in the same folders as the library, and in
+  `Backups/` two files per backup, a summary and a list of which copy belongs where, with checksums. The
+  summary has the checksum of the list. With a damaged list, nothing is restored from that
+  backup, and no copies are deleted until it expires. A copy is
+  never changed. A file that changed gets a second one, `{name}~{checksum}`, so old backups stay whole. The summary
+  is written last, so an interrupted backup is never offered. The next one continues from `.unfinished`.
+- It backs up `images/`, `metadata/`, `thumbnails/`, `spaces.json` and the JSON files of every other folder in the
+  library. New kinds of library data are therefore included by themselves, if they are named `{itemId}.json`,
+  `{spaceId}.json` or `{itemId}_{anything}.json`; restoring uses that name to know what a file belongs to.
+  Hidden files, such as the encrypted API keys and the trash, and app settings aren't included.
+- Originals are compared by size only, because they never change and iCloud changes their dates. One that is only in
+  iCloud is downloaded, copied and made online-only again, twice, because iCloud
+  often brings back a file that was evicted right after its download. After three failures in a row the rest wait for the next
+  backup, and Settings says how many items are incomplete.
+- A library whose folders can't be read stops the backup, also when that happens halfway. An unchanged library
+  only updates `checkedAt`.
+- Each run reads a thirtieth of the copies again for every day since the last one, so all are read within 30 days
+  of regular backups. Damage is repaired while the library still has the file.
+- Every backup of the last 30 days is kept, by `checkedAt`, then the latest and the fullest of each month for a
+  year, and always the last two. Age counts from the second newest backup, so one wrong clock can't expire the rest.
+  This is counted per device, because different libraries can share a folder. An expired backup's summary is renamed
+  to `.expired`, then the copies that only marked lists name are deleted. A list with neither a summary nor that mark
+  may still be arriving from another device, so its copies stay. Files that Snapwell didn't list are never deleted.
+- A lock file keeps two devices from using a folder at the same moment. It is renewed while a backup runs and
+  expires after 15 minutes. A device that slept through that stops when another one has taken over.
+- `LibraryRestore` only adds. An item is missing when its original or readable sidecar is. An item that is still
+  there keeps its current details, also when the backup has other ones. Copies are checked before they are used,
+  and an item's sidecar goes last. A restored Space also gets back the items that are still in the library.
+  Its layout and other files are added before it, and `SidecarWriteService` journals the Space and all its
+  memberships together before writing them, so an interrupted restore never leaves a Space without its items.
+  Restoring stops when iCloud lists nothing although the library has files, and asks first when both are empty,
+  because a new device may not have received the library yet.
+  When the library's own Spaces file is gone or damaged, Spaces that the store still has are written from there.
+  Spaces and memberships go through `SidecarWriteService`, so they wait for iCloud like other edits. Missing
+  comments and layouts of items and Spaces that are still there are a separate choice, off by default, because
+  they were most likely deleted on purpose.
+- On a new device the library's folders may not list everything yet. `ICloudListing` asks iCloud which files exist,
+  and an item with any part still on its way isn't restored. Without a complete answer, restoring stops with an
+  error. A device that is offline may get an incomplete answer that looks complete, so the restore sheet also asks
+  people to wait when more than half of the backup is missing.
+- The daily backup waits while a restore sheet is open.
+
 **Duplicates**: when something is added on this device, `DuplicateCheck` in `Shared/Duplicates` looks for it among
 the items the library already had, and `DuplicateNotice` tells the user. Items that arrive through sync aren't
 checked, and the library isn't searched for older duplicates.

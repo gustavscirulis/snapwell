@@ -363,6 +363,38 @@ struct ImageCommentTests {
         #expect(store.match(on: "item-1", query: "") == nil)
     }
 
+    // MARK: - Backup
+
+    @Test("A restored image has its comments again")
+    func comesBackFromBackup() async throws {
+        let library = try Library()
+        for id in ["item_1", "item_2"] {
+            try IntegrationTestSupport.writeSidecarJSON(IntegrationTestSupport.makeSidecar(id: id), to: library.root)
+            try IntegrationTestSupport.createDummyMedia(id: id, in: library.root)
+        }
+        let store = library.store()
+        let saved = [comment(on: "item_1"), comment("Second", on: "item_1"), comment("Other", on: "item_2")]
+        for comment in saved { try store.apply(.save(comment)) }
+        let drive = FileManager.default.temporaryDirectory.appendingPathComponent("backup-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: drive) }
+        let backup = BackupFolder(root: drive)
+        let summary = try await LibraryBackup(
+            library: library.root, isUsingiCloud: false, destination: backup, device: "Test", owner: "this").run()
+
+        for path in ["images/item_1.png", "metadata/item_1.json", "comments"] {
+            try FileManager.default.removeItem(at: library.root.appendingPathComponent(path))
+        }
+        await store.refresh()
+        #expect(store.comments.isEmpty)
+        let restore = LibraryRestore(library: library.root, isUsingiCloud: false, source: backup)
+        let plan = try await restore.plan(for: summary)
+        _ = try await restore.restore(plan, itemIDs: ["item_1"], spaceIDs: [], includesDetails: false)
+
+        await store.refresh()
+        #expect(Set(store.comments(on: "item_1").map(\.text)) == ["Love this type", "Second"])
+        #expect(store.comments(on: "item_2").isEmpty)
+    }
+
     @Test("Matched words are bold and the text is unchanged")
     func highlighting() {
         let text = "Hallway: 2 ceiling-lights!"

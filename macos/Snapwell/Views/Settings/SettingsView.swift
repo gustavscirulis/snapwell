@@ -28,6 +28,11 @@ struct SettingsView: View {
                     Label("Extension", systemImage: "puzzlepiece.extension")
                 }
 
+            LibraryBackupSettings(controller: .shared)
+                .tabItem {
+                    Label("Backup", systemImage: "clock.arrow.circlepath")
+                }
+
             #if DEBUG
             DeveloperSettingsTab()
                 .tabItem {
