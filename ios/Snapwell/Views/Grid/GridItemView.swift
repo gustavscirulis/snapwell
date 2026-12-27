@@ -60,9 +60,15 @@ struct GridItemView: View {
     }
 
     /// Reads the same details as the Mac grid.
+    private var firstMatch: VideoMoment? {
+        guard item.isVideo else { return nil }
+        return item.matchingMoments(appState.momentQuery(for: detailHost)).first
+    }
+
     private var accessibilityDescription: String {
         var parts = [item.isVideo ? "Video" : (item.isGIF ? "GIF" : "Image")]
         if let summary = item.analysisResult?.imageSummary, !summary.isEmpty { parts.append(summary) }
+        if let match = firstMatch { parts.append("Plays at \(match.timestamp), \(match.title)") }
         parts.append("\(item.width) by \(item.height)")
         if item.isAnalyzing { parts.append("Analyzing") }
         if item.analysisError != nil { parts.append("Analysis failed") }
@@ -112,12 +118,17 @@ struct GridItemView: View {
             if item.isVideo || (item.isGIF && !isHoveringGIF) {
                 HStack {
                     Spacer()
-                    Image(systemName: "play.fill")
+                    HStack(spacing: 4) {
+                        Image(systemName: "play.fill")
+                        if let match = firstMatch {
+                            Text(match.timestamp).monospacedDigit()
+                        }
+                    }
                         .font(.caption2)
                         .foregroundStyle(.white)
                         .padding(8)
                         .background(.black.opacity(0.5))
-                        .clipShape(Circle())
+                        .clipShape(Capsule())
                         .padding(8)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -337,15 +348,6 @@ struct GridItemView: View {
 
 // MARK: - Shimmer Text
 
-private enum ShimmerConfig {
-    static let cycle: Double = 1.5     // seconds per sweep
-    static let bandHalf: CGFloat = 0.4 // half-width of bright band
-    static let rangeStart: CGFloat = -0.6
-    static let rangeEnd: CGFloat = 1.6
-    static let baseBrightness: CGFloat = 0.5
-    static let peakBrightness: CGFloat = 1.0
-}
-
 struct ShimmerText: View {
     let text: String
 
@@ -354,32 +356,8 @@ struct ShimmerText: View {
     }
 
     var body: some View {
-        if UIAccessibility.isReduceMotionEnabled {
-            Text(text)
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.7))
-        } else {
-            TimelineView(.animation) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                    .truncatingRemainder(dividingBy: ShimmerConfig.cycle)
-                    / ShimmerConfig.cycle
-                let phase = t * (ShimmerConfig.rangeEnd - ShimmerConfig.rangeStart)
-                    + ShimmerConfig.rangeStart
-
-                Text(text)
-                    .font(.caption2)
-                    .foregroundStyle(
-                        .linearGradient(
-                            colors: [
-                                .white.opacity(ShimmerConfig.baseBrightness),
-                                .white.opacity(ShimmerConfig.peakBrightness),
-                                .white.opacity(ShimmerConfig.baseBrightness),
-                            ],
-                            startPoint: .init(x: phase - ShimmerConfig.bandHalf, y: 0.5),
-                            endPoint: .init(x: phase + ShimmerConfig.bandHalf, y: 0.5)
-                        )
-                    )
-            }
-        }
+        Text(text)
+            .font(.caption2)
+            .shimmer()
     }
 }

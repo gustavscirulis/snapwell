@@ -84,7 +84,7 @@ final class VideoPreviewManager {
     }
 
     /// Start hover preview — creates player, positions floating layer at grid cell
-    func startPreview(itemId: String, url: URL, frame: CGRect, patternNames: [String] = [], isAnalyzing: Bool = false, hasAnalysisError: Bool = false) {
+    func startPreview(itemId: String, url: URL, frame: CGRect, moment: VideoMoment? = nil, patternNames: [String] = [], isAnalyzing: Bool = false, hasAnalysisError: Bool = false) {
         if activeItemId == itemId, player != nil {
             gridItemFrame = frame
             if displayState == .grid {
@@ -112,7 +112,7 @@ final class VideoPreviewManager {
         displayState = .grid
 
         addLoopObserver(for: newPlayer)
-        newPlayer.play()
+        newPlayer.playMoment(moment)
     }
 
     /// Update the grid cell's live frame (scroll, resize)

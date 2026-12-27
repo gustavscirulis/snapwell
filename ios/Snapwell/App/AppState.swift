@@ -84,6 +84,13 @@ final class AppState {
     var canvasHistory: [String: CanvasHistory] = [:]
     var searchSpaceId: String? = nil
     var searchText = ""
+
+    func momentQuery(for host: DetailHost?) -> String {
+        if host == .search { return searchText }
+        if #available(iOS 26, *) { return "" }
+        return host == .all ? searchText : ""
+    }
+
     var searchScores: [String: Double] = [:]
     var searchScoresQuery = ""
     var showPhotosPicker = false

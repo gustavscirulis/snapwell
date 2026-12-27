@@ -188,13 +188,20 @@ enum LocalToiCloudMigrationService {
             $0 > (remoteSidecar.analyzedAt ?? .distantPast)
         } ?? false
         let fillsMissingMetadata = remoteSidecar.embeddedVideoMetadata == nil && localSidecar.embeddedVideoMetadata != nil
-        guard hasNewerAnalysis || fillsMissingMetadata else { return }
-
         var remote = try JSONSerialization.jsonObject(with: remoteData) as! [String: Any]
         let local = try JSONSerialization.jsonObject(with: localData) as! [String: Any]
+        let remoteAnalysis = SavedAnalysis(json: remote), localAnalysis = SavedAnalysis(json: local)
+        let describesRemote = !hasNewerAnalysis && remoteAnalysis.keepingDescription(of: localAnalysis) != remoteAnalysis
+        guard hasNewerAnalysis || describesRemote || fillsMissingMetadata else { return }
         if hasNewerAnalysis {
             // Analysis timestamps do not establish ownership of remotely edited spaces/source fields.
             for key in ["imageContext", "imageSummary", "patterns", "analyzedAt"] { remote[key] = local[key] }
+            // Versions without moments drop them when they analyze a video again.
+            if let moments = local["moments"] { remote["moments"] = moments }
+            let merged = localAnalysis.keepingDescription(of: remoteAnalysis)
+            if merged != localAnalysis { merged.write(to: &remote) }
+        } else if describesRemote {
+            remoteAnalysis.keepingDescription(of: localAnalysis).write(to: &remote)
         }
         if fillsMissingMetadata {
             remote["embeddedVideoMetadata"] = local["embeddedVideoMetadata"]
