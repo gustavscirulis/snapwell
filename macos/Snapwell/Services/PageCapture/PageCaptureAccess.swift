@@ -7,17 +7,7 @@ enum PageCapture {
     static let developmentExtensionID = "njcbcmccglkccegdephkpohhgnchlmfe"
     /// Assigned by the Chrome Web Store.
     static let storeExtensionID = "ekdamejdplpmbadgmdnlieldeihcjeea"
-    /// Turn this on in the first release after the extension is in the store.
-    static let isPublished = false
-
-    /// Until the extension is in the Chrome Web Store, only development builds can use it.
-    static var isAvailable: Bool {
-        #if DEBUG
-        true
-        #else
-        isPublished
-        #endif
-    }
+    static let storePage = "https://chromewebstore.google.com/detail/\(storeExtensionID)"
 
     static var extensionOrigins: [String] {
         var ids = [storeExtensionID]

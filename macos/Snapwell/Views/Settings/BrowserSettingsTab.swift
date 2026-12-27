@@ -16,17 +16,29 @@ struct BrowserSettingsTab: View {
     private var status: String {
         let isAdding = access.addingUntil.map { $0 > .now } ?? false
         if access.isConnected, !isAdding { return "Ready. Click Snapwell in your browser's toolbar to save the whole page." }
-        #if DEBUG
-        if !PageCapture.isPublished {
-            return "Load the extension folder in your browser to finish."
-        }
-        #endif
         return "Click Add to Chrome on the page that opened to finish."
     }
 
     var body: some View {
         Form {
             Section {
+                HStack(spacing: 12) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: 40, height: 40)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Snapwell browser extension")
+                            .font(.headline)
+                        Text("Save full-page screenshots directly from your browser")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+
+            Section("Browsers") {
                 ForEach(browsers) { browser in
                     LabeledContent {
                         Button("Add") { add(to: browser) }
@@ -45,10 +57,6 @@ struct BrowserSettingsTab: View {
                     Text("Install Google Chrome or Dia to save pages from your browser.")
                         .foregroundStyle(.secondary)
                 }
-            } footer: {
-                Text("Add Snapwell to your browser to save the full height of any web page with one click.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             if access.isOn {
@@ -75,8 +83,7 @@ struct BrowserSettingsTab: View {
     private func add(to browser: Browser) {
         run {
             try access.startAdding()
-            guard PageCapture.isPublished, let page = URL(
-                string: "https://chromewebstore.google.com/detail/\(PageCapture.storeExtensionID)") else { return }
+            guard let page = URL(string: PageCapture.storePage) else { return }
             NSWorkspace.shared.open(
                 [page], withApplicationAt: browser.app, configuration: NSWorkspace.OpenConfiguration())
         }

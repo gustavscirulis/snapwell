@@ -20,7 +20,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [macos-video-moments] Search for a scene or interaction, open the video at the first matching moment and jump between chapters on the scrubber. Playback controls use Liquid Glass on version 26 and later. Video details show a description, a strip of chapter previews and expandable tags. Select a chapter to return to the player at that point. Chapters follow scene changes and interactions. Choose Redo Analysis to update previously analyzed videos.
 - [mac-grid-deleted-item] Fix a crash in the grid when an item is deleted while the grid is being drawn.
 - [space-canvas] Switch a Space from the grid to a canvas, where you can move and resize images freely. Tidy Up lines up the images in each group you've made, and layouts sync between your Macs.
-- [browser-full-page-capture] Save the full height of any web page to Snapwell with one click in Chrome or Dia, together with its link. Add it in Settings > Browser. (Hidden until the extension is in the Chrome Web Store.)
+- [browser-full-page-capture] Save the full height of any web page to Snapwell with one click in Chrome or Dia, together with its link. Add it in Settings > Extension.
 - [mac-library-unavailable] Show a message with Try Again when iCloud Drive or the library folder isn't available, instead of an empty library.
 - [mac-merge-edits] Keep Spaces, analysis and guidance saved on your iPhone when you edit the same items or Spaces on your Mac, including edits made before iCloud finishes downloading.
 - [mac-old-library-move] Keep every original when an old library can't be moved completely, for example because the disk is full, and try again at the next launch.
