@@ -231,7 +231,7 @@ final class DuplicateCheck {
         return nil
     }
 
-    private nonisolated static func grayImage(_ id: String, in thumbnails: URL) -> GrayImage? {
+    nonisolated static func grayImage(_ id: String, in thumbnails: URL) -> GrayImage? {
         let url = thumbnails.appendingPathComponent("\(id).jpg")
         guard ICloudFile.downloadState(of: url, isUsingiCloud: true) == .downloaded,
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),

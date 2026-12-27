@@ -38,6 +38,7 @@ struct ContentView: View {
     @State private var spaceFillerObserverID = UUID()
     /// The Space whose description is being edited.
     @State private var describedSpace: Space?
+    @State private var commentStore = ImageCommentStore.shared
     @State private var canvasToolbar = CanvasToolbarState()
     /// The Space whose canvas or grid was just switched on, so that its pictures glide there.
     @State private var canvasSwitchSpaceId: String?
@@ -238,6 +239,20 @@ struct ContentView: View {
                 }
             }
             if let detailId = appState.detailItem {
+                if allItems.first(where: { $0.id == detailId })?.isVideo == false {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            if appState.comments.isPlacing {
+                                appState.comments.dismiss()
+                            } else {
+                                appState.comments.startPlacing()
+                            }
+                        } label: {
+                            Label("Add Comment", systemImage: "plus.bubble")
+                        }
+                        .help("Comment on a part of this image (C)")
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         if let anchor = shareAnchorView {
@@ -255,6 +270,10 @@ struct ContentView: View {
             leavingCanvasSpaceId = nil
         }
         .onChange(of: isSearchActive) { canvasSwitchSpaceId = nil }
+        .onChange(of: appState.detailItem == nil) { _, isClosed in
+            if isClosed { appState.comments.reset() }
+        }
+        .imageCommentSaveAlert(appState.comments)
         .onChange(of: isDragTargeted) { _, targeted in
             if !targeted {
                 appState.isDraggingFromApp = false
@@ -364,6 +383,7 @@ struct ContentView: View {
             MigrationService.migrateIfNeeded(context: modelContext)
             await MigrationService.moveLocalLibraryToiCloud()
             canvasStore.saveUnsavedEdits()
+            await refreshComments()
             await DataCleanupService.migrateVideoDimensions(context: modelContext)
 
             // Sync items that arrived via iCloud while app was closed
@@ -409,6 +429,7 @@ struct ContentView: View {
                 KeySyncService.syncFromiCloud()
                 await syncWatcher.resyncFromDisk()
                 canvasStore.saveUnsavedEdits()
+                await refreshComments()
                 ImportQueue.shared.scan(context: modelContext)
                 PageCaptureInbox.shared.start(context: modelContext)
                 PageCaptureServer.shared.update()
@@ -418,10 +439,20 @@ struct ContentView: View {
                 Task { await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext) }
             }
         }
+        .task {
+            // iCloud doesn't say when another device adds a comment.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if NSApp.isActive { await refreshComments() }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            appState.comments.dismiss()
+        }
         .onChange(of: appState.selectedIds) { _, selected in
             if !selected.isEmpty { endTextEditing() }
         }
-        .onChange(of: allItems.count) { _, _ in
+        .onChange(of: [allItems.count, commentStore.revision]) { _, _ in
             indexRebuildTask?.cancel()
             indexRebuildTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(500))
@@ -441,6 +472,7 @@ struct ContentView: View {
         .onDisappear {
             LibraryBridgeService.windowSyncs[bridgeSyncID] = nil
             spaceFiller.changeObservers[spaceFillerObserverID] = nil
+            appState.comments.reset()
         }
         .onReceive(NotificationCenter.default.publisher(for: .libraryBridgeChangedSpaces)) { notification in
             handleSpacesChangedByAIApp(notification.object as? [LibraryBridgeSpaceChange] ?? [])
@@ -463,6 +495,7 @@ struct ContentView: View {
         }
         .onExitCommand {
             if appState.detailItem != nil {
+                guard !appState.comments.dismiss() else { return }
                 appState.detailItem = nil
                 appState.detailSourceFrame = nil
                 appState.detailOpeningImage = nil
@@ -561,6 +594,10 @@ struct ContentView: View {
 
     private func openDetail(_ id: String, from frame: CGRect, image: NSImage?) {
         videoPreview.stopPreview()
+        // A search that found a comment shows it.
+        appState.comments.reset(
+            openID: isSearchActive ? commentStore.match(on: id, query: appState.searchText)?.id : nil
+        )
         appState.detailSourceFrame = frame
         appState.detailOpeningImage = image
         appState.detailGridTarget = DetailGridTarget(itemID: id, frame: frame)
@@ -909,6 +946,12 @@ struct ContentView: View {
 
     /// Moves only the ones that were just added to the trash.
     private func removeNewDuplicates(_ matches: [DuplicateCheck.Match]) {
+        do {
+            try DuplicateRemoval.checkComments(on: matches.map(\.newID), in: commentStore)
+        } catch {
+            appState.showToast(error.localizedDescription, duration: 5)
+            return
+        }
         duplicateCheck.dismiss(matches)
         deleteItems(
             Set(matches.map(\.newID)), keeping: DuplicateCheck.kept(for: matches))
@@ -919,19 +962,25 @@ struct ContentView: View {
         let existing = allItems.first { $0.id == existingID }
         let previous = existing?.orderedSpaceIDs ?? []
         let takeover = try DuplicateRemoval.takeOver(
-            from: item, by: existing, context: modelContext, rootURL: storage.baseURL,
+            from: item, by: existing, comments: commentStore, context: modelContext, rootURL: storage.baseURL,
             isUsingiCloud: storage.isUsingiCloud)
         spaceFiller.membershipEdited(existingID, from: previous, to: existing?.orderedSpaceIDs ?? [])
         return takeover
     }
 
     private func undo(_ takeover: DuplicateRemoval.Takeover) {
-        guard let existing = allItems.first(where: { $0.id == takeover.existingID }) else { return }
         let storage = MediaStorageService.shared
-        let previous = existing.orderedSpaceIDs
-        DuplicateRemoval.undo(
-            takeover, on: existing, context: modelContext, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
-        spaceFiller.membershipEdited(existing.id, from: previous, to: existing.orderedSpaceIDs)
+        let existing = allItems.first { $0.id == takeover.existingID }
+        let previous = existing?.orderedSpaceIDs ?? []
+        do {
+            try DuplicateRemoval.undo(
+                takeover, on: existing, comments: commentStore, context: modelContext, rootURL: storage.baseURL,
+                isUsingiCloud: storage.isUsingiCloud)
+        } catch {
+            appState.showToast(error.localizedDescription, duration: 5)
+        }
+        // Spaces are put back even when the comments couldn't be.
+        spaceFiller.membershipEdited(takeover.existingID, from: previous, to: existing?.orderedSpaceIDs ?? [])
     }
 
     /// - Parameter existing: For duplicates, the item that stays in the library for each deleted one.
@@ -1028,6 +1077,11 @@ struct ContentView: View {
         deleteItems(appState.selectedIds)
     }
 
+    private func refreshComments() async {
+        await commentStore.refresh()
+        appState.comments.retryUnsaved()
+    }
+
     private func undoLast() {
         guard let batch = appState.popUndoBatch() else { return }
         switch batch {
@@ -1050,7 +1104,24 @@ struct ContentView: View {
             let replaced = restoreCanvas(placements, spaceId: spaceId)
             appState.pushRedoBatch(.canvas(spaceId: spaceId, placements: replaced))
             if !isShowingCanvas(spaceId) { appState.showToast("Undid canvas change") }
+        case .comment(let change):
+            if let inverse = applyCommentChange(change) {
+                appState.pushRedoBatch(.comment(inverse))
+                if appState.detailItem != change.itemId { appState.showToast("Undid comment change") }
+            } else {
+                appState.pushUndoBatch(batch)
+            }
         }
+    }
+
+    /// Returns the change that takes it back, or nil when it couldn't be saved.
+    private func applyCommentChange(_ change: ImageCommentChange) -> ImageCommentChange? {
+        appState.comments.dismiss()
+        guard let inverse = try? commentStore.apply(change) else {
+            appState.comments.saveFailed = true
+            return nil
+        }
+        return inverse
     }
 
     private func isShowingCanvas(_ spaceId: String) -> Bool {
@@ -1082,6 +1153,13 @@ struct ContentView: View {
             let replaced = restoreCanvas(placements, spaceId: spaceId)
             appState.pushUndoBatch(.canvas(spaceId: spaceId, placements: replaced))
             if !isShowingCanvas(spaceId) { appState.showToast("Redid canvas change") }
+        case .comment(let change):
+            if let inverse = applyCommentChange(change) {
+                appState.pushUndoBatch(.comment(inverse))
+                if appState.detailItem != change.itemId { appState.showToast("Redid comment change") }
+            } else {
+                appState.pushRedoBatch(batch)
+            }
         }
     }
 

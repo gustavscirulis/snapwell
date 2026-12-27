@@ -32,6 +32,7 @@ struct MainView: View {
     @State private var renameSpaceId: String?
     @State private var nudgeMetrics = NudgeSheetMetrics()
     @State private var savingCanvases: Task<Void, Never>?
+    @State private var commentStore = ImageCommentStore.shared
     private let nudges = NudgeStore()
     private let duplicateCheck = DuplicateCheck.shared
 
@@ -231,7 +232,9 @@ struct MainView: View {
 
     private var observedContent: some View {
         libraryContent
+        .imageCommentSaveAlert(appState.comments)
         .task {
+            searchService.commentTexts = { ImageCommentStore.shared.comments(on: $0).map(\.text) }
             await loadContent()
         }
         .onChange(of: appState.searchText) { _, newValue in
@@ -241,7 +244,7 @@ struct MainView: View {
         .onChange(of: searchService.generation) { _, _ in
             refreshSearchScores(for: appState.searchText)
         }
-        .onChange(of: allItems.count) { _, _ in
+        .onChange(of: [allItems.count, commentStore.revision]) { _, _ in
             indexRebuildTask?.cancel()
             indexRebuildTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(500))
@@ -258,6 +261,7 @@ struct MainView: View {
                 savingCanvases?.cancel()
                 Task { await loadContent() }
             } else if newPhase == .background {
+                appState.comments.dismiss()
                 finishSavingCanvases()
             }
         }
@@ -338,6 +342,7 @@ struct MainView: View {
                         topReservedGlobalY: detailTopGlobalY,
                         thumbnailImage: $appState.thumbnailImage,
                         detailGridTarget: $appState.detailGridTarget,
+                        comments: appState.comments,
                         onSearchPattern: handleSearchPattern,
                         onRetryAnalysis: handleRetryAnalysis,
                         onDelete: handleItemDeleted,
@@ -597,7 +602,12 @@ struct MainView: View {
 
     private func handleItemSelected(_ item: MediaItem, _ rect: CGRect, _ thumb: UIImage?, host: DetailHost) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        // The keyboard of a search would cover the image and its comments.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         appState.detailHost = host
+        // A search that found a comment shows it.
+        let query = appState.searchQuery(for: host, usesSearchTab: supportsDedicatedSearchTab)
+        appState.comments.reset(openID: commentStore.match(on: item.id, query: query)?.id)
         let visibleItems = detailOverlayItems
         appState.selectedIndex = visibleItems.firstIndex(where: { $0.id == item.id }) ?? 0
         appState.selectedItemId = item.id
@@ -609,6 +619,7 @@ struct MainView: View {
     }
 
     private func handleOverlayClosed() {
+        appState.comments.reset()
         appState.detailHost = nil
         appState.detailGridTarget = nil
         appState.detailGridViewport = .zero
@@ -794,7 +805,8 @@ struct MainView: View {
         if let existing {
             let previous = existing.orderedSpaceIDs
             deleted.takeover = try DuplicateRemoval.takeOver(
-                from: item, by: existing, context: modelContext, rootURL: rootURL, isUsingiCloud: fileSystem.isUsingiCloud)
+                from: item, by: existing, comments: commentStore, context: modelContext, rootURL: rootURL,
+                isUsingiCloud: fileSystem.isUsingiCloud)
             SpaceFiller.shared.membershipEdited(existing.id, from: previous, to: existing.orderedSpaceIDs)
         }
         do {
@@ -809,12 +821,18 @@ struct MainView: View {
     }
 
     private func undoTakeover(of deleted: UndoableDeletion.Item, rootURL: URL) {
-        guard let takeover = deleted.takeover,
-              let existing = allItems.first(where: { $0.id == takeover.existingID }) else { return }
-        let previous = existing.orderedSpaceIDs
-        DuplicateRemoval.undo(
-            takeover, on: existing, context: modelContext, rootURL: rootURL, isUsingiCloud: fileSystem.isUsingiCloud)
-        SpaceFiller.shared.membershipEdited(existing.id, from: previous, to: existing.orderedSpaceIDs)
+        guard let takeover = deleted.takeover else { return }
+        let existing = allItems.first { $0.id == takeover.existingID }
+        let previous = existing?.orderedSpaceIDs ?? []
+        do {
+            try DuplicateRemoval.undo(
+                takeover, on: existing, comments: commentStore, context: modelContext, rootURL: rootURL,
+                isUsingiCloud: fileSystem.isUsingiCloud)
+        } catch {
+            restoreError = error.localizedDescription
+        }
+        // Spaces are put back even when the comments couldn't be.
+        SpaceFiller.shared.membershipEdited(takeover.existingID, from: previous, to: existing?.orderedSpaceIDs ?? [])
     }
 
     private func offerUndo(of items: [UndoableDeletion.Item]) {
@@ -879,6 +897,12 @@ struct MainView: View {
     private func removeNewDuplicates(_ matches: [DuplicateCheck.Match]) {
         guard let rootURL = fileSystem.rootURL else {
             deleteError = "The Snapwell folder is unavailable. Try again when access returns."
+            return
+        }
+        do {
+            try DuplicateRemoval.checkComments(on: matches.map(\.newID), in: commentStore)
+        } catch {
+            deleteError = error.localizedDescription
             return
         }
         let items = Dictionary(allItems.map { ($0.id, $0) }) { first, _ in first }
@@ -1024,7 +1048,11 @@ struct MainView: View {
         }
         if fileSystem.isUsingiCloud {
             SpaceCanvasStore.shared.adoptLayouts(from: fileSystem.localStorageURL)
+            commentStore.adoptComments(from: fileSystem.localStorageURL)
         }
+        await commentStore.refresh()
+        appState.comments.retryUnsaved()
+        guard !Task.isCancelled, contentLoadID == loadID, rootURL == fileSystem.rootURL else { return }
         SpaceCanvasStore.shared.saveUnsavedEdits()
         if fileSystem.isUsingiCloud {
             SpaceFiller.shared.store.adoptRules(from: fileSystem.localStorageURL)

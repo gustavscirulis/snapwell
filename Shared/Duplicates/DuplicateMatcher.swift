@@ -113,6 +113,16 @@ struct DuplicateMatch: Codable, Equatable, Sendable {
     let part: Part
     /// The area of the wider version that both show, from 0 to 1 with the origin at the top left.
     let area: CGRect
+
+    /// Where a spot of the first image is in the second, both from 0 to 1. Outside that range when the second
+    /// doesn't show it.
+    func spotInSecond(of spot: CGPoint) -> CGPoint {
+        switch part {
+        case .neither: spot
+        case .first: CGPoint(x: area.minX + spot.x * area.width, y: area.minY + spot.y * area.height)
+        case .second: CGPoint(x: (spot.x - area.minX) / area.width, y: (spot.y - area.minY) / area.height)
+        }
+    }
 }
 
 /// Recognises versions of one picture: resized, recompressed, cropped, recolored or lightly edited.

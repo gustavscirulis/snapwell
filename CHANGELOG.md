@@ -12,7 +12,8 @@ User-visible changes are recorded as they are implemented. Release manifests und
 ### macOS
 
 - [mac-fill-spaces] Describe what belongs in a Space, and Snapwell keeps it filled with matching items from your library and new imports. Choose Fill Automatically from the Space's menu. It's off until you turn it on, and anything you add or remove yourself stays that way.
-- [macos-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove New moves only the one you just added to the Trash and puts the one you had in the same Space. You can undo it.
+- [mac-image-comments] Leave comments on any part of an image. Press C or right-click in full screen. Find the image again by searching for your words. Comments sync between your devices, and connected AI apps can read them.
+- [macos-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove New moves only the one you just added to the Trash, puts the one you had in the same Space and keeps your comments. You can undo it.
 - [mac-find-focus] Press Cmd-F to go to the search field at any time, including after opening an item or a search result.
 - [macos-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
 - [macos-video-screens] Choose the most screens AI looks at in each video. Descriptions cover the whole video, and chapters start only where something changes. Choose 0 to analyze videos on your device only.
@@ -59,7 +60,9 @@ User-visible changes are recorded as they are implemented. Release manifests und
 ### iOS
 
 - [ios-fill-spaces] Describe what belongs in a Space, and Snapwell keeps it filled with matching items from your library and new imports. Choose Fill Automatically from the Space's menu. It's off until you turn it on, and anything you add or remove yourself stays that way.
-- [ios-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove moves only the one you just added to the Trash and puts the one you had in the same Space. You can undo it.
+- [ios-image-comments] Leave comments on any part of an image. Touch and hold in full screen. Find the image again by searching for your words. Comments sync between your devices.
+- [ios-search-keyboard] Close the keyboard when you open a search result, so it doesn't cover the image.
+- [ios-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove moves only the one you just added to the Trash, puts the one you had in the same Space and keeps your comments. You can undo it.
 - [ios-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
 - [ios-video-screens] Choose the most screens AI looks at in each video. Descriptions cover the whole video, and chapters start only where something changes. Choose 0 to analyze videos on your device only.
 - [ios-analysis-states] See placeholders while an item is analyzed for the first time, keep its details readable while it's analyzed again, and see why an analysis failed with a button to try again.
@@ -91,6 +94,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### Both
 
+- [image-colors] See an item's main colors in its details, copy their codes, and find other items with similar colors.
 - [similar-items] See related images and videos from your library, matched by subject and look, in a grid below an item's details in full screen, and open one to keep exploring.
 - [delete-online-only-media] Delete media whose original is only in iCloud, without opening or downloading it first.
 - [trash-retention] Keep deleted media in Trash for the full 30 days, however old the file is.
