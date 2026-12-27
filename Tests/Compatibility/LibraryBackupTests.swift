@@ -340,8 +340,13 @@ struct LibraryBackupTests {
         let backups = [backup(0), backup(0.1), backup(1), backup(40), backup(45, items: 9), backup(50), backup(80), backup(400)]
         #expect(Set(BackupFolder.expired(backups, now: now, calendar: calendar).map(\.id)) == ["a500", "a4000"])
         // The last two stay, however old they are, for each device.
-        let old = [backup(900), backup(901), backup(902), backup(900, owner: "b"), backup(901, owner: "b")]
-        #expect(BackupFolder.expired(old, now: now, calendar: calendar).map(\.id) == ["a9020"])
+        let old = [backup(900), backup(901), backup(1300), backup(900, owner: "b"), backup(901, owner: "b")]
+        #expect(BackupFolder.expired(old, now: now, calendar: calendar).map(\.id) == ["a13000"])
+        // One backup made with a clock that was years ahead doesn't expire the others.
+        let ahead = now.addingTimeInterval(900 * 86_400)
+        var wrong = backup(-900)
+        wrong.checkedAt = ahead
+        #expect(BackupFolder.expired([wrong, backup(0), backup(1), backup(2)], now: ahead, calendar: calendar).isEmpty)
         // One that still matched the library yesterday isn't old.
         var checked = backup(500)
         checked.checkedAt = now.addingTimeInterval(-86_400)
@@ -418,6 +423,16 @@ struct LibraryBackupTests {
         #expect(result.restoredItems == 1)
         #expect(fixture.read("metadata/a.json") == nil)
 
+        // Details that are on their way count, even if the original isn't known yet.
+        access.cloudPaths = { ["metadata/a.json"] }
+        let partly = LibraryRestore(
+            library: fixture.library, isUsingiCloud: false, source: fixture.backups, access: access)
+        #expect(try await !partly.plan(for: summary).items.map(\.id).contains("a"))
+        access.cloudPaths = { nil }
+        let unanswered = LibraryRestore(
+            library: fixture.library, isUsingiCloud: false, source: fixture.backups, access: access)
+        await #expect(throws: LibraryBackupError.iCloudNotReady) { try await unanswered.plan(for: summary) }
+
         access.cloudPaths = { ["spaces.json"] }
         try fixture.remove("spaces.json")
         let waiting = LibraryRestore(
@@ -425,13 +440,28 @@ struct LibraryBackupTests {
         await #expect(throws: LibraryBackupError.spacesNotDownloaded) { try await waiting.plan(for: summary) }
     }
 
-    @Test("A damaged copy is noticed within 30 days and repaired for every backup")
-    func repairsSilentDamage() async throws {
+    @Test("A backup whose summary hasn't arrived yet keeps its copies")
+    func keepsArrivingBackup() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let theirs = try await fixture.backup(owner: "other").run(now: Self.day(0))
+        let summary = fixture.backups.indexFolder.appendingPathComponent("\(theirs.id).json")
+        try FileManager.default.removeItem(at: summary)
+        try fixture.remove("images/a.png")
+        try fixture.remove("metadata/a.json")
+        _ = try await fixture.backup().run(now: Self.day(1))
+        #expect(fixture.read("images/a.png", in: fixture.backups.root) == "original a")
+        try fixture.backups.save(theirs)
+        #expect(try await fixture.restoreAll(theirs).restoredItems == 1)
+    }
+
+    @Test("A damaged copy is noticed within 30 days and repaired for every backup", arguments: [1, 7])
+    func repairsSilentDamage(interval: Int) async throws {
         let fixture = try fullLibrary()
         defer { fixture.clean() }
         let first = try await fixture.backup().run(now: Self.day(0))
         try fixture.write("ORIGINAL a", to: "images/a.png", in: fixture.backups.root)
-        for day in 1...30 { _ = try await fixture.backup().run(now: Self.day(Double(day))) }
+        for day in stride(from: interval, through: 35, by: interval) { _ = try await fixture.backup().run(now: Self.day(Double(day))) }
         #expect(fixture.read("images/a.png", in: fixture.backups.root) == "original a")
         try fixture.remove("images/a.png")
         #expect(try await fixture.restoreAll(first).restoredItems == 1)

@@ -44,6 +44,7 @@ enum LibraryBackupError: LocalizedError, Equatable {
     case unreadableBackup
     case newerBackup
     case spacesNotDownloaded
+    case iCloudNotReady
 
     var errorDescription: String? {
         switch self {
@@ -57,6 +58,7 @@ enum LibraryBackupError: LocalizedError, Equatable {
         case .unreadableBackup: "This backup is damaged. Choose an earlier one."
         case .newerBackup: "This backup was made by a newer version of Snapwell. Update Snapwell to restore it."
         case .spacesNotDownloaded: "Your Spaces are still downloading from iCloud. Try again in a moment."
+        case .iCloudNotReady: "iCloud isn’t answering, so Snapwell can’t tell what is missing. Try again in a moment."
         }
     }
 }
@@ -118,12 +120,19 @@ struct BackupFolder: Equatable, Sendable {
         url(of: entry).flatMap(Self.size) == entry.size
     }
 
-    /// Reads part of the copies again at each backup, and all of them within 30 days, because a
-    /// drive can damage a file without changing its size.
-    func holdsIntact(_ entry: BackupEntry, now: Date) throws -> Bool {
+    /// The copies to read again, as days of a 30 day cycle: one part for each day since the last
+    /// backup. A drive can damage a file without changing its size.
+    static func partsToCheck(since last: Date?, now: Date) -> Set<Int> {
+        func day(_ date: Date) -> Int { Int(date.timeIntervalSince1970 / 86_400) }
+        let today = day(now)
+        guard let last, day(last) < today else { return [today % 30] }
+        return Set((max(day(last) + 1, today - 29)...today).map { $0 % 30 })
+    }
+
+    /// Whether the copy is there, and undamaged if it is in one of the parts to check.
+    func holdsIntact(_ entry: BackupEntry, checking parts: Set<Int>) throws -> Bool {
         guard holds(entry), let url = url(of: entry) else { return false }
-        let day = Int(now.timeIntervalSince1970 / 86_400)
-        guard (Int(entry.sha256.prefix(4), radix: 16) ?? 0) % 30 == day % 30 else { return true }
+        guard parts.contains((Int(entry.sha256.prefix(4), radix: 16) ?? 0) % 30) else { return true }
         do { return try Self.checksum(of: url) == entry.sha256 } catch let error as CancellationError { throw error } catch { return false }
     }
 
@@ -156,6 +165,8 @@ struct BackupFolder: Equatable, Sendable {
 
     private func indexURL(_ id: String) -> URL { indexFolder.appendingPathComponent("\(id).files.json") }
     private func summaryURL(_ id: String) -> URL { indexFolder.appendingPathComponent("\(id).json") }
+    /// Takes the place of the summary while a backup is being removed.
+    private func expiredURL(_ id: String) -> URL { indexFolder.appendingPathComponent("\(id).expired") }
 
     // MARK: - Writing
 
@@ -220,12 +231,17 @@ struct BackupFolder: Equatable, Sendable {
     /// Keeps every backup of the last 30 days, then two for each month of the last year: the latest,
     /// and the one with the most items, in case something was lost during that month. Each device's
     /// backups count separately, because two libraries can share a folder.
+    ///
+    /// Age is measured from the second newest backup, so the last two always stay, and a single
+    /// backup made while the clock was wrong can't make all others look old.
     static func expired(_ backups: [BackupSummary], now: Date, calendar: Calendar = .current) -> [BackupSummary] {
-        guard let monthAgo = calendar.date(byAdding: .day, value: -30, to: now),
-              let yearAgo = calendar.date(byAdding: .year, value: -1, to: now) else { return [] }
-        return Dictionary(grouping: backups, by: \.owner).values.flatMap { backups in
+        Dictionary(grouping: backups, by: \.owner).values.flatMap { backups -> [BackupSummary] in
             // The library still matched a backup when it was last checked, so that is its age.
             let newestFirst = backups.sorted { ($0.checkedAt, $0.createdAt) > ($1.checkedAt, $1.createdAt) }
+            guard newestFirst.count > 2,
+                  case let reference = min(now, newestFirst[1].checkedAt),
+                  let monthAgo = calendar.date(byAdding: .day, value: -30, to: reference),
+                  let yearAgo = calendar.date(byAdding: .year, value: -1, to: reference) else { return [] }
             let months = Dictionary(grouping: newestFirst) { calendar.dateComponents([.year, .month], from: $0.checkedAt) }
             let kept = months.values.flatMap { month in
                 [month.first, month.max { $0.itemCount < $1.itemCount }].compactMap { $0?.id }
@@ -241,31 +257,36 @@ struct BackupFolder: Equatable, Sendable {
     func removeExpired(now: Date) throws {
         let fm = FileManager.default
         for backup in Self.expired(try summaries(), now: now) {
-            // Without a summary it isn't offered any more. The list goes last, so that
-            // stopping halfway continues the next time.
-            try fm.removeItem(at: summaryURL(backup.id))
+            // It isn't offered any more. The mark goes last, so that stopping halfway continues the
+            // next time. A list without a mark may be a new backup whose summary iCloud hasn't brought yet.
+            try? fm.removeItem(at: expiredURL(backup.id))
+            try fm.moveItem(at: summaryURL(backup.id), to: expiredURL(backup.id))
         }
         let names = try fm.contentsOfDirectory(atPath: indexFolder.path)
         // In a folder that iCloud manages, a list may not be on this device. It might need any copy.
         guard !names.contains(where: { ICloudFile.canonicalName(fromPlaceholder: $0) != nil }) else { return }
-        var unlisted: [URL] = []
+        var marked = Set(names.filter { $0.hasSuffix(".expired") }.map { String($0.dropLast(".expired".count)) })
         var candidates = Set<String>(), needed = Set<String>()
         for name in names where name.hasSuffix(".files.json") && !name.hasPrefix(".") {
             let url = indexFolder.appendingPathComponent(name)
             // An unreadable list might need any of the copies too.
             guard let index = try? Self.decoder.decode(Index.self, from: Data(contentsOf: url)) else { return }
-            if fm.fileExists(atPath: summaryURL(String(name.dropLast(".files.json".count))).path) {
-                needed.formUnion(index.files.map(\.stored))
-            } else {
-                unlisted.append(url)
+            let id = String(name.dropLast(".files.json".count))
+            if marked.contains(id), !fm.fileExists(atPath: summaryURL(id).path) {
                 candidates.formUnion(index.files.map(\.stored))
+            } else {
+                marked.remove(id)
+                needed.formUnion(index.files.map(\.stored))
             }
         }
         for stored in candidates.subtracting(needed) {
             guard let file = url(ofStored: stored), fm.fileExists(atPath: file.path) else { continue }
             try fm.removeItem(at: file)
         }
-        for list in unlisted { try fm.removeItem(at: list) }
+        for id in marked {
+            if fm.fileExists(atPath: indexURL(id).path) { try fm.removeItem(at: indexURL(id)) }
+            try fm.removeItem(at: expiredURL(id))
+        }
     }
 
     /// Copies that were cut off by a crash. Call only while holding the lock.
@@ -351,8 +372,8 @@ struct LibraryFileAccess: Sendable {
     /// Makes a file online-only again.
     var evict: @Sendable (URL) -> Void
     /// Library files that iCloud knows about, such as `images/{id}.png`, even if this device doesn't
-    /// list them yet.
-    var cloudPaths: @Sendable () async -> Set<String> = { [] }
+    /// list them yet. Nil when iCloud doesn't answer.
+    var cloudPaths: @Sendable () async -> Set<String>? = { [] }
     var pollInterval: Duration = .milliseconds(500)
     /// How long to wait for a file before leaving it out, given its size when known.
     var patience: @Sendable (Int64?) -> Duration = { size in

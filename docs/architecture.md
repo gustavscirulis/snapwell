@@ -158,11 +158,13 @@ external drive, and brings back what is missing. The Mac backs up daily while it
   backup, and Settings says how many items are incomplete.
 - A library whose folders can't be read stops the backup, also when that happens halfway. An unchanged library
   only updates `checkedAt`.
-- Each run reads a thirtieth of the copies again, so damage is found within 30 daily backups and repaired while the
-  library still has the file.
+- Each run reads a thirtieth of the copies again for every day since the last one, so all are read within 30 days
+  of regular backups. Damage is repaired while the library still has the file.
 - Every backup of the last 30 days is kept, by `checkedAt`, then the latest and the fullest of each month for a
-  year, and always the last two. This is counted per device, because different libraries can share a folder. Copies
-  that no remaining backup lists are then deleted, but never a file that Snapwell didn't list.
+  year, and always the last two. Age counts from the second newest backup, so one wrong clock can't expire the rest.
+  This is counted per device, because different libraries can share a folder. An expired backup's summary is renamed
+  to `.expired`, then the copies that only marked lists name are deleted. A list with neither a summary nor that mark
+  may still be arriving from another device, so its copies stay. Files that Snapwell didn't list are never deleted.
 - A lock file keeps two devices from using a folder at the same moment. It is renewed while a backup runs and
   expires after 15 minutes. A device that slept through that stops when another one has taken over.
 - `LibraryRestore` only adds. An item is missing when its original or readable sidecar is. An item that is still
@@ -170,8 +172,9 @@ external drive, and brings back what is missing. The Mac backs up daily while it
   and an item's sidecar goes last. A restored Space also gets back the items that are still in the library.
   Spaces and memberships go through `SidecarWriteService`, so they wait for iCloud like other edits.
 - On a new device the library's folders may not list everything yet. `ICloudListing` asks iCloud which files exist,
-  and those are never restored over. In case it doesn't know yet either, the restore sheet asks people to wait when
-  more than half of the backup is missing.
+  and an item with any part still on its way isn't restored. Without a complete answer, restoring stops with an
+  error. A device that is offline may get an incomplete answer that looks complete, so the restore sheet also asks
+  people to wait when more than half of the backup is missing.
 - The daily backup waits while a restore sheet is open.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,

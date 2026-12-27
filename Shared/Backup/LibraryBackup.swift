@@ -50,14 +50,16 @@ struct LibraryBackup: Sendable {
                 if !Task.isCancelled { try? destination.lock(owner: owner, now: .now) }
             }
         }
-        defer {
-            renewing.cancel()
-            destination.unlock(owner: owner)
-        }
         destination.removePartialCopies()
+        let result: Result<BackupSummary, any Error>
         do {
-            return try await copy(files, now: now, progress: progress)
-        } catch { throw Self.readable(error) }
+            result = .success(try await copy(files, now: now, progress: progress))
+        } catch { result = .failure(Self.readable(error)) }
+        renewing.cancel()
+        // One last renewal could otherwise bring the lock back.
+        await renewing.value
+        destination.unlock(owner: owner)
+        return try result.get()
     }
 
     private func copy(
@@ -71,6 +73,7 @@ struct LibraryBackup: Sendable {
         var known: [String: BackupEntry] = [:]
         for entry in newestEntries + previousEntries + destination.unfinishedEntries() { known[entry.path] = entry }
 
+        let parts = BackupFolder.partsToCheck(since: previous?.checkedAt, now: now)
         var entries: [BackupEntry] = []
         var incomplete = Set<String>()
         var status = LibraryBackupProgress(total: files.count)
@@ -92,7 +95,7 @@ struct LibraryBackup: Sendable {
             for file in files {
                 try Task.checkCancellation()
                 let saved = known[file.path]
-                if let saved, file.matches(saved), try destination.holdsIntact(saved, now: now) {
+                if let saved, file.matches(saved), try destination.holdsIntact(saved, checking: parts) {
                     entries.append(saved)
                 } else if let entry = try await save(file, replacing: saved, failedDownloads: &failedDownloads) {
                     entries.append(entry)

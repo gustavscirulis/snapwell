@@ -139,7 +139,9 @@ struct LibraryRestore: Sendable {
     }
 
     private func currentLibrary() async throws -> CurrentLibrary {
-        let cloudPaths = await access.cloudPaths()
+        let listing = await access.cloudPaths()
+        try Task.checkCancellation()
+        guard let cloudPaths = listing else { throw LibraryBackupError.iCloudNotReady }
         /// The IDs of files in a folder that this device doesn't list yet.
         func arriving(_ folder: String) -> [String] {
             cloudPaths.filter { $0.hasPrefix("\(folder)/") }
@@ -154,12 +156,13 @@ struct LibraryRestore: Sendable {
             return []
         }
         let media = Set(try names("images").map { ($0 as NSString).deletingPathExtension })
-            .union(arriving("images"))
         let sidecars = try names("metadata").filter { $0.hasSuffix(".json") }.filter { name in
             let url = library.appendingPathComponent("metadata/\(name)")
             guard access.state(url) == .downloaded, let data = try? Data(contentsOf: url) else { return true }
             return (try? JSONSerialization.jsonObject(with: data)) != nil
-        }.map { ($0 as NSString).deletingPathExtension } + arriving("metadata")
+        }.map { ($0 as NSString).deletingPathExtension }
+        // An item with any part on its way isn't missing. Its details may be newer than the backup's.
+        let items = media.intersection(sidecars).union(arriving("images")).union(arriving("metadata"))
 
         let spacesURL = library.appendingPathComponent("spaces.json")
         if cloudPaths.contains("spaces.json"), ICloudFile.entryURL(for: spacesURL) == nil {
@@ -170,7 +173,7 @@ struct LibraryRestore: Sendable {
         }
         let spaces = (try? Data(contentsOf: spacesURL)).flatMap(SpaceListFile.decode)?.spaces ?? []
         return CurrentLibrary(
-            root: library, items: media.intersection(sidecars), spaceIDs: Set(spaces.map(\.id)), cloudPaths: cloudPaths)
+            root: library, items: items, spaceIDs: Set(spaces.map(\.id)), cloudPaths: cloudPaths)
     }
 
     // MARK: - Restoring
@@ -227,7 +230,7 @@ struct LibraryRestore: Sendable {
             do {
                 for entry in detailsByOwner[item.id] ?? [] { result.failedDetails += try addCopy(of: entry) ? 0 : 1 }
                 guard try addCopy(of: item.media) else { throw LibraryBackupError.unreadableBackup }
-                if let thumbnail = item.thumbnail { _ = try addCopy(of: thumbnail) }
+                if let thumbnail = item.thumbnail, !current.exists(thumbnail) { _ = try addCopy(of: thumbnail) }
                 try addSidecar(of: item, spaceIDs: keptSpaces)
                 result.restoredItems += 1
             } catch let error where error is BackupSourceError || error as? LibraryBackupError == .unreadableBackup {
