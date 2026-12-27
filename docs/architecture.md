@@ -177,6 +177,8 @@ checked, and the library isn't searched for older duplicates.
 - The new item is always added. Remove New first gives the old one its Spaces, and its link when the old one has
   none, through `DuplicateRemoval`, then moves only the new one to the trash. It does nothing when the old original is gone.
   Undo and Redo include what the old one took over.
+- Comments on the new one move to the old one too, at the same detail when one is a crop of the other. Undo moves
+  them back with any later edits. If they can't be saved there, nothing is removed.
 
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while

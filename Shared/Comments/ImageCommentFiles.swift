@@ -23,6 +23,10 @@ struct ImageComment: Identifiable, Equatable, Sendable {
         self.createdAt = createdAt
         self.editedAt = editedAt
     }
+
+    func moved(to itemId: String, x: Double, y: Double) -> ImageComment {
+        ImageComment(id: id, itemId: itemId, x: x, y: y, text: text, createdAt: createdAt, editedAt: editedAt)
+    }
 }
 
 /// The comments of one library, in `comments/{itemId}_{commentId}.json`. Reached through

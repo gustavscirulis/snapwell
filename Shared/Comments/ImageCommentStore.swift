@@ -134,6 +134,23 @@ final class ImageCommentStore {
         return ImageCommentChange(id: change.id, itemId: change.itemId, comment: previous)
     }
 
+    /// Saves comments under another item, then removes the originals. Throws when one couldn't be saved. Nothing
+    /// changes then.
+    func move(_ moves: [(from: ImageComment, to: ImageComment)]) throws {
+        var saved: [ImageComment] = []
+        do {
+            for move in moves {
+                try apply(.save(move.to))
+                saved.append(move.to)
+            }
+        } catch {
+            for comment in saved { _ = try? apply(.remove(comment)) }
+            throw error
+        }
+        // One that can't be removed only leaves a copy with the item that is going away.
+        for move in moves { _ = try? apply(.remove(move.from)) }
+    }
+
     /// Moves comments saved while iCloud was unavailable into the iCloud library.
     func adoptComments(from localRoot: URL) {
         library()?.adoptComments(from: localRoot)

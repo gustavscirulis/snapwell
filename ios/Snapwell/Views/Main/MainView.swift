@@ -799,7 +799,8 @@ struct MainView: View {
         var deleted = UndoableDeletion.Item(id: item.id, filename: item.filename)
         if let existing {
             deleted.takeover = try DuplicateRemoval.takeOver(
-                from: item, by: existing, context: modelContext, rootURL: rootURL, isUsingiCloud: fileSystem.isUsingiCloud)
+                from: item, by: existing, comments: commentStore, context: modelContext, rootURL: rootURL,
+                isUsingiCloud: fileSystem.isUsingiCloud)
         }
         do {
             try MediaDeleteService.moveToTrash(filename: item.filename, id: item.id, rootURL: rootURL)
@@ -813,10 +814,10 @@ struct MainView: View {
     }
 
     private func undoTakeover(of deleted: UndoableDeletion.Item, rootURL: URL) {
-        guard let takeover = deleted.takeover,
-              let existing = allItems.first(where: { $0.id == takeover.existingID }) else { return }
+        guard let takeover = deleted.takeover else { return }
         DuplicateRemoval.undo(
-            takeover, on: existing, context: modelContext, rootURL: rootURL, isUsingiCloud: fileSystem.isUsingiCloud)
+            takeover, on: allItems.first { $0.id == takeover.existingID }, comments: commentStore, context: modelContext,
+            rootURL: rootURL, isUsingiCloud: fileSystem.isUsingiCloud)
     }
 
     private func offerUndo(of items: [UndoableDeletion.Item]) {

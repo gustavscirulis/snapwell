@@ -937,15 +937,15 @@ struct ContentView: View {
     private func takeOver(from item: MediaItem, by existingID: String) throws -> DuplicateRemoval.Takeover {
         let storage = MediaStorageService.shared
         return try DuplicateRemoval.takeOver(
-            from: item, by: allItems.first { $0.id == existingID }, context: modelContext, rootURL: storage.baseURL,
-            isUsingiCloud: storage.isUsingiCloud)
+            from: item, by: allItems.first { $0.id == existingID }, comments: commentStore, context: modelContext,
+            rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
     }
 
     private func undo(_ takeover: DuplicateRemoval.Takeover) {
-        guard let existing = allItems.first(where: { $0.id == takeover.existingID }) else { return }
         let storage = MediaStorageService.shared
         DuplicateRemoval.undo(
-            takeover, on: existing, context: modelContext, rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
+            takeover, on: allItems.first { $0.id == takeover.existingID }, comments: commentStore, context: modelContext,
+            rootURL: storage.baseURL, isUsingiCloud: storage.isUsingiCloud)
     }
 
     /// - Parameter existing: For duplicates, the item that stays in the library for each deleted one.
