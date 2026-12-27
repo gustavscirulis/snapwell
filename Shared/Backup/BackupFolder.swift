@@ -440,6 +440,9 @@ struct LibraryFileAccess: Sendable {
     var download: @Sendable (URL) -> Void
     /// Makes a file online-only again.
     var evict: @Sendable (URL) -> Void
+    /// iCloud often brings a file back that is made online-only right after its download, so it is
+    /// done once more after this time.
+    var evictsAgainAfter: Duration = .seconds(5)
     /// Library files that iCloud knows about, such as `images/{id}.png`, even if this device doesn't
     /// list them yet. Nil when iCloud doesn't answer.
     var cloudPaths: @Sendable () async -> Set<String>? = { [] }

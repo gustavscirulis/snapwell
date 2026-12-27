@@ -478,7 +478,8 @@ struct LibraryBackupTests {
         let cloud = CloudFiles(onlineOnly: ["a.png"], unreachable: [])
         let summary = try await fixture.backup(access: cloud.access).run()
         #expect(summary.itemCount == 2)
-        #expect(cloud.evicted == ["a.png"])
+        // Twice, because iCloud often brings it back the first time.
+        #expect(cloud.evicted == ["a.png", "a.png"])
         // The next backup has a copy already, so nothing is downloaded.
         _ = try await fixture.backup(access: cloud.access).run()
         #expect(cloud.downloads == ["a.png"])
@@ -734,6 +735,7 @@ private final class CloudFiles: @unchecked Sendable {
                     self.evicted.append(url.lastPathComponent)
                 }
             },
+            evictsAgainAfter: .milliseconds(20),
             pollInterval: .milliseconds(5), patience: { _ in .milliseconds(20) }
         )
     }

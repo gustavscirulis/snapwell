@@ -81,6 +81,7 @@ struct LibraryBackup: Sendable {
         let maximumFileSize = destination.maximumFileSize
         var status = LibraryBackupProgress(total: files.count)
         var lastSave = ContinuousClock.now
+        var evictions = Evictions(access: access)
         /// Without a connection, waiting for each file in turn could take days.
         var failedDownloads = 0
         func saveProgress() {
@@ -104,13 +105,14 @@ struct LibraryBackup: Sendable {
                     // Not even downloaded, because the drive can't hold it.
                     incomplete.insert(file.stem)
                     tooLarge.insert(file.stem)
-                } else if let entry = try await save(file, replacing: saved, failedDownloads: &failedDownloads) {
+                } else if let entry = try await save(file, replacing: saved, failedDownloads: &failedDownloads, evictions: &evictions) {
                     entries.append(entry)
                 } else if file.stillExists {
                     // An earlier copy is better than none, but the item doesn't count as backed up.
                     if let saved, destination.holds(saved) { entries.append(saved) }
                     if file.folder != "thumbnails" { incomplete.insert(file.stem) }
                 }
+                evictions.repeatDue()
                 status.completed += 1
                 if status.completed % 10 == 0 || status.completed == status.total { progress(status) }
                 if ContinuousClock.now - lastSave > .seconds(20) {
@@ -125,8 +127,12 @@ struct LibraryBackup: Sendable {
             try destination.lock(owner: owner, now: .now)
         } catch {
             saveProgress()
+            // Stopping shouldn't take longer because of this.
+            Task.detached { [evictions] in await evictions.finish() }
             throw error
         }
+
+        await evictions.finish()
 
         let stems = Dictionary(grouping: entries, by: \.folder).mapValues { Set($0.map(\.stem)) }
         let items = (stems["images"] ?? []).intersection(stems["metadata"] ?? [])
@@ -156,7 +162,9 @@ struct LibraryBackup: Sendable {
 
     /// Returns nil when the library file can't be read now.
     /// `earlier` is the last known copy, which is missing, damaged or older.
-    private func save(_ file: LibraryFile, replacing earlier: BackupEntry?, failedDownloads: inout Int) async throws -> BackupEntry? {
+    private func save(
+        _ file: LibraryFile, replacing earlier: BackupEntry?, failedDownloads: inout Int, evictions: inout Evictions
+    ) async throws -> BackupEntry? {
         var wasOnlineOnly = false
         if access.state(file.url) == .downloading {
             // Thumbnails can be made again.
@@ -169,7 +177,7 @@ struct LibraryBackup: Sendable {
             wasOnlineOnly = true
         }
         defer {
-            if wasOnlineOnly, file.folder == "images", !keepsOriginals { access.evict(file.url) }
+            if wasOnlineOnly, file.folder == "images", !keepsOriginals { evictions.evict(file.url) }
         }
 
         let folder = file.folder.isEmpty ? destination.root : destination.root.appendingPathComponent(file.folder)
@@ -226,6 +234,34 @@ struct LibraryBackup: Sendable {
         let posix = (error.domain == NSPOSIXErrorDomain ? error : error.userInfo[NSUnderlyingErrorKey] as? NSError)?.code
         if (error as? CocoaError)?.code == .fileWriteOutOfSpace || posix == Int(ENOSPC) { return LibraryBackupError.diskFull }
         return error
+    }
+}
+
+/// Makes downloaded originals online-only again, so that a backup doesn't fill the disk.
+private struct Evictions: Sendable {
+    let access: LibraryFileAccess
+    private var waiting: [(url: URL, due: ContinuousClock.Instant)] = []
+
+    init(access: LibraryFileAccess) { self.access = access }
+
+    mutating func evict(_ url: URL) {
+        access.evict(url)
+        waiting.append((url, .now + access.evictsAgainAfter))
+    }
+
+    mutating func repeatDue() {
+        let now = ContinuousClock.now
+        while let first = waiting.first, first.due <= now {
+            access.evict(first.url)
+            waiting.removeFirst()
+        }
+    }
+
+    func finish() async {
+        for (url, due) in waiting {
+            try? await Task.sleep(until: due, clock: .continuous)
+            access.evict(url)
+        }
     }
 }
 

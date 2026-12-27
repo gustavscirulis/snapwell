@@ -172,7 +172,8 @@ external drive, and brings back what is missing. The Mac backs up daily while it
   `{spaceId}.json` or `{itemId}_{anything}.json`; restoring uses that name to know what a file belongs to.
   Hidden files, such as the encrypted API keys and the trash, and app settings aren't included.
 - Originals are compared by size only, because they never change and iCloud changes their dates. One that is only in
-  iCloud is downloaded, copied and made online-only again. After three failures in a row the rest wait for the next
+  iCloud is downloaded, copied and made online-only again, twice, because iCloud
+  often brings back a file that was evicted right after its download. After three failures in a row the rest wait for the next
   backup, and Settings says how many items are incomplete.
 - A library whose folders can't be read stops the backup, also when that happens halfway. An unchanged library
   only updates `checkedAt`.
