@@ -12,6 +12,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 ### macOS
 
 - [library-backup] Back up your whole library to a drive or folder every day, independently of iCloud, and restore missing items and Spaces with their descriptions, comments and canvas layouts. Backups are ordinary files, kept for a month and then monthly for a year. Set it up in Settings > Backup.
+- [mac-find-focus] Press Cmd-F to go to the search field at any time, including after opening an item or a search result.
 - [macos-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
 - [macos-video-screens] Choose the most screens AI looks at in each video. Descriptions cover the whole video, and chapters start only where something changes. Choose 0 to analyze videos on your device only.
 - [macos-analysis-states] See placeholders while an item is analyzed for the first time, keep its details readable while it's analyzed again, and see why an analysis failed with a button to try again.
@@ -19,7 +20,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [macos-video-moments] Search for a scene or interaction, open the video at the first matching moment and jump between chapters on the scrubber. Playback controls use Liquid Glass on version 26 and later. Video details show a description, a strip of chapter previews and expandable tags. Select a chapter to return to the player at that point. Chapters follow scene changes and interactions. Choose Redo Analysis to update previously analyzed videos.
 - [mac-grid-deleted-item] Fix a crash in the grid when an item is deleted while the grid is being drawn.
 - [space-canvas] Switch a Space from the grid to a canvas, where you can move and resize images freely. Tidy Up lines up the images in each group you've made, and layouts sync between your Macs.
-- [browser-full-page-capture] Save the full height of any web page to Snapwell with one click in Chrome or Dia, together with its link. Add it in Settings > Browser. (Hidden until the extension is in the Chrome Web Store.)
+- [browser-full-page-capture] Save the full height of any web page to Snapwell with one click in Chrome or Dia, together with its link. Add it in Settings > Extension.
 - [mac-library-unavailable] Show a message with Try Again when iCloud Drive or the library folder isn't available, instead of an empty library.
 - [mac-merge-edits] Keep Spaces, analysis and guidance saved on your iPhone when you edit the same items or Spaces on your Mac, including edits made before iCloud finishes downloading.
 - [mac-old-library-move] Keep every original when an old library can't be moved completely, for example because the disk is full, and try again at the next launch.
