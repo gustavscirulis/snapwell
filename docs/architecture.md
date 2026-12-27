@@ -142,6 +142,31 @@ held picture's menu opens when it is let go without moving, because an open menu
 view also turns off swiping back while the canvas is on screen. Tidy Up, Undo and Show All float at the
 bottom.
 
+**Backup and restore**: `Shared/Backup` copies the whole library to a folder that the user picks, such as an
+external drive, and brings back what is missing. The Mac backs up daily while it's open, the iPhone when asked.
+
+- `BackupFolder` holds ordinary files: one copy of every library file in the same folders as the library, and in
+  `Backups/` two files per backup, a summary and a list of which copy belongs where, with checksums. A copy is
+  never changed. A file that changed gets a second one, `{name}~{checksum}`, so old backups stay whole. The summary
+  is written last, so an interrupted backup is never offered. The next one continues from `.unfinished.json`.
+- It backs up `images/`, `metadata/`, `thumbnails/`, `spaces.json` and the JSON files of every other folder in the
+  library. New kinds of library data are therefore included by themselves, if they are named `{itemId}.json`,
+  `{spaceId}.json` or `{itemId}_{anything}.json`; restoring uses that name to know what a file belongs to.
+  Hidden files, such as the encrypted API keys and the trash, and app settings aren't included.
+- Originals are compared by size only, because they never change and iCloud changes their dates. One that is only in
+  iCloud is downloaded, copied and made online-only again. After three failures in a row the rest wait for the next
+  backup, and Settings says how many items are incomplete.
+- A library whose folders can't be read stops the backup. An unchanged library only updates `checkedAt`.
+- The latest backup of each day is kept for 30 days, and of each month for a year. Then copies that no remaining
+  backup lists are deleted, but never a file that Snapwell didn't list.
+- A lock file keeps two devices from using a folder at the same moment. It expires after 15 minutes.
+- `LibraryRestore` only adds. An item is missing when its original or readable sidecar is. An item that is still
+  there keeps its current details, also when the backup has other ones. Copies are checked before they are used,
+  and an item's sidecar goes last. A restored Space also gets back the items that are still in the library.
+  Spaces and memberships go through `SidecarWriteService`, so they wait for iCloud like other edits.
+- On a new device, iCloud may not have listed the library yet, and everything looks missing. The restore sheet warns
+  about that when the library is in iCloud and has none of the backup's items.
+
 **Unavailable Mac library**: `LibraryAvailability` runs before anything uses `MediaStorageService.shared`,
 which creates folders. When iCloud was used before and isn't available, or the folders are missing while
 the store has items, the window, Settings and AI app access show or report that instead of opening the

@@ -1,0 +1,495 @@
+import ImageIO
+import SwiftData
+import SwiftUI
+
+/// The Backup tab on the Mac and the Backup page in Settings on iOS.
+struct LibraryBackupSettings: View {
+    @Bindable var controller: LibraryBackupController
+    @State private var isChoosingLocation = false
+    @State private var isRestoring = false
+
+    var body: some View {
+        Form {
+            if controller.hasLocation {
+                Section {
+                    status
+                    #if os(iOS)
+                    backUpButton
+                    #endif
+                }
+                Section {
+                    LabeledContent("Location") {
+                        #if os(macOS)
+                        HStack {
+                            Text(controller.locationName ?? "").foregroundStyle(.secondary)
+                            Button("Change…") { isChoosingLocation = true }
+                                .disabled(controller.isBusy)
+                        }
+                        #else
+                        Button(controller.locationName ?? "") { isChoosingLocation = true }
+                            .disabled(controller.isBusy)
+                            .accessibilityHint("Changes the location")
+                        #endif
+                    }
+                    #if os(macOS)
+                    Toggle("Back up every day", isOn: $controller.isAutomatic)
+                    #endif
+                } footer: {
+                    if controller.isLocationInICloud {
+                        footer("This folder is in iCloud. Choose a drive for a backup that doesn’t depend on it.")
+                    } else {
+                        footer(contents)
+                    }
+                }
+            } else {
+                Section {
+                    LabeledContent {
+                        Button("Choose Location…") { isChoosingLocation = true }
+                    } label: {
+                        Text("Not backed up")
+                    }
+                    if let message = controller.errorMessage { errorText(message) }
+                } footer: {
+                    footer(contents)
+                }
+            }
+
+            Section {
+                #if os(macOS)
+                LabeledContent("Restore") {
+                    Button("Restore from Backup…") { isRestoring = true }
+                        .disabled(controller.isBusy)
+                }
+                #else
+                Button("Restore from Backup…") { isRestoring = true }
+                    .disabled(controller.isBusy)
+                #endif
+            } footer: {
+                footer("Adds what is missing. Nothing in your library is replaced.")
+            }
+        }
+        .formStyle(.grouped)
+        .fileImporter(isPresented: $isChoosingLocation, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { controller.chooseLocation(url) }
+        }
+        .sheet(isPresented: $isRestoring) { RestoreBackupView(controller: controller) }
+    }
+
+    private var contents: LocalizedStringKey {
+        #if os(macOS)
+        "Saves your originals, descriptions, comments, Spaces and canvas layouts as ordinary files, without iCloud. An external drive is safest."
+        #else
+        "Saves your originals, descriptions, comments, Spaces and canvas layouts, without iCloud. Choose a drive or another service in Files, because a folder on this device is lost if the device is."
+        #endif
+    }
+
+    private func footer(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func errorText(_ message: String) -> some View {
+        Text(message)
+            .font(.callout)
+            .foregroundStyle(.orange)
+    }
+
+    private var backUpButton: some View {
+        Group {
+            if case .backingUp = controller.activity {
+                Button("Stop") { controller.cancel() }
+            } else {
+                Button("Back Up Now") { controller.backUp() }
+                    .disabled(controller.isBusy)
+            }
+        }
+        .accessibilityIdentifier("back-up-now")
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        HStack(spacing: 12) {
+            if case .backingUp(let progress) = controller.activity {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Backing up…").fontWeight(.semibold)
+                    if progress.total > 0 {
+                        ProgressView(value: Double(progress.completed), total: Double(progress.total))
+                    } else {
+                        ProgressView(value: 0)
+                    }
+                }
+            } else {
+                statusIcon
+                VStack(alignment: .leading, spacing: 2) {
+                    if let backup = controller.lastBackup {
+                        Text("Last backup: \(BackupDate.text(backup.checkedAt))").fontWeight(.semibold)
+                        Text(BackupDate.contents(of: backup)).foregroundStyle(.secondary)
+                        if backup.incompleteCount > 0 {
+                            errorText(backup.incompleteCount == 1
+                                      ? "1 item couldn’t be copied. The next backup tries again."
+                                      : "\(backup.incompleteCount) items couldn’t be copied. The next backup tries again.")
+                        }
+                    } else {
+                        Text("Not backed up yet").fontWeight(.semibold)
+                    }
+                    if let message = controller.errorMessage { errorText(message) }
+                }
+            }
+            #if os(macOS)
+            Spacer()
+            backUpButton
+            #endif
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var statusIcon: some View {
+        let isFine = controller.lastBackup?.incompleteCount == 0 && controller.errorMessage == nil && !controller.isOverdue()
+        return Image(systemName: isFine ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+            .font(.system(size: 28))
+            .foregroundStyle(isFine ? .green : .orange)
+            .accessibilityHidden(true)
+    }
+}
+
+private enum BackupDate {
+    @MainActor private static let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        return formatter
+    }()
+
+    @MainActor static func text(_ date: Date) -> String { formatter.string(from: date) }
+
+    static func contents(of backup: BackupSummary) -> String {
+        "\(count(backup.itemCount, "item")), \(count(backup.spaceCount, "Space"))"
+    }
+
+    static func count(_ number: Int, _ word: String) -> String { "\(number) \(word)\(number == 1 ? "" : "s")" }
+}
+
+/// Shows what a backup has that the library doesn't, and brings back what is chosen.
+struct RestoreBackupView: View {
+    let controller: LibraryBackupController
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @State private var source: LibraryBackupController.Source?
+    @State private var backupID: String?
+    @State private var plan: RestorePlan?
+    @State private var itemIDs = Set<String>()
+    @State private var spaceIDs = Set<String>()
+    @State private var includesDetails = true
+    @State private var isChoosingFolder = false
+    @State private var message: String?
+    @State private var result: RestoreResult?
+    @State private var restoring: Task<Void, Never>?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header.padding([.horizontal, .top], 20).padding(.bottom, 12)
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            actions.padding(16)
+        }
+        #if os(macOS)
+        .frame(width: 600, height: 560)
+        #endif
+        .interactiveDismissDisabled(restoring != nil)
+        .fileImporter(isPresented: $isChoosingFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { Task { await open(url) } }
+        }
+        .task {
+            if controller.hasLocation { await open(nil) }
+        }
+        .task(id: backupID) { await loadPlan() }
+        .onDisappear {
+            restoring?.cancel()
+            source?.close()
+        }
+    }
+
+    // MARK: - Parts
+
+    private var header: some View {
+        HStack {
+            Text("Restore from Backup").font(.title3.weight(.semibold))
+            Spacer()
+            if let source, result == nil {
+                Menu {
+                    Picker("Backup", selection: $backupID) {
+                        ForEach(source.backups) { backup in
+                            Text(BackupDate.text(backup.createdAt)).tag(Optional(backup.id))
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    Button("Other Folder…") { isChoosingFolder = true }
+                } label: {
+                    Text(source.backups.first { $0.id == backupID }.map { BackupDate.text($0.createdAt) } ?? "")
+                }
+                .fixedSize()
+                .disabled(restoring != nil)
+                .accessibilityLabel("Backup")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let result {
+            ContentUnavailableView {
+                Label(
+                    result.restoredItems == 0 && result.failedItems > 0
+                        ? "Nothing was restored"
+                        : result.restoredItems == 0 ? "Restored" : "Restored \(BackupDate.count(result.restoredItems, "item"))",
+                    systemImage: result.failedItems + result.failedDetails == 0 ? "checkmark.circle" : "exclamationmark.triangle"
+                )
+            } description: {
+                if result.failedItems > 0 {
+                    Text("\(BackupDate.count(result.failedItems, "item")) couldn’t be restored, because the copy is damaged. Try an earlier backup.")
+                } else if result.failedDetails > 0 {
+                    Text("Some comments or layouts couldn’t be restored, because their copies are damaged. Try an earlier backup.")
+                }
+            }
+        } else if let message {
+            ContentUnavailableView {
+                Label("Can’t open the backup", systemImage: "externaldrive.badge.exclamationmark")
+            } description: {
+                Text(message)
+            } actions: {
+                Button("Choose Folder…") { isChoosingFolder = true }
+            }
+        } else if source == nil, !controller.hasLocation {
+            ContentUnavailableView {
+                Label("Choose your backup", systemImage: "externaldrive")
+            } description: {
+                Text("Select the “Snapwell Backup” folder.")
+            } actions: {
+                Button("Choose Folder…") { isChoosingFolder = true }
+            }
+        } else if let plan {
+            if plan.isEmpty {
+                ContentUnavailableView {
+                    Label("Nothing is missing", systemImage: "checkmark.circle")
+                } description: {
+                    Text(plan.damagedCount == 0
+                         ? "Everything in this backup is in your library."
+                         : "\(BackupDate.count(plan.damagedCount, "missing item")) can’t be restored, because the copy is damaged. Try an earlier backup.")
+                }
+            } else {
+                missing(plan)
+            }
+        } else {
+            ProgressView()
+        }
+    }
+
+    private func missing(_ plan: RestorePlan) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(summary(of: plan)).foregroundStyle(.secondary)
+                if controller.isLibraryInICloud, !plan.items.isEmpty, plan.items.count == plan.backup.itemCount {
+                    Label(
+                        "Your library looks empty. If it’s still arriving from iCloud, wait until it has.",
+                        systemImage: "icloud.and.arrow.down"
+                    )
+                    .foregroundStyle(.orange)
+                }
+                if !plan.spaces.isEmpty || !plan.details.isEmpty {
+                    VStack(spacing: 10) {
+                        ForEach(plan.spaces) { space in
+                            Toggle(isOn: membership(of: space.id, in: $spaceIDs)) {
+                                row(space.space.name, detail: "Space, \(BackupDate.count(space.itemIDs.count, "item"))")
+                            }
+                        }
+                        if !plan.details.isEmpty {
+                            Toggle(isOn: $includesDetails) {
+                                row("Deleted comments and layouts", detail: "\(plan.details.count)")
+                            }
+                        }
+                    }
+                    .toggleStyle(.switch)
+                    .padding(12)
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100, maximum: 160), spacing: 10)], spacing: 10) {
+                    ForEach(plan.items) { item in
+                        BackupItemCell(
+                            item: item, thumbnail: item.thumbnail.flatMap { source?.folder.url(of: $0) },
+                            isSelected: itemIDs.contains(item.id)
+                        ) {
+                            if itemIDs.remove(item.id) == nil { itemIDs.insert(item.id) }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
+        }
+        .disabled(restoring != nil)
+    }
+
+    private func row(_ title: String, detail: String) -> some View {
+        HStack {
+            Text(title)
+            Text(detail).foregroundStyle(.secondary)
+            Spacer()
+        }
+    }
+
+    private func membership(of id: String, in ids: Binding<Set<String>>) -> Binding<Bool> {
+        Binding(
+            get: { ids.wrappedValue.contains(id) },
+            set: { if $0 { ids.wrappedValue.insert(id) } else { ids.wrappedValue.remove(id) } }
+        )
+    }
+
+    private func summary(of plan: RestorePlan) -> String {
+        var parts: [String] = []
+        if !plan.items.isEmpty { parts.append(BackupDate.count(plan.items.count, "item")) }
+        if !plan.spaces.isEmpty { parts.append(BackupDate.count(plan.spaces.count, "Space")) }
+        guard !parts.isEmpty else { return "All items in this backup are in your library." }
+        let isOne = plan.items.count + plan.spaces.count == 1
+        return "\(parts.joined(separator: " and ")) \(isOne ? "isn’t" : "aren’t") in your library."
+    }
+
+    private var actions: some View {
+        HStack {
+            if case .restoring(let progress) = controller.activity {
+                ProgressView(value: Double(progress.completed), total: Double(max(progress.total, 1)))
+                    .frame(maxWidth: 200)
+            } else if let plan, !plan.items.isEmpty, result == nil, message == nil {
+                Button(itemIDs.count == plan.items.count ? "Deselect All" : "Select All") {
+                    itemIDs = itemIDs.count == plan.items.count ? [] : Set(plan.items.map(\.id))
+                }
+            }
+            Spacer()
+            if result != nil {
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button(restoring == nil ? "Cancel" : "Stop", role: .cancel) {
+                    if let restoring { restoring.cancel() } else { dismiss() }
+                }
+                .keyboardShortcut(.cancelAction)
+                if let plan, !plan.isEmpty, message == nil {
+                    Button(itemIDs.isEmpty ? "Restore" : "Restore \(BackupDate.count(itemIDs.count, "Item"))") { restore(plan) }
+                        .keyboardShortcut(.defaultAction)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(restoring != nil || !hasSelection(plan))
+                }
+            }
+        }
+    }
+
+    private func hasSelection(_ plan: RestorePlan) -> Bool {
+        !itemIDs.isEmpty || !spaceIDs.isEmpty || (includesDetails && !plan.details.isEmpty)
+    }
+
+    // MARK: - Work
+
+    private func open(_ url: URL?) async {
+        message = nil
+        plan = nil
+        backupID = nil
+        source?.close()
+        source = nil
+        do {
+            let opened = try await controller.openBackups(at: url)
+            source = opened
+            backupID = opened.backups.first?.id
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func loadPlan() async {
+        guard let source, let backup = source.backups.first(where: { $0.id == backupID }) else { return }
+        message = nil
+        plan = nil
+        do {
+            let loaded = try await controller.plan(for: backup, in: source)
+            guard !Task.isCancelled else { return }
+            itemIDs = Set(loaded.items.map(\.id))
+            spaceIDs = Set(loaded.spaces.map(\.id))
+            includesDetails = true
+            plan = loaded
+        } catch is CancellationError {
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func restore(_ plan: RestorePlan) {
+        guard let source, restoring == nil else { return }
+        restoring = Task {
+            defer { restoring = nil }
+            do {
+                result = try await controller.restore(
+                    plan, from: source, itemIDs: itemIDs, spaceIDs: spaceIDs, includesDetails: includesDetails,
+                    context: modelContext
+                )
+            } catch is CancellationError {
+                // Shows what is still missing.
+                await loadPlan()
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct BackupItemCell: View {
+    let item: RestorePlan.Item
+    let thumbnail: URL?
+    let isSelected: Bool
+    let toggle: () -> Void
+    @State private var image: CGImage?
+
+    var body: some View {
+        Button(action: toggle) {
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if let image {
+                        Image(decorative: image, scale: 1).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: item.isVideo ? "film" : "photo").foregroundStyle(.secondary)
+                    }
+                }
+                .background(.quaternary.opacity(0.5))
+                .opacity(isSelected ? 1 : 0.45)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, isSelected ? Color.blue : Color.white)
+                        .font(.system(size: 20))
+                        .shadow(radius: 2)
+                        .padding(6)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(item.isVideo ? "Video" : "Image") added \(BackupDate.text(item.createdAt))")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .task(id: thumbnail) {
+            guard let thumbnail else { return }
+            image = await Task.detached(priority: .userInitiated) { Self.load(thumbnail) }.value
+        }
+    }
+
+    private nonisolated static func load(_ url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 320,
+        ] as CFDictionary)
+    }
+}

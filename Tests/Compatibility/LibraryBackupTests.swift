@@ -1,0 +1,399 @@
+import Foundation
+import Testing
+@testable import Snapwell
+
+@Suite("Library backup and restore")
+struct LibraryBackupTests {
+    private struct Fixture {
+        let root: URL
+        let library: URL
+        let drive: URL
+
+        init() throws {
+            root = FileManager.default.temporaryDirectory.appendingPathComponent("backup-\(UUID().uuidString)")
+            library = root.appendingPathComponent("Library")
+            drive = root.appendingPathComponent("Drive")
+            for folder in ["Library/images", "Library/metadata", "Library/thumbnails", "Drive"] {
+                try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
+            }
+        }
+
+        var backups: BackupFolder { BackupFolder.locate(in: drive) }
+
+        func write(_ text: String, to path: String, in folder: URL? = nil) throws {
+            let url = (folder ?? library).appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url, options: .atomic)
+        }
+
+        func read(_ path: String, in folder: URL? = nil) -> String? {
+            try? String(contentsOf: (folder ?? library).appendingPathComponent(path), encoding: .utf8)
+        }
+
+        func json(_ path: String) -> [String: Any]? {
+            (try? Data(contentsOf: library.appendingPathComponent(path)))
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        }
+
+        func remove(_ path: String) throws {
+            try FileManager.default.removeItem(at: library.appendingPathComponent(path))
+        }
+
+        func addItem(_ id: String, spaces: [String] = [], extra: String = "") throws {
+            try write("original \(id)", to: "images/\(id).png")
+            try write("thumbnail \(id)", to: "thumbnails/\(id).jpg")
+            let list = spaces.map { "\"\($0)\"" }.joined(separator: ",")
+            try write("""
+            {"id":"\(id)","type":"image","width":10,"height":20,"createdAt":"2026-01-02T03:04:05Z",
+             "imageContext":"About \(id)","imageSummary":"Summary","spaceIds":[\(list)]\(extra)}
+            """, to: "metadata/\(id).json")
+        }
+
+        func writeSpaces(_ ids: [String]) throws {
+            let spaces = ids.enumerated().map {
+                """
+                {"id":"\($1)","name":"Name \($1)","order":\($0),"createdAt":"2026-01-02T03:04:05Z",
+                 "useCustomPrompt":true,"customPrompt":"Guidance \($1)"}
+                """
+            }
+            try write("""
+            {"spaces":[\(spaces.joined(separator: ","))],"allSpaceGuidance":"Everywhere","useAllSpaceGuidance":true}
+            """, to: "spaces.json")
+        }
+
+        func backup(access: LibraryFileAccess? = nil, owner: String = "this") -> LibraryBackup {
+            LibraryBackup(
+                library: library, isUsingiCloud: false, destination: backups, device: "Test", owner: owner, access: access)
+        }
+
+        func restore() -> LibraryRestore {
+            LibraryRestore(library: library, isUsingiCloud: false, source: backups)
+        }
+
+        @discardableResult
+        func restoreAll(_ summary: BackupSummary) async throws -> RestoreResult {
+            let plan = try await restore().plan(for: summary)
+            return try await restore().restore(
+                plan, itemIDs: Set(plan.items.map(\.id)), spaceIDs: Set(plan.spaces.map(\.id)), includesDetails: true)
+        }
+
+        func clean() { try? FileManager.default.removeItem(at: root) }
+    }
+
+    private static func day(_ offset: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000 + offset * 86_400) }
+
+    private func fullLibrary() throws -> Fixture {
+        let fixture = try Fixture()
+        try fixture.addItem("a", spaces: ["kitchen"], extra: #","futureField":{"kept":true}"#)
+        try fixture.addItem("b", spaces: ["kitchen", "hall"])
+        try fixture.writeSpaces(["kitchen", "hall"])
+        try fixture.write(#"{"items":{"a":{"x":5}}}"#, to: "canvas/kitchen.json")
+        try fixture.write(#"{"id":"c1","itemId":"a","text":"Nice"}"#, to: "comments/a_c1.json")
+        try fixture.write(#"{"rule":"wood"}"#, to: "space-rules/kitchen.json")
+        try fixture.write("secret", to: ".apikeys.encrypted")
+        return fixture
+    }
+
+    @Test("An emptied library comes back complete")
+    func restoresEverything() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        #expect(summary.itemCount == 2)
+        #expect(summary.spaceCount == 2)
+        #expect(summary.incompleteCount == 0)
+
+        let folders = ["images", "metadata", "thumbnails", "canvas", "comments", "space-rules"]
+        for name in folders + ["spaces.json"] { try fixture.remove(name) }
+        let result = try await fixture.restoreAll(summary)
+
+        #expect(result == RestoreResult(restoredItems: 2))
+        #expect(fixture.read("images/a.png") == "original a")
+        #expect(fixture.read("thumbnails/b.jpg") == "thumbnail b")
+        let sidecar = try #require(fixture.json("metadata/a.json"))
+        #expect(sidecar["imageContext"] as? String == "About a")
+        #expect(sidecar["spaceIds"] as? [String] == ["kitchen"])
+        #expect((sidecar["futureField"] as? [String: Bool])?["kept"] == true)
+        #expect(fixture.read("canvas/kitchen.json") == #"{"items":{"a":{"x":5}}}"#)
+        #expect(fixture.read("comments/a_c1.json")?.contains("Nice") == true)
+        #expect(fixture.read("space-rules/kitchen.json")?.contains("wood") == true)
+        let spaces = try #require(fixture.json("spaces.json"))
+        #expect((spaces["spaces"] as? [[String: Any]])?.compactMap { $0["id"] as? String } == ["kitchen", "hall"])
+        #expect((spaces["spaces"] as? [[String: Any]])?.first?["customPrompt"] as? String == "Guidance kitchen")
+        #expect(spaces["allSpaceGuidance"] as? String == "Everywhere")
+        // Nothing half-finished is left behind, and keys never leave the library.
+        let left = try FileManager.default.contentsOfDirectory(atPath: fixture.library.appendingPathComponent("images").path)
+        #expect(Set(left) == ["a.png", "b.png"])
+        #expect(fixture.read(".apikeys.encrypted", in: fixture.backups.root) == nil)
+        #expect(try await fixture.restore().plan(for: summary).isEmpty)
+    }
+
+    @Test("Restoring keeps newer edits of items that are still there")
+    func keepsCurrentItems() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        try fixture.addItem("a", spaces: ["hall"], extra: #","sourceURL":"https://example.com/new""#)
+        try fixture.write(#"{"items":{"a":{"x":99}}}"#, to: "canvas/kitchen.json")
+        try fixture.addItem("new")
+        try fixture.remove("images/b.png")
+        try fixture.remove("metadata/b.json")
+
+        let plan = try await fixture.restore().plan(for: summary)
+        #expect(plan.items.map(\.id) == ["b"])
+        #expect(plan.spaces.isEmpty)
+        #expect(plan.details.isEmpty)
+        try await fixture.restoreAll(summary)
+
+        #expect(fixture.json("metadata/a.json")?["sourceURL"] as? String == "https://example.com/new")
+        #expect(fixture.json("metadata/a.json")?["spaceIds"] as? [String] == ["hall"])
+        #expect(fixture.read("canvas/kitchen.json")?.contains("99") == true)
+        #expect(fixture.read("images/new.png") == "original new")
+        #expect(fixture.read("images/b.png") == "original b")
+    }
+
+    @Test("A deleted Space comes back with its items")
+    func restoresSpaceMembership() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        try fixture.addItem("a")
+        try fixture.addItem("b", spaces: ["hall"])
+        try fixture.writeSpaces(["hall"])
+
+        let plan = try await fixture.restore().plan(for: summary)
+        #expect(plan.items.isEmpty)
+        #expect(plan.spaces.map(\.id) == ["kitchen"])
+        #expect(plan.spaces.first?.itemIDs == ["a", "b"])
+        try await fixture.restoreAll(summary)
+
+        #expect(fixture.json("metadata/a.json")?["spaceIds"] as? [String] == ["kitchen"])
+        #expect(Set(fixture.json("metadata/b.json")?["spaceIds"] as? [String] ?? []) == ["hall", "kitchen"])
+    }
+
+    @Test("Only what was chosen comes back")
+    func restoresSelection() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        for name in ["images", "metadata", "comments", "canvas"] { try fixture.remove(name) }
+        try fixture.writeSpaces(["hall"])
+
+        let plan = try await fixture.restore().plan(for: summary)
+        let result = try await fixture.restore().restore(plan, itemIDs: ["b"], spaceIDs: [], includesDetails: true)
+
+        #expect(result.restoredItems == 1)
+        #expect(fixture.read("images/a.png") == nil)
+        #expect(fixture.read("comments/a_c1.json") == nil)
+        #expect(fixture.read("canvas/kitchen.json") == nil)
+        // The Space that stays gone isn't named any more.
+        #expect(fixture.json("metadata/b.json")?["spaceIds"] as? [String] == ["hall"])
+    }
+
+    @Test("Each backup keeps its own version of a changed file")
+    func keepsVersions() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let first = try await fixture.backup().run(now: Self.day(0))
+        try fixture.addItem("a", spaces: ["hall"], extra: #","sourceURL":"https://example.com/a-changed-link""#)
+        let second = try await fixture.backup().run(now: Self.day(1))
+        #expect(try fixture.backups.summaries() == [second, first])
+
+        try fixture.remove("metadata/a.json")
+        try await fixture.restoreAll(first)
+        #expect(fixture.json("metadata/a.json")?["sourceURL"] == nil)
+        try fixture.remove("metadata/a.json")
+        try await fixture.restoreAll(second)
+        #expect(fixture.json("metadata/a.json")?["sourceURL"] as? String == "https://example.com/a-changed-link")
+    }
+
+    @Test("An unchanged library adds no new backup")
+    func skipsUnchanged() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let first = try await fixture.backup().run(now: Self.day(0))
+        let again = try await fixture.backup().run(now: Self.day(1))
+        #expect(again.id == first.id)
+        #expect(again.checkedAt == Self.day(1))
+        #expect(try fixture.backups.summaries() == [again])
+    }
+
+    @Test("A copy that is lost or cut short is made again")
+    func repairsCopies() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        _ = try await fixture.backup().run(now: Self.day(0))
+        try fixture.write("orig", to: "images/a.png", in: fixture.backups.root)
+        let second = try await fixture.backup().run(now: Self.day(1))
+        try fixture.remove("images/a.png")
+        try await fixture.restoreAll(second)
+        #expect(fixture.read("images/a.png") == "original a")
+    }
+
+    @Test("A damaged copy isn't restored")
+    func refusesDamagedCopy() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        // The same size, so only the checksum tells.
+        try fixture.write("ORIGINAL a", to: "images/a.png", in: fixture.backups.root)
+        try fixture.remove("images/a.png")
+        try fixture.remove("metadata/a.json")
+        let result = try await fixture.restoreAll(summary)
+        #expect(result.restoredItems == 0)
+        #expect(result.failedItems == 1)
+        #expect(fixture.read("images/a.png") == nil)
+        #expect(fixture.read("metadata/a.json") == nil)
+    }
+
+    @Test("A sidecar that can't be read is replaced")
+    func replacesDamagedSidecar() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        try fixture.write("{ broken", to: "metadata/a.json")
+        try await fixture.restoreAll(summary)
+        #expect(fixture.json("metadata/a.json")?["imageContext"] as? String == "About a")
+    }
+
+    @Test("A library that can't be read isn't backed up as an empty one")
+    func refusesUnavailableLibrary() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let first = try await fixture.backup().run(now: Self.day(0))
+        try fixture.remove("images")
+        await #expect(throws: LibraryBackupError.libraryUnavailable) {
+            try await fixture.backup().run(now: Self.day(1))
+        }
+        try fixture.remove("metadata")
+        try fixture.remove("spaces.json")
+        await #expect(throws: LibraryBackupError.emptyLibrary) {
+            try await fixture.backup().run(now: Self.day(1))
+        }
+        #expect(try fixture.backups.summaries() == [first])
+    }
+
+    @Test("Online-only originals are fetched, copied and made online-only again")
+    func fetchesOnlineOnlyOriginals() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let cloud = CloudFiles(onlineOnly: ["a.png"], unreachable: [])
+        let summary = try await fixture.backup(access: cloud.access).run()
+        #expect(summary.itemCount == 2)
+        #expect(cloud.evicted == ["a.png"])
+        // The next backup has a copy already, so nothing is downloaded.
+        _ = try await fixture.backup(access: cloud.access).run()
+        #expect(cloud.downloads == ["a.png"])
+    }
+
+    @Test("An original that can't be fetched is reported and added next time")
+    func reportsUnreachableOriginals() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let offline = CloudFiles(onlineOnly: ["a.png"], unreachable: ["a.png"])
+        let first = try await fixture.backup(access: offline.access).run(now: Self.day(0))
+        #expect(first.itemCount == 1)
+        #expect(first.incompleteCount == 1)
+        #expect(try await fixture.restore().plan(for: first).damagedCount == 0)
+        let second = try await fixture.backup().run(now: Self.day(1))
+        #expect(second.itemCount == 2)
+        #expect(second.incompleteCount == 0)
+    }
+
+    @Test("Another device's backup in progress blocks this one until it expires")
+    func respectsLock() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        try fixture.backups.prepare()
+        try fixture.backups.lock(owner: "other", now: .now)
+        await #expect(throws: LibraryBackupError.inUse) { try await fixture.backup().run() }
+        try fixture.backups.lock(owner: "other", now: .now.addingTimeInterval(-BackupFolder.lockLifetime - 1))
+        _ = try await fixture.backup().run()
+    }
+
+    @Test("A location inside the library is refused")
+    func refusesLibraryAsLocation() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let backup = LibraryBackup(
+            library: fixture.library, isUsingiCloud: false,
+            destination: .locate(in: fixture.library), device: "Test", owner: "this")
+        await #expect(throws: LibraryBackupError.locationInLibrary) { try await backup.run() }
+    }
+
+    @Test("Old backups thin out to one a day, then one a month")
+    func expiresOldBackups() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 12))!
+        func backup(_ daysAgo: Double) -> BackupSummary {
+            let date = now.addingTimeInterval(-daysAgo * 86_400)
+            return BackupSummary(id: "\(daysAgo)", createdAt: date, checkedAt: date, device: "", itemCount: 1,
+                                 spaceCount: 0, incompleteCount: 0)
+        }
+        // 0.1 is earlier today. 40 and 45 are in November. 400 is more than a year ago.
+        let expired = BackupFolder.expired([0, 0.1, 1, 2, 40, 45, 80, 400].map(backup), now: now, calendar: calendar)
+        #expect(Set(expired.map(\.id)) == ["0.1", "45.0", "400.0"])
+        // The only backup stays, however old it is.
+        #expect(BackupFolder.expired([backup(900)], now: now, calendar: calendar).isEmpty)
+    }
+
+    @Test("Removing an old backup keeps copies that others need and files that aren't Snapwell's")
+    func prunesOnlyUnneededCopies() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        _ = try await fixture.backup().run(now: Self.day(-500))
+        try fixture.write("mine", to: "images/holiday.png", in: fixture.backups.root)
+        try fixture.remove("images/a.png")
+        try fixture.remove("metadata/a.json")
+        let latest = try await fixture.backup().run(now: Self.day(0))
+        #expect(try fixture.backups.summaries() == [latest])
+        #expect(fixture.read("images/a.png", in: fixture.backups.root) == nil)
+        #expect(fixture.read("images/b.png", in: fixture.backups.root) == "original b")
+        #expect(fixture.read("images/holiday.png", in: fixture.backups.root) == "mine")
+    }
+
+    @Test("Paths that lead out of the folder are ignored")
+    func refusesUnsafePaths() {
+        for path in ["../a.png", "images/../../a", "/etc/passwd", "images/.hidden", "a/b/c", ""] {
+            #expect(!BackupFolder.isSafe(path))
+        }
+        #expect(BackupFolder.isSafe("images/a.png"))
+        #expect(BackupFolder.isSafe("spaces.json"))
+    }
+}
+
+/// Files that pretend to be only in iCloud until they are asked for.
+private final class CloudFiles: @unchecked Sendable {
+    private let lock = NSLock()
+    private var onlineOnly: Set<String>
+    private let unreachable: Set<String>
+    private(set) var downloads: [String] = []
+    private(set) var evicted: [String] = []
+
+    init(onlineOnly: Set<String>, unreachable: Set<String>) {
+        self.onlineOnly = onlineOnly
+        self.unreachable = unreachable
+    }
+
+    var access: LibraryFileAccess {
+        LibraryFileAccess(
+            state: { url in self.lock.withLock { self.onlineOnly.contains(url.lastPathComponent) } ? .downloading
+                : ICloudFile.downloadState(of: url, isUsingiCloud: false) },
+            download: { url in
+                self.lock.withLock {
+                    let name = url.lastPathComponent
+                    guard !self.unreachable.contains(name), self.onlineOnly.remove(name) != nil else { return }
+                    self.downloads.append(name)
+                }
+            },
+            evict: { url in
+                self.lock.withLock {
+                    self.onlineOnly.insert(url.lastPathComponent)
+                    self.evicted.append(url.lastPathComponent)
+                }
+            },
+            pollInterval: .milliseconds(5), patience: { _ in .milliseconds(20) }
+        )
+    }
+}

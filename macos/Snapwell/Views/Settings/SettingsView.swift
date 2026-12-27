@@ -18,6 +18,11 @@ struct SettingsView: View {
                     Label("Storage", systemImage: "externaldrive.connected.to.line.below")
                 }
 
+            LibraryBackupSettings(controller: .shared)
+                .tabItem {
+                    Label("Backup", systemImage: "clock.arrow.circlepath")
+                }
+
             MCPSettingsTab()
                 .tabItem {
                     Label("MCP", systemImage: "point.3.connected.trianglepath.dotted")

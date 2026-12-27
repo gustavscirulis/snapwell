@@ -17,7 +17,7 @@ struct LibraryUnavailableView: View {
         } description: {
             Text(isICloudUnavailable
                  ? "Your library is in iCloud. Sign in to iCloud and turn on iCloud Drive for Snapwell in System Settings."
-                 : "The library’s folders are missing. If you moved them, put them back and try again.")
+                 : "The library’s folders are missing. If you moved them, put them back and try again. If you have a backup, start with an empty library and restore it in Settings > Backup.")
         } actions: {
             Button("Try Again") { availability.check() }
                 .buttonStyle(.borderedProminent)

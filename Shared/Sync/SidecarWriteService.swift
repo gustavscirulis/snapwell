@@ -286,6 +286,59 @@ enum SidecarWriteService {
         return persist()
     }
 
+    // MARK: - Restoring from a backup
+
+    /// Adds Spaces that are missing from the library. One with the same ID in the file is newer.
+    /// `guidance` is only used when the library has no Spaces file at all.
+    static func restoreSpaces(
+        _ spaces: [SidecarSpace], guidance: SidecarSpacesFile?, context: ModelContext? = nil,
+        rootURL: URL, isUsingiCloud: Bool
+    ) {
+        let waiting = journal[key(for: rootURL)]?.spaces ?? [:]
+        let edits = spaces.filter { waiting[$0.id]?.value == nil }
+            .map { PendingSpaceEdit(id: $0.id, value: $0, isMigrated: true) }
+        let hasFile = ICloudFile.entryURL(for: rootURL.appendingPathComponent("spaces.json")) != nil
+        enqueueSpaces(
+            edits,
+            guidance: hasFile ? nil : guidance.map { PendingGuidance(text: $0.allSpaceGuidance, isEnabled: $0.useAllSpaceGuidance) },
+            context: context, rootURL: rootURL, isUsingiCloud: isUsingiCloud
+        )
+    }
+
+    /// Adds an item's sidecar unless there is a readable one.
+    nonisolated static func restoreSidecar(
+        _ json: [String: Any], id: String, rootURL: URL, isUsingiCloud: Bool
+    ) throws {
+        let url = rootURL.appendingPathComponent("metadata/\(id).json")
+        if ICloudFile.entryURL(for: url) != nil {
+            guard ICloudFile.downloadState(of: url, isUsingiCloud: isUsingiCloud) == .downloaded,
+                  let data = try? Data(contentsOf: url),
+                  (try? JSONSerialization.jsonObject(with: data)) == nil else { return }
+        }
+        try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
+            .write(to: url, options: .atomic)
+    }
+
+    /// Puts an item that is still in the library back into a restored Space.
+    static func restoreMembership(
+        of sidecar: SidecarMetadata, filename: String, in spaceID: String, rootURL: URL, isUsingiCloud: Bool
+    ) {
+        let id = sidecar.id
+        let url = rootURL.appendingPathComponent("metadata/\(id).json")
+        let rootKey = key(for: rootURL)
+        var root = journal[rootKey] ?? PendingRoot()
+        guard ICloudFile.entryURL(for: url) != nil else { return }
+        var edit = root.items[id] ?? PendingItemEdit(baseline: sidecar, filename: filename)
+        if edit.spaceIds != nil {
+            edit.spaceIds = (edit.spaceIds ?? []).filter { $0 != spaceID } + [spaceID]
+        } else {
+            edit.addedSpaceIds = (edit.addedSpaceIds ?? []).filter { $0 != spaceID } + [spaceID]
+            edit.removedSpaceIds = edit.removedSpaceIds?.filter { $0 != spaceID }
+        }
+        root.items[id] = flushItem(edit, id: id, rootURL: rootURL, isUsingiCloud: isUsingiCloud) ? nil : edit
+        save(root, for: rootKey)
+    }
+
     private static func sidecar(for space: Space) -> SidecarSpace {
         SidecarSpace(
             id: space.id, name: space.name, order: space.order, createdAt: space.createdAt,

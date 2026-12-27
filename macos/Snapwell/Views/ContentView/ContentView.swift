@@ -387,6 +387,11 @@ struct ContentView: View {
 
             await importService.analyzeUnanalyzedItems(from: allItems, context: modelContext)
         }
+        .onChange(of: LibraryBackupController.shared.restoreCount) { _, _ in
+            // The folders may have been missing before, so watch the new ones.
+            syncWatcher.startWatching(context: modelContext)
+            Task { await syncWatcher.resyncFromDisk() }
+        }
         .task {
             // Re-sync when app regains focus (picks up iCloud changes from other devices).
             for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {

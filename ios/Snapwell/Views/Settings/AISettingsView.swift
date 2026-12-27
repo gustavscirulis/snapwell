@@ -96,6 +96,15 @@ struct AISettingsView: View {
                     }
                 }
 
+                Section("Backup") {
+                    NavigationLink("Back Up and Restore") {
+                        LibraryBackupSettings(controller: .shared)
+                            .navigationTitle("Backup")
+                            .navigationBarTitleDisplayMode(.inline)
+                    }
+                    .accessibilityIdentifier("backup-settings")
+                }
+
                 Section {
                     Picker("Provider", selection: providerBinding) {
                         ForEach(providerOptions, id: \.rawValue) { option in

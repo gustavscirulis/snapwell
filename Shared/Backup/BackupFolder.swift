@@ -1,0 +1,339 @@
+import CryptoKit
+import Foundation
+
+/// One file of the library as a backup remembers it.
+struct BackupEntry: Codable, Equatable, Sendable {
+    /// Where the file belongs in the library, such as `images/{id}.png`.
+    let path: String
+    /// Where the copy is in the backup folder. Differs from `path` only when the file changed.
+    let stored: String
+    let size: Int64
+    /// The library file's modification date, to notice changes without reading it.
+    let modified: TimeInterval
+    let sha256: String
+
+    var folder: String { path.contains("/") ? String(path.prefix { $0 != "/" }) : "" }
+    /// The file's name without its extension.
+    var stem: String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
+}
+
+/// One point in time that the library can be restored from.
+struct BackupSummary: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    var version = 1
+    let createdAt: Date
+    /// When a later backup found that nothing had changed.
+    var checkedAt: Date
+    let device: String
+    let itemCount: Int
+    let spaceCount: Int
+    /// Items in the library whose files couldn't be copied, for example because iCloud was offline.
+    let incompleteCount: Int
+}
+
+enum LibraryBackupError: LocalizedError, Equatable {
+    case libraryUnavailable
+    case emptyLibrary
+    case locationUnavailable
+    case locationInLibrary
+    case inUse
+    case diskFull
+    case noBackups
+    case unreadableBackup
+    case newerBackup
+    case spacesNotDownloaded
+
+    var errorDescription: String? {
+        switch self {
+        case .libraryUnavailable: "Snapwell can’t read your library right now. Try again in a moment."
+        case .emptyLibrary: "There’s nothing in your library to back up yet."
+        case .locationUnavailable: "The backup location isn’t available. Connect the drive or choose another location."
+        case .locationInLibrary: "Choose a location outside your Snapwell library."
+        case .inUse: "Another device is backing up to this location. Try again in a few minutes."
+        case .diskFull: "There isn’t enough free space."
+        case .noBackups: "There are no Snapwell backups in this folder."
+        case .unreadableBackup: "This backup is damaged. Choose an earlier one."
+        case .newerBackup: "This backup was made by a newer version of Snapwell. Update Snapwell to restore it."
+        case .spacesNotDownloaded: "Your Spaces are still downloading from iCloud. Try again in a moment."
+        }
+    }
+}
+
+/// A folder of ordinary files that holds the backups of one library:
+///
+///     Snapwell Backup/
+///     ├── images/, metadata/, …   one copy of every file, shared by all backups
+///     └── Backups/                what the library held at each point in time
+///
+/// Copies are never changed. A file that changed in the library gets a second copy beside the first.
+struct BackupFolder: Equatable, Sendable {
+    static let folderName = "Snapwell Backup"
+    static let currentVersion = 1
+
+    let root: URL
+
+    private struct Index: Codable {
+        var version = BackupFolder.currentVersion
+        let files: [BackupEntry]
+    }
+
+    private struct Lock: Codable {
+        let owner: String
+        let date: Date
+    }
+
+    var indexFolder: URL { root.appendingPathComponent("Backups", isDirectory: true) }
+    private var progressURL: URL { indexFolder.appendingPathComponent(".unfinished.json") }
+    private var lockURL: URL { indexFolder.appendingPathComponent(".in-use.json") }
+
+    /// Finds the backup folder in, or at, a folder that someone picked.
+    static func locate(in picked: URL) -> BackupFolder {
+        let picksBackup = picked.lastPathComponent == folderName
+            || FileManager.default.fileExists(atPath: picked.appendingPathComponent("Backups/Read Me.txt").path)
+        return BackupFolder(root: picksBackup ? picked : picked.appendingPathComponent(folderName, isDirectory: true))
+    }
+
+    static func isInside(_ url: URL, _ parent: URL) -> Bool {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let parentPath = parent.resolvingSymlinksInPath().standardizedFileURL.path
+        return path == parentPath || path.hasPrefix(parentPath + "/")
+    }
+
+    func url(of entry: BackupEntry) -> URL? { url(ofStored: entry.stored) }
+
+    /// Nil for a path that would lead out of the folder.
+    func url(ofStored path: String) -> URL? {
+        Self.isSafe(path) ? root.appendingPathComponent(path) : nil
+    }
+
+    static func isSafe(_ path: String) -> Bool {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        return !parts.isEmpty && parts.count <= 2 && parts.allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
+    }
+
+    /// Whether the copy is still there and complete.
+    func holds(_ entry: BackupEntry) -> Bool {
+        url(of: entry).flatMap(Self.size) == entry.size
+    }
+
+    static func size(of url: URL) -> Int64? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return (attributes?[.size] as? NSNumber)?.int64Value
+    }
+
+    // MARK: - Reading
+
+    /// Newest first. Empty when the folder has no backups. Throws when it can't be read.
+    func summaries() throws -> [BackupSummary] {
+        guard FileManager.default.fileExists(atPath: indexFolder.path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(at: indexFolder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" && !$0.lastPathComponent.hasPrefix(".") && !$0.lastPathComponent.hasSuffix(".files.json") }
+            .compactMap { try? Self.decoder.decode(BackupSummary.self, from: Data(contentsOf: $0)) }
+            .filter { FileManager.default.fileExists(atPath: indexURL($0.id).path) }
+            .sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
+    }
+
+    func entries(of backup: BackupSummary) throws -> [BackupEntry] {
+        guard backup.version <= Self.currentVersion else { throw LibraryBackupError.newerBackup }
+        guard let data = try? Data(contentsOf: indexURL(backup.id)),
+              let index = try? Self.decoder.decode(Index.self, from: data) else {
+            throw LibraryBackupError.unreadableBackup
+        }
+        // The files may come from anywhere, so a path can't be trusted.
+        return index.files.filter { Self.isSafe($0.path) && Self.isSafe($0.stored) }
+    }
+
+    private func indexURL(_ id: String) -> URL { indexFolder.appendingPathComponent("\(id).files.json") }
+    private func summaryURL(_ id: String) -> URL { indexFolder.appendingPathComponent("\(id).json") }
+
+    // MARK: - Writing
+
+    func prepare() throws {
+        try FileManager.default.createDirectory(at: indexFolder, withIntermediateDirectories: true)
+        let readMe = indexFolder.appendingPathComponent("Read Me.txt")
+        guard !FileManager.default.fileExists(atPath: readMe.path) else { return }
+        try Data("""
+        This folder is a backup of a Snapwell library.
+
+        Your original images and videos are in “images”. You can open and copy them without Snapwell.
+        To restore them with their descriptions, comments, Spaces and canvas layouts, open Snapwell,
+        go to Settings > Backup and choose Restore from Backup.
+
+        Please don’t move, rename or edit the files in this folder.
+
+        """.utf8).write(to: readMe, options: .atomic)
+    }
+
+    /// The summary comes last, so an interrupted backup is never listed.
+    func save(_ backup: BackupSummary, entries: [BackupEntry]) throws {
+        try Self.encoder.encode(Index(files: entries)).write(to: indexURL(backup.id), options: .atomic)
+        try save(backup)
+    }
+
+    func save(_ backup: BackupSummary) throws {
+        try Self.encoder.encode(backup).write(to: summaryURL(backup.id), options: .atomic)
+    }
+
+    /// What an interrupted backup had already copied.
+    func unfinishedEntries() -> [BackupEntry] {
+        (try? Data(contentsOf: progressURL)).flatMap { try? Self.decoder.decode(Index.self, from: $0) }?.files
+            .filter { Self.isSafe($0.path) && Self.isSafe($0.stored) } ?? []
+    }
+
+    func saveUnfinished(_ entries: [BackupEntry]) {
+        try? Self.encoder.encode(Index(files: entries)).write(to: progressURL, options: .atomic)
+    }
+
+    func clearUnfinished() { try? FileManager.default.removeItem(at: progressURL) }
+
+    /// Two devices can share a folder, but not at the same moment. A lock that is left behind expires.
+    func lock(owner: String, now: Date) throws {
+        if let lock = (try? Data(contentsOf: lockURL)).flatMap({ try? Self.decoder.decode(Lock.self, from: $0) }),
+           lock.owner != owner, abs(now.timeIntervalSince(lock.date)) < Self.lockLifetime {
+            throw LibraryBackupError.inUse
+        }
+        try Self.encoder.encode(Lock(owner: owner, date: now)).write(to: lockURL, options: .atomic)
+    }
+
+    func unlock() { try? FileManager.default.removeItem(at: lockURL) }
+
+    static let lockLifetime: TimeInterval = 15 * 60
+
+    // MARK: - Old backups
+
+    /// Every day of the last 30 keeps its latest backup, and every month of the last year.
+    static func expired(_ backups: [BackupSummary], now: Date, calendar: Calendar = .current) -> [BackupSummary] {
+        let newestFirst = backups.sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
+        guard let monthAgo = calendar.date(byAdding: .day, value: -30, to: now),
+              let yearAgo = calendar.date(byAdding: .year, value: -1, to: now) else { return [] }
+        var days = Set<DateComponents>(), months = Set<DateComponents>()
+        return newestFirst.enumerated().filter { index, backup in
+            let isNewOfMonth = months.insert(calendar.dateComponents([.year, .month], from: backup.createdAt)).inserted
+            let isNewOfDay = days.insert(calendar.dateComponents([.year, .month, .day], from: backup.createdAt)).inserted
+            if index == 0 { return false }
+            if backup.createdAt >= monthAgo { return !isNewOfDay }
+            return backup.createdAt < yearAgo || !isNewOfMonth
+        }.map(\.element)
+    }
+
+    /// Removes expired backups, then the copies that no remaining backup needs.
+    func removeExpired(now: Date) throws {
+        let all = try summaries()
+        let expired = Self.expired(all, now: now)
+        guard !expired.isEmpty else { return }
+        // Only files that a backup listed are ever deleted, never others that someone put here.
+        var candidates = Set<String>()
+        for backup in expired {
+            if let files = try? entries(of: backup) { candidates.formUnion(files.map(\.stored)) }
+            // In this order, a backup without its list of files is never offered.
+            try FileManager.default.removeItem(at: summaryURL(backup.id))
+            try FileManager.default.removeItem(at: indexURL(backup.id))
+        }
+        let lists = try FileManager.default.contentsOfDirectory(at: indexFolder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasSuffix(".files.json") }
+        for list in lists {
+            // An unreadable list might need any of the copies, so then all of them stay.
+            guard let index = try? Self.decoder.decode(Index.self, from: Data(contentsOf: list)) else { return }
+            candidates.subtract(index.files.map(\.stored))
+        }
+        for stored in candidates {
+            if let file = url(ofStored: stored) { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
+    // MARK: - Copying
+
+    /// Copies in pieces and returns the checksum of what was written.
+    static func copy(_ source: URL, to destination: URL) throws -> (size: Int64, sha256: String) {
+        let input: FileHandle
+        do { input = try FileHandle(forReadingFrom: source) } catch { throw BackupSourceError(underlying: error) }
+        defer { try? input.close() }
+        try? FileManager.default.removeItem(at: destination)
+        try Data().write(to: destination)
+        let output = try FileHandle(forWritingTo: destination)
+        defer { try? output.close() }
+        var hasher = SHA256(), size: Int64 = 0
+        while true {
+            try Task.checkCancellation()
+            let count = try autoreleasepool {
+                let data: Data
+                do { data = try input.read(upToCount: 1 << 20) ?? Data() } catch { throw BackupSourceError(underlying: error) }
+                hasher.update(data: data)
+                try output.write(contentsOf: data)
+                return data.count
+            }
+            guard count > 0 else { break }
+            size += Int64(count)
+        }
+        // A drive can be unplugged right after the backup says that it's done.
+        try output.synchronize()
+        return (size, Self.hex(hasher.finalize()))
+    }
+
+    static func checksum(of url: URL) throws -> String {
+        let input = try FileHandle(forReadingFrom: url)
+        defer { try? input.close() }
+        var hasher = SHA256()
+        while try autoreleasepool(invoking: {
+            let data = try input.read(upToCount: 1 << 20) ?? Data()
+            hasher.update(data: data)
+            return !data.isEmpty
+        }) { try Task.checkCancellation() }
+        return Self.hex(hasher.finalize())
+    }
+
+    private static func hex(_ digest: SHA256.Digest) -> String {
+        digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }()
+
+    private static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return decoder
+    }()
+}
+
+/// The library file couldn't be read, as opposed to a problem with the backup location.
+struct BackupSourceError: Error {
+    let underlying: any Error
+}
+
+/// How backups see the library's iCloud files. Tests replace it.
+struct LibraryFileAccess: Sendable {
+    var state: @Sendable (URL) -> DownloadState
+    var download: @Sendable (URL) -> Void
+    /// Makes a file online-only again.
+    var evict: @Sendable (URL) -> Void
+    var pollInterval: Duration = .milliseconds(500)
+    /// How long to wait for a file before leaving it out, given its size when known.
+    var patience: @Sendable (Int64?) -> Duration = { size in
+        .seconds(size.map { 60 + Double($0) / 250_000 } ?? 180)
+    }
+
+    static func library(isUsingiCloud: Bool) -> LibraryFileAccess {
+        LibraryFileAccess(
+            state: { ICloudFile.downloadState(of: $0, isUsingiCloud: isUsingiCloud) },
+            download: { DownloadRequester.shared.requestDownload(for: $0) },
+            evict: { try? FileManager.default.evictUbiquitousItem(at: $0) }
+        )
+    }
+
+    /// Returns false when the file didn't arrive.
+    func waitForDownload(_ url: URL) async throws -> Bool {
+        let deadline = ContinuousClock.now + patience(BackupFolder.size(of: url))
+        download(url)
+        while state(url) == .downloading {
+            guard ContinuousClock.now < deadline else { return false }
+            try await Task.sleep(for: pollInterval)
+            download(url)
+        }
+        return state(url) == .downloaded
+    }
+}

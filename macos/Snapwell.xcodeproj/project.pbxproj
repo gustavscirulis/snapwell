@@ -7,6 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1312A2D1E9C586740A612800 /* LibraryBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 498CB4EC6EB33BF27DB70B59 /* LibraryBackupTests.swift */; };
+		8C548E5DEB9FCED828CCFF0B /* LibraryBackupLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7DD01CFC758227850FD0152 /* LibraryBackupLibrary.swift */; };
+		FD524F9AD6D277D3763D49ED /* BackupFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 098632ACCC6F566602E1F8F1 /* BackupFolder.swift */; };
+		7B2A5B133F0D89089C50E3D5 /* LibraryBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA50D09FCB770D4ECD2A8CF8 /* LibraryBackup.swift */; };
+		0B59BB21C518FA5469A68233 /* LibraryRestore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD6B9B82AB663A762538BA35 /* LibraryRestore.swift */; };
+		8C1EB5DDD3BF987A3CAE2B6E /* LibraryBackupController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C879425ED0E6DACFF170E2D8 /* LibraryBackupController.swift */; };
+		19577F4B4165DE62A49E9177 /* LibraryBackupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2B78E9E14FE7ED110C13CBE /* LibraryBackupViews.swift */; };
 		017D224939BF1C49439BABD5 /* iCloudDownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A6DF0F95690114554EABB8F /* iCloudDownloadManager.swift */; };
 		02B35548858536AF61D12474 /* GIFPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF801679A7BC850F5BAB16C5 /* GIFPlayback.swift */; };
 		03EEC1B4224BE0738B7AD2E3 /* GeneralSettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91A46F377914E5568D490D0E /* GeneralSettingsTab.swift */; };
@@ -214,6 +221,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		498CB4EC6EB33BF27DB70B59 /* LibraryBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBackupTests.swift; sourceTree = "<group>"; };
+		B7DD01CFC758227850FD0152 /* LibraryBackupLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBackupLibrary.swift; sourceTree = "<group>"; };
+		098632ACCC6F566602E1F8F1 /* BackupFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFolder.swift; sourceTree = "<group>"; };
+		BA50D09FCB770D4ECD2A8CF8 /* LibraryBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBackup.swift; sourceTree = "<group>"; };
+		AD6B9B82AB663A762538BA35 /* LibraryRestore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryRestore.swift; sourceTree = "<group>"; };
+		C879425ED0E6DACFF170E2D8 /* LibraryBackupController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBackupController.swift; sourceTree = "<group>"; };
+		A2B78E9E14FE7ED110C13CBE /* LibraryBackupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBackupViews.swift; sourceTree = "<group>"; };
 		022B0663C2AE4FA4E7A4B03A /* SidecarWriteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidecarWriteService.swift; sourceTree = "<group>"; };
 		02C0BF1B9D332485EFBF3B48 /* SpaceSymbolCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceSymbolCatalog.swift; sourceTree = "<group>"; };
 		04691EE917E1FF08178F89E3 /* VideoPreviewManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPreviewManager.swift; sourceTree = "<group>"; };
@@ -484,6 +498,7 @@
 				EFBBF7263CF1EFC629542400 /* ModelDiscoveryService.swift */,
 				3293AF2FF05A0660C95657DD /* OllamaClient.swift */,
 				F47A48B4FF6D5D72C1011071 /* SpaceCanvasLibrary.swift */,
+				B7DD01CFC758227850FD0152 /* LibraryBackupLibrary.swift */,
 				0E0B14B50F0EC6D671E7175C /* SpaceIconSuggestionCoordinator.swift */,
 				B3C7D6BDE64499A922C65B66 /* SpaceIconSuggestionService.swift */,
 				2A866EB28232DDBA8FF6E305 /* SyncWatcher.swift */,
@@ -506,6 +521,7 @@
 				6FB7F4BA31AD0CBBD12DE4EB /* PersistenceIntegrationTests.swift */,
 				38E02427AF0D4BD0A449F910 /* SharedSidecarTests.swift */,
 				9313BC2A5C91A3C2A5143F08 /* ShareStagingTests.swift */,
+				498CB4EC6EB33BF27DB70B59 /* LibraryBackupTests.swift */,
 			);
 			name = Compatibility;
 			path = ../Tests/Compatibility;
@@ -554,6 +570,7 @@
 		5445B314DB3FD798CA643E91 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				89D5FEC6390EF53D89BA0D21 /* Backup */,
 				AAE3C71672121C2397F9F81F /* Canvas */,
 				CA25D7D32A9BA87F9F6A43FE /* Sync */,
 				978CE35B28AF730AA311FCB3 /* AnalysisRecovery.swift */,
@@ -714,6 +731,18 @@
 				3D54F8BD9E439D16F2B4B13F /* ContentView.swift */,
 			);
 			path = ContentView;
+			sourceTree = "<group>";
+		};
+		89D5FEC6390EF53D89BA0D21 /* Backup */ = {
+			isa = PBXGroup;
+			children = (
+				098632ACCC6F566602E1F8F1 /* BackupFolder.swift */,
+				BA50D09FCB770D4ECD2A8CF8 /* LibraryBackup.swift */,
+				AD6B9B82AB663A762538BA35 /* LibraryRestore.swift */,
+				C879425ED0E6DACFF170E2D8 /* LibraryBackupController.swift */,
+				A2B78E9E14FE7ED110C13CBE /* LibraryBackupViews.swift */,
+			);
+			path = Backup;
 			sourceTree = "<group>";
 		};
 		AAE3C71672121C2397F9F81F /* Canvas */ = {
@@ -975,6 +1004,11 @@
 				3CF27049BE3812652E7B02B9 /* LibraryBridgeServer.swift in Sources */,
 				6165EEA051915B487855EE1C /* LibraryBridgeService.swift in Sources */,
 				766CB36A78575C255D299571 /* LibraryDownloadSettings.swift in Sources */,
+				FD524F9AD6D277D3763D49ED /* BackupFolder.swift in Sources */,
+				7B2A5B133F0D89089C50E3D5 /* LibraryBackup.swift in Sources */,
+				0B59BB21C518FA5469A68233 /* LibraryRestore.swift in Sources */,
+				8C1EB5DDD3BF987A3CAE2B6E /* LibraryBackupController.swift in Sources */,
+				19577F4B4165DE62A49E9177 /* LibraryBackupViews.swift in Sources */,
 				178362F9751AC1E51CA5B3AC /* LibraryShufflePreferences.swift in Sources */,
 				142177D5A2A11F4BD39BDC66 /* LibraryShuffleToggle.swift in Sources */,
 				51A17E5EC710B00000000001 /* SimilarItemsSection.swift in Sources */,
@@ -1005,6 +1039,7 @@
 				ACBD0272DEEEBBDD7011828C /* SpaceCanvasLayout.swift in Sources */,
 				62DD991BB497279275110F21 /* SpaceCanvasStore.swift in Sources */,
 				52562EC8798C1E619A899CE3 /* SpaceCanvasLibrary.swift in Sources */,
+				8C548E5DEB9FCED828CCFF0B /* LibraryBackupLibrary.swift in Sources */,
 				2F79E8C32BBD3CDC6A693B9C /* CanvasScrollReader.swift in Sources */,
 				9AD7DA9D03DF24D611BDE9BC /* CanvasInteraction.swift in Sources */,
 				B09996897A0A3591725203AF /* CanvasCamera.swift in Sources */,
@@ -1096,6 +1131,7 @@
 				933DA07E1BAEACF7F6729C01 /* PersistenceIntegrationTests.swift in Sources */,
 				DE7EC204E9A329E5FD5871FF /* SearchIndexServiceTests.swift in Sources */,
 				DFDD0468DFE666B58FCE1777 /* ShareStagingTests.swift in Sources */,
+				1312A2D1E9C586740A612800 /* LibraryBackupTests.swift in Sources */,
 				AF79883CA6AEB1589AD87A99 /* SharedSidecarTests.swift in Sources */,
 				E239F77DF123F26347EEE0CB /* SidecarCodableTests.swift in Sources */,
 				FC3BD974ABE5EEE5B90B8DB7 /* SpaceGuidanceResolverTests.swift in Sources */,

@@ -136,6 +136,9 @@ struct MainView: View {
         .sheet(isPresented: $appState.showFilesPicker) {
             DocumentPickerWrapper(onItemsPicked: handlePickedMedia, onPreparing: updatePickerProgress)
         }
+        .sheet(isPresented: $appState.isRestoringBackup) {
+            RestoreBackupView(controller: .shared)
+        }
         .sheet(isPresented: $appState.showAISettings) {
             AISettingsView()
                 .environment(appState)
@@ -261,6 +264,9 @@ struct MainView: View {
         .onChange(of: fileSystem.migrationCount) { _, _ in
             Task { await loadContent() }
         }
+        .onChange(of: LibraryBackupController.shared.restoreCount) { _, _ in
+            Task { await loadContent() }
+        }
         .onChange(of: keepThumbnailsLocal) { _, _ in
             Task { await loadContent() }
         }
@@ -289,7 +295,8 @@ struct MainView: View {
                     ErrorStateView(
                         title: "Snapwell can’t access your library",
                         message: "Check that your Snapwell folder is available in Files, then try again.",
-                        retry: loadContent
+                        retry: loadContent,
+                        restore: { appState.isRestoringBackup = true }
                     )
                 }
             } else {

@@ -113,6 +113,7 @@ struct ErrorStateView: View {
     let title: String
     let message: String
     let retry: () async -> Void
+    var restore: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 16) {
@@ -138,6 +139,13 @@ struct ErrorStateView: View {
             .padding(.vertical, 8)
             .background(Color.snapMuted)
             .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            if let restore {
+                Button("Restore from Backup…", action: restore)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.snapMutedForeground)
+                    .frame(minHeight: 44)
+            }
         }
         .padding()
     }

@@ -106,6 +106,8 @@ final class AppState {
     var shareItem: URL?
     var activeNudge: Nudge?
     var showAISettings = false
+    /// Restoring from the screen that says the library is missing. Settings has its own sheet.
+    var isRestoringBackup = false
     var opensAISettingsAfterNudge = false
 
     func dismissAPIKeyNudgeIfConfigured(isConfigured: Bool) {

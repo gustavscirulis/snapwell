@@ -7,6 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		511FDF735D449B0217D808F9 /* LibraryBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4180E3B3FC3FA0F5A8AAA981 /* LibraryBackupTests.swift */; };
+		752AE2BB562C6628E013054A /* LibraryBackupLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA239777AA2C28199A778622 /* LibraryBackupLibrary.swift */; };
+		973DC086EB6FABC9F8612086 /* LibraryBackupViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 613A944E00919120CC12D16C /* LibraryBackupViews.swift */; };
+		61D0C93B12F21B0B67A003A5 /* LibraryBackupController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DCFC285FB19274AF746C48C /* LibraryBackupController.swift */; };
+		260206C1D58BD783697B19F1 /* LibraryRestore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99C0DBB39A50D8E662302CD0 /* LibraryRestore.swift */; };
+		8C222B1F154844A27CE85682 /* LibraryBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 985DD59BB5ED4579023E9079 /* LibraryBackup.swift */; };
+		73D7903EAB29CFF0155BA5DB /* BackupFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35230E5C4E7D0A1FC0D6F83A /* BackupFolder.swift */; };
 		812A579F434C4546A932F09B /* EmbeddedVideoMetadataBackfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F09C /* EmbeddedVideoMetadataBackfill.swift */; };
 		812A579F434C4546A932F099 /* embedded-quicktime.mov in Resources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F09A /* embedded-quicktime.mov */; };
 		812A579F434C4546A932F097 /* embedded-keyed.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 812A579F434C4546A932F098 /* embedded-keyed.mp4 */; };
@@ -171,6 +178,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		4180E3B3FC3FA0F5A8AAA981 /* LibraryBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Tests/Compatibility/LibraryBackupTests.swift"; sourceTree = SOURCE_ROOT; };
+		CA239777AA2C28199A778622 /* LibraryBackupLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBackupLibrary.swift; sourceTree = "<group>"; };
+		613A944E00919120CC12D16C /* LibraryBackupViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/Backup/LibraryBackupViews.swift"; sourceTree = SOURCE_ROOT; };
+		6DCFC285FB19274AF746C48C /* LibraryBackupController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/Backup/LibraryBackupController.swift"; sourceTree = SOURCE_ROOT; };
+		99C0DBB39A50D8E662302CD0 /* LibraryRestore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/Backup/LibraryRestore.swift"; sourceTree = SOURCE_ROOT; };
+		985DD59BB5ED4579023E9079 /* LibraryBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/Backup/LibraryBackup.swift"; sourceTree = SOURCE_ROOT; };
+		35230E5C4E7D0A1FC0D6F83A /* BackupFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/Backup/BackupFolder.swift"; sourceTree = SOURCE_ROOT; };
 		812A579F434C4546A932F09C /* EmbeddedVideoMetadataBackfill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/EmbeddedVideoMetadataBackfill.swift"; sourceTree = SOURCE_ROOT; };
 		812A579F434C4546A932F09A /* embedded-quicktime.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "../Tests/Fixtures/embedded-quicktime.mov"; sourceTree = SOURCE_ROOT; };
 		812A579F434C4546A932F098 /* embedded-keyed.mp4 */ = {isa = PBXFileReference; lastKnownFileType = video.mpeg4; path = "../Tests/Fixtures/embedded-keyed.mp4"; sourceTree = SOURCE_ROOT; };
@@ -415,11 +429,17 @@
 				CCCE124AE66E44C1A8034405 /* GridColumnPreferencesTests.swift */,
 				3B358F3CE981491C9A9E6988 /* GridColumnChooser.swift */,
 				4D5F16FFE8F75ADEA0CA9858 /* LibraryDownloadSettings.swift */,
+				613A944E00919120CC12D16C /* LibraryBackupViews.swift */,
+				6DCFC285FB19274AF746C48C /* LibraryBackupController.swift */,
+				99C0DBB39A50D8E662302CD0 /* LibraryRestore.swift */,
+				985DD59BB5ED4579023E9079 /* LibraryBackup.swift */,
+				35230E5C4E7D0A1FC0D6F83A /* BackupFolder.swift */,
 				6ED452A29B884883A45B60E7 /* GIFPlayback.swift */,
 				5875091A20D24EAD9201493B /* GridColumnPreferences.swift */,
 				A90000000000000000000001 /* LocalMigrationIntegrationTests.swift */,
 				F5FB92466008EB2B566A499B /* ShareHandoffIntegrationTests.swift */,
 				4EA52B37A49624485F6A2C2F /* ShareStagingTests.swift */,
+				4180E3B3FC3FA0F5A8AAA981 /* LibraryBackupTests.swift */,
 				A1D175704165CC7EE976FA89 /* PersistenceIntegrationTests.swift */,
 				DEDCC77AD507D69BE7C4466F /* CloudProviderHTTPTests.swift */,
 				812A579F434C4546A932F092 /* EmbeddedVideoMetadata.swift */,
@@ -535,6 +555,7 @@
 				B100000025 /* ShareImportService.swift */,
 				FC24EBA6AD6068C4ADA26030 /* SyncService.swift */,
 				69D7FFC8A6B4DB941F0F5C21 /* SpaceCanvasLibrary.swift */,
+				CA239777AA2C28199A778622 /* LibraryBackupLibrary.swift */,
 				B100000008 /* ThumbnailCache.swift */,
 				B100000031 /* ImageImportService.swift */,
 				B100000033 /* MediaDeleteService.swift */,
@@ -803,6 +824,7 @@
 				A90000000000000000000002 /* LocalMigrationIntegrationTests.swift in Sources */,
 				9D2C4594C2F90E87240AF564 /* ShareHandoffIntegrationTests.swift in Sources */,
 				8CC1DA5D2EB161CF45A1E211 /* ShareStagingTests.swift in Sources */,
+				511FDF735D449B0217D808F9 /* LibraryBackupTests.swift in Sources */,
 				3B0B5DE73713816DFB4A7C24 /* PersistenceIntegrationTests.swift in Sources */,
 				5046121C3F16993EBB7660FF /* CloudProviderHTTPTests.swift in Sources */,
 				812A579F434C4546A932F093 /* EmbeddedVideoMetadataTests.swift in Sources */,
@@ -856,6 +878,11 @@
 				573F54369E0144379E17765B /* LibraryShufflePreferences.swift in Sources */,
 				10F28BDD50DB4FC8B5375B4F /* GridColumnChooser.swift in Sources */,
 				766CB36A78575C255D299571 /* LibraryDownloadSettings.swift in Sources */,
+				973DC086EB6FABC9F8612086 /* LibraryBackupViews.swift in Sources */,
+				61D0C93B12F21B0B67A003A5 /* LibraryBackupController.swift in Sources */,
+				260206C1D58BD783697B19F1 /* LibraryRestore.swift in Sources */,
+				8C222B1F154844A27CE85682 /* LibraryBackup.swift in Sources */,
+				73D7903EAB29CFF0155BA5DB /* BackupFolder.swift in Sources */,
 				C29F1BF114AA41F9988C8B2D /* GIFPlayback.swift in Sources */,
 				533B86F8A8B549F88D71480E /* GridColumnPreferences.swift in Sources */,
 				812A579F434C4546A932F090 /* EmbeddedVideoMetadata.swift in Sources */,
@@ -880,6 +907,7 @@
 				A100000052 /* SpaceCardView.swift in Sources */,
 				A100000053 /* SpaceDetailView.swift in Sources */,
 				33B3B74565EB6683A5D252D3 /* SpaceCanvasLibrary.swift in Sources */,
+				752AE2BB562C6628E013054A /* LibraryBackupLibrary.swift in Sources */,
 				7BFEA2D5A603195CAF2CFC31 /* CanvasTouchView.swift in Sources */,
 				ED07281EF0A0368DB3400610 /* CanvasCardView.swift in Sources */,
 				37930BA9319F68ECC88FE117 /* SpaceCanvasView.swift in Sources */,

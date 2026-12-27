@@ -108,6 +108,7 @@ struct SnapwellApp: App {
                         AIProvider.initializeDefaultIfNeeded()
                         KeySyncService.syncToiCloud()
                     }
+                    .task { LibraryBackupController.shared.startAutomaticBackups() }
             } else {
                 LibraryUnavailableView()
                     .environment(availability)
