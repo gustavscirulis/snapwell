@@ -83,7 +83,6 @@ struct ImageCommentPins: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(macOS)
-    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @State private var hoveredID: String?
     #endif
     @State private var hasAppeared = false
@@ -139,10 +138,10 @@ struct ImageCommentPins: View {
         )
     }
 
-    /// On the Mac, a pin stays out of the way until the pointer comes near.
-    private func isShown(_ comment: ImageComment) -> Bool {
+    /// On the Mac, a pin is see-through until the pointer comes near.
+    private func isSolid(_ comment: ImageComment) -> Bool {
         #if os(macOS)
-        isVoiceOverOn || session.isPlacing || session.activeID == comment.id
+        session.isPlacing || session.activeID == comment.id
             || session.nearbyIDs.contains(comment.id) || hoveredID == comment.id
         #else
         true
@@ -163,7 +162,7 @@ struct ImageCommentPins: View {
 
     private func pin(_ comment: ImageComment) -> some View {
         let isActive = session.activeID == comment.id
-        let isShown = isShown(comment)
+        let isSolid = isSolid(comment)
         let radius = CommentMetrics.pin / 2
         let shape = UnevenRoundedRectangle(
             topLeadingRadius: radius, bottomLeadingRadius: 2, bottomTrailingRadius: radius, topTrailingRadius: radius
@@ -189,8 +188,8 @@ struct ImageCommentPins: View {
             if isInside { hoveredID = comment.id } else if hoveredID == comment.id { hoveredID = nil }
         }
         #endif
-        .opacity(isShown ? 1 : 0)
-        .animation(.easeOut(duration: 0.2), value: isShown)
+        .opacity(isSolid ? 1 : 0.4)
+        .animation(.easeOut(duration: 0.2), value: isSolid)
         .accessibilityLabel(comment.text.isEmpty ? "New comment" : "Comment: \(comment.text)")
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityIdentifier("comment-pin")
