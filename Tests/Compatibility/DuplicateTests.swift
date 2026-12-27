@@ -70,6 +70,26 @@ struct DuplicateTests {
         #expect(DuplicateMatcher.match(part, original)?.part == .first)
     }
 
+    @Test("A border or a label on top still matches")
+    func bordersAndLabels() throws {
+        let dark = GrayImage(width: 480, height: 360, pixels: picture(9).pixels.map { $0 * 0.25 })
+        var bordered = [Float](repeating: 255, count: 566 * 446)
+        for y in 0..<360 { for x in 0..<480 { bordered[(y + 43) * 566 + x + 43] = dark.pixels[y * 480 + x] } }
+        let match = try #require(DuplicateMatcher.match(GrayImage(width: 566, height: 446, pixels: bordered), dark))
+        #expect(match.part == .second)
+        #expect(abs(match.area.width - 480.0 / 566) < 0.03)
+
+        let original = picture(8)
+        var labelled = original.pixels
+        for y in 270..<316 { for x in 48..<288 { labelled[y * 480 + x] = y % 14 < 5 && x > 60 ? 10 : 255 } }
+        #expect(DuplicateMatcher.match(original, GrayImage(width: 480, height: 360, pixels: labelled))?.part == .neither)
+
+        // A change this large makes it another picture.
+        var half = original.pixels
+        half.replaceSubrange(0..<(480 * 180), with: picture(12).pixels[0..<(480 * 180)])
+        #expect(DuplicateMatcher.match(original, GrayImage(width: 480, height: 360, pixels: half))?.part != .neither)
+    }
+
     @Test("Different pictures and plain areas don't match")
     func different() {
         #expect(DuplicateMatcher.match(picture(1), picture(2)) == nil)

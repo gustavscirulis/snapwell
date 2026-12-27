@@ -109,7 +109,8 @@ apps yet.
   the background, and keeps the results in Caches. Files with the same size are also compared by content. It never
   starts a download, so an online-only original can still match by its thumbnail, but not as an exact copy.
 - `DuplicateMatcher` slides one thumbnail over the other at many sizes, then compares the detail where it fits
-  best. The same subject, style or layout isn't enough. Its limits come from trials with altered pictures.
+  best. The same subject, style or layout isn't enough, but one small edited area, such as a label, is allowed.
+  Its limits come from trials with altered pictures and a real library.
 - Images, GIFs and videos are never mixed. Videos must also have the same length. An item hidden from All Media
   is only grouped with items of the same hidden Space, so that keeping one never hides or reveals anything.
 - `DuplicateRemoval` first gives the kept version the Spaces and link of the others, and then moves those to the

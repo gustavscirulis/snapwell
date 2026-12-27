@@ -66,6 +66,20 @@ struct GrayImage: Sendable {
             width: max(8, Int((Double(width) * scale).rounded())), height: max(8, Int((Double(height) * scale).rounded())))
     }
 
+    /// Without a strip along every edge.
+    func trimmed(by share: Double) -> GrayImage {
+        let left = Int((Double(width) * share).rounded()), top = Int((Double(height) * share).rounded())
+        let newWidth = width - 2 * left, newHeight = height - 2 * top
+        guard newWidth >= 8, newHeight >= 8 else { return self }
+        var result: [Float] = []
+        result.reserveCapacity(newWidth * newHeight)
+        for row in top..<(top + newHeight) {
+            let start = row * width + left
+            result += pixels[start..<(start + newWidth)]
+        }
+        return GrayImage(width: newWidth, height: newHeight, pixels: result)
+    }
+
     /// Each pixel becomes the mean of the square around it.
     func averaged(over size: Int) -> [Float] { Self.averaged(pixels, width: width, height: height, over: size) }
 
@@ -114,6 +128,11 @@ enum DuplicateMatcher {
     static let minimumDetail: Float = 0.8
     /// How much of the detail must be in both, so two screens with the same layout don't match.
     static let minimumShared: Float = 0.87
+    /// Such as a label or a watermark. Everything around it must then be nearly the same.
+    static let largestEdit = 0.25
+    /// A crop isn't placed to the pixel, and a strong edge beside it, such as a white border around a dark picture,
+    /// would then spoil the comparison. So the outermost strip is left out.
+    private static let trim = 0.05
 
     static func match(_ first: GrayImage, _ second: GrayImage) -> DuplicateMatch? {
         let whole = Placement(x: 0, y: 0, width: 1, height: 1)
@@ -126,9 +145,10 @@ enum DuplicateMatcher {
         }
         var best: (result: Comparison.Result, partIsFirst: Bool)?
         for (wide, part, partIsFirst) in [(first, second, false), (second, first, true)] {
-            for candidate in placements(of: part, in: wide) {
+            let inner = part.trimmed(by: trim)
+            for candidate in placements(of: inner, in: wide) {
                 if Task.isCancelled { return nil }
-                var comparison = Comparison(wide: wide, part: part, at: candidate)
+                var comparison = Comparison(wide: wide, part: inner, at: candidate)
                 guard let rough = comparison.roughlyAligned(from: candidate) else { continue }
                 let result = comparison.refined(from: rough)
                 guard result.isMatch, result.detail > best?.result.detail ?? 0 else { continue }
@@ -136,7 +156,7 @@ enum DuplicateMatcher {
                 if result.detail > 0.93, result.shared > 0.95 { break }
             }
         }
-        return best.map { describe($0.result.placement, partIsFirst: $0.partIsFirst) }
+        return best.map { describe($0.result.placement.expanded(from: trim), partIsFirst: $0.partIsFirst) }
     }
 
     private static func describe(_ placement: Placement, partIsFirst: Bool) -> DuplicateMatch {
@@ -150,6 +170,13 @@ enum DuplicateMatcher {
     fileprivate struct Placement {
         var x, y, width, height: Double
         var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+
+        /// The placement of the whole part, from that of its trimmed copy.
+        func expanded(from trim: Double) -> Placement {
+            let fullWidth = width / (1 - 2 * trim), fullHeight = height / (1 - 2 * trim)
+            return Placement(
+                x: x - fullWidth * trim, y: y - fullHeight * trim, width: fullWidth, height: fullHeight)
+        }
 
         func isNear(_ other: Placement) -> Bool {
             abs(width - other.width) / width <= 0.09
@@ -256,7 +283,8 @@ enum DuplicateMatcher {
             let placement: Placement
             let detail: Float
             let shared: Float
-            var isMatch: Bool { detail >= minimumDetail && shared >= minimumShared }
+            let isEdited: Bool
+            var isMatch: Bool { isEdited || (detail >= minimumDetail && shared >= minimumShared) }
         }
 
         private let wide: GrayImage
@@ -277,9 +305,14 @@ enum DuplicateMatcher {
 
         mutating func refined(from placement: Placement) -> Result {
             let result = improve(placement, steps: [0.01, 0.005, 0.0025], smoothing: 1, surroundings: 9)
+            let pixels = sample(result.placement)
+            let compared = agreement(pixels, part.pixels)
+            let detailed = compared.count(where: { $0 != .plain })
+            let same = compared.count(where: { $0 == .same })
+            let shared = detailed > 0 ? Float(same) / Float(detailed) : 0
             return Result(
-                placement: result.placement, detail: result.score,
-                shared: sharedDetail(sample(result.placement), part.pixels))
+                placement: result.placement, detail: result.score, shared: shared,
+                isEdited: differsInOnePlace(pixels, compared))
         }
 
         /// Moves and resizes a placement in ever smaller steps for as long as the match gets better.
@@ -360,23 +393,68 @@ enum DuplicateMatcher {
             return vDSP.dot(a, b) / ((vDSP.sumOfSquares(a) * vDSP.sumOfSquares(b)).squareRoot() + 0.001)
         }
 
-        /// The share of the places with detail where both images have the same detail.
-        private func sharedDetail(_ first: [Float], _ second: [Float]) -> Float {
+        private enum Agreement { case plain, same, different }
+
+        /// Whether both images have the same detail around each pixel.
+        private func agreement(_ first: [Float], _ second: [Float]) -> [Agreement] {
             let size = 9
             let firstMean = averaged(first, over: size), secondMean = averaged(second, over: size)
             let firstSquares = averaged(vDSP.square(first), over: size)
             let secondSquares = averaged(vDSP.square(second), over: size)
             let products = averaged(vDSP.multiply(first, second), over: size)
-            var detailed: Float = 0, shared: Float = 0
-            for index in first.indices {
+            return first.indices.map { index in
                 let a = firstSquares[index] - firstMean[index] * firstMean[index]
                 let b = secondSquares[index] - secondMean[index] * secondMean[index]
-                guard max(a, b) > 25 else { continue }
-                detailed += 1
+                guard max(a, b) > 25 else { return .plain }
                 let covariance = products[index] - firstMean[index] * secondMean[index]
-                if covariance / max(a * b, 0.001).squareRoot() > 0.5 { shared += 1 }
+                return covariance / max(a * b, 0.001).squareRoot() > 0.5 ? .same : .different
             }
-            return detailed > 0 ? shared / detailed : 0
+        }
+
+        /// Whether the images are the same except in one small area. Two screens of an app usually differ in several.
+        private func differsInOnePlace(_ pixels: [Float], _ agreement: [Agreement]) -> Bool {
+            let tile = 8
+            var left = Int.max, top = Int.max, right = 0, bottom = 0, sameTiles = 0
+            for y in stride(from: 0, to: part.height, by: tile) {
+                for x in stride(from: 0, to: part.width, by: tile) {
+                    var same = 0, detailed = 0
+                    for row in y..<min(y + tile, part.height) {
+                        for column in x..<min(x + tile, part.width) {
+                            let value = agreement[row * part.width + column]
+                            if value != .plain { detailed += 1 }
+                            if value == .same { same += 1 }
+                        }
+                    }
+                    guard detailed >= tile else { continue }
+                    if same * 10 >= detailed * 7 {
+                        sameTiles += 1
+                    } else {
+                        (left, top) = (min(left, x), min(top, y))
+                        (right, bottom) = (max(right, min(x + tile, part.width)), max(bottom, min(y + tile, part.height)))
+                    }
+                }
+            }
+            guard right > 0, sameTiles >= 12 else { return false }
+            let edit = Double((right - left) * (bottom - top)) / Double(part.width * part.height)
+            guard edit <= largestEdit else { return false }
+
+            // The averages below reach a little into the edited area.
+            let columns = (left - 5)..<(right + 5), rows = (top - 5)..<(bottom + 5)
+            let first = vDSP.subtract(pixels, averaged(pixels, over: 9))
+            let second = vDSP.subtract(part.pixels, averaged(part.pixels, over: 9))
+            var firstRest: [Float] = [], secondRest: [Float] = []
+            var same = 0, detailed = 0
+            for row in 0..<part.height {
+                for column in 0..<part.width where !(rows.contains(row) && columns.contains(column)) {
+                    let index = row * part.width + column
+                    firstRest.append(first[index])
+                    secondRest.append(second[index])
+                    if agreement[index] != .plain { detailed += 1 }
+                    if agreement[index] == .same { same += 1 }
+                }
+            }
+            guard detailed > 0, !firstRest.isEmpty else { return false }
+            return Double(same) >= Double(detailed) * 0.95 && correlation(firstRest, secondRest) >= 0.9
         }
     }
 }
