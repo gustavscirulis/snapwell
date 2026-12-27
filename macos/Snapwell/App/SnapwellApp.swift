@@ -351,6 +351,7 @@ extension Notification.Name {
     static let undo = Notification.Name("undo")
     static let redo = Notification.Name("redo")
     static let apiKeySaved = Notification.Name("apiKeySaved")
+    static let restoreBackup = Notification.Name("restoreBackup")
     static let importElectronLibrary = Notification.Name("importElectronLibrary")
     static let willResetAllData = Notification.Name("willResetAllData")
     static let switchToSpaceByIndex = Notification.Name("switchToSpaceByIndex")

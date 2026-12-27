@@ -173,7 +173,7 @@ final class LibraryBackupController {
             )
             do {
                 setLastBackup(try await backup.run { progress in
-                    Task { @MainActor [weak self] in self?.show(progress) }
+                    Task { @MainActor in self.show(progress) }
                 })
             } catch is CancellationError {
             } catch LibraryBackupError.emptyLibrary where isAutomatic {
@@ -307,7 +307,7 @@ final class LibraryBackupController {
         return try await restorer.restore(
             plan, itemIDs: itemIDs, spaceIDs: spaceIDs, includesDetails: includesDetails
         ) { progress in
-            Task { @MainActor [weak self] in self?.show(progress) }
+            Task { @MainActor in self.show(progress) }
         }
     }
 }

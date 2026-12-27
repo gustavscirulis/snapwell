@@ -19,26 +19,25 @@ struct LibraryBackupSettings: View {
                 }
                 Section {
                     LabeledContent("Location") {
-                        #if os(macOS)
                         HStack {
                             Text(controller.locationName ?? "").foregroundStyle(.secondary)
-                            Button("Change…") { isChoosingLocation = true }
-                                .disabled(controller.isBusy)
+                            #if os(macOS)
+                            changeButton
+                            #endif
                         }
-                        #else
-                        Button(controller.locationName ?? "") { isChoosingLocation = true }
-                            .disabled(controller.isBusy)
-                            .accessibilityHint("Changes the location")
-                        #endif
                     }
-                    #if os(macOS)
+                    #if os(iOS)
+                    changeButton
+                    #else
                     Toggle("Back up every day", isOn: $controller.isAutomatic)
                     #endif
                 } footer: {
                     if controller.isLocationInICloud {
                         footer("This folder is in iCloud. Choose a drive for a backup that doesn’t depend on it.")
                     } else {
+                        #if os(macOS)
                         footer(contents)
+                        #endif
                     }
                 }
             } else {
@@ -85,9 +84,22 @@ struct LibraryBackupSettings: View {
 
     private func footer(_ text: LocalizedStringKey) -> some View {
         Text(text)
+            #if os(macOS)
+            // iOS already dims footers.
             .font(.caption)
             .foregroundStyle(.secondary)
+            #endif
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var changeButton: some View {
+        #if os(macOS)
+        let title: LocalizedStringKey = "Change…"
+        #else
+        let title: LocalizedStringKey = "Change Location…"
+        #endif
+        return Button(title) { isChoosingLocation = true }
+            .disabled(controller.isBusy)
     }
 
     private func errorText(_ message: String) -> some View {
@@ -238,7 +250,12 @@ struct RestoreBackupView: View {
                     .pickerStyle(.inline)
                     Button("Other Folder…") { isChoosingFolder = true }
                 } label: {
-                    Text(source.backups.first { $0.id == backupID }.map { BackupDate.text($0.createdAt) } ?? "")
+                    HStack(spacing: 4) {
+                        Text(source.backups.first { $0.id == backupID }.map { BackupDate.text($0.createdAt) } ?? "")
+                        #if os(iOS)
+                        Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                        #endif
+                    }
                 }
                 .fixedSize()
                 .disabled(restoring != nil)
@@ -366,8 +383,24 @@ struct RestoreBackupView: View {
         return "\(parts.joined(separator: " and ")) \(isOne ? "isn’t" : "aren’t") in your library."
     }
 
+    /// In two rows when large text doesn't fit in one.
     private var actions: some View {
-        HStack {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                selectionActions
+                Spacer()
+                mainActions
+            }
+            VStack(spacing: 12) {
+                selectionActions
+                mainActions
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var selectionActions: some View {
+        Group {
             if case .restoring(let progress) = controller.activity {
                 ProgressView(value: Double(progress.completed), total: Double(max(progress.total, 1)))
                     .frame(maxWidth: 200)
@@ -375,21 +408,27 @@ struct RestoreBackupView: View {
                 Button(itemIDs.count == plan.items.count ? "Deselect All" : "Select All") {
                     itemIDs = itemIDs.count == plan.items.count ? [] : Set(plan.items.map(\.id))
                 }
+                .fixedSize()
             }
-            Spacer()
-            if result != nil {
+        }
+    }
+
+    private var mainActions: some View {
+        HStack {
+            if result != nil || (plan?.isEmpty == true && message == nil) {
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .modifier(MainActionStyle())
             } else {
                 Button(restoring == nil ? "Cancel" : "Stop", role: .cancel) {
                     if let restoring { restoring.cancel() } else { dismiss() }
                 }
                 .keyboardShortcut(.cancelAction)
+                .fixedSize()
                 if let plan, !plan.isEmpty, message == nil {
                     Button(itemIDs.isEmpty ? "Restore" : "Restore \(BackupDate.count(itemIDs.count, "Item"))") { restore(plan) }
                         .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
+                        .modifier(MainActionStyle())
                         .disabled(restoring != nil || !hasSelection(plan))
                 }
             }
@@ -454,6 +493,21 @@ struct RestoreBackupView: View {
     }
 }
 
+private struct MainActionStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        // The app's tint is white in dark mode, and so is the label by default.
+        content
+            .buttonStyle(.borderedProminent)
+            .tint(Color.snapForeground)
+            .foregroundStyle(Color.snapBackground)
+            .fixedSize()
+        #else
+        content.buttonStyle(.borderedProminent).fixedSize()
+        #endif
+    }
+}
+
 private struct BackupItemCell: View {
     let item: RestorePlan.Item
     let thumbnail: URL?
@@ -473,6 +527,15 @@ private struct BackupItemCell: View {
                     }
                 }
                 .background(.quaternary.opacity(0.5))
+                .overlay(alignment: .bottomLeading) {
+                    if item.isVideo, image != nil {
+                        Image(systemName: "play.fill")
+                            .font(.caption)
+                            .foregroundStyle(.white)
+                            .shadow(radius: 2)
+                            .padding(8)
+                    }
+                }
                 .opacity(isSelected ? 1 : 0.45)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(alignment: .topTrailing) {
