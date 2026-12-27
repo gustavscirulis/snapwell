@@ -146,7 +146,8 @@ bottom.
 external drive, and brings back what is missing. The Mac backs up daily while it's open, the iPhone when asked.
 
 - `BackupFolder` holds ordinary files: one copy of every library file in the same folders as the library, and in
-  `Backups/` two files per backup, a summary and a list of which copy belongs where, with checksums. A copy is
+  `Backups/` two files per backup, a summary and a list of which copy belongs where, with checksums. The
+  summary has the checksum of the list. With a damaged list, nothing is restored or deleted. A copy is
   never changed. A file that changed gets a second one, `{name}~{checksum}`, so old backups stay whole. The summary
   is written last, so an interrupted backup is never offered. The next one continues from `.unfinished.json`.
 - It backs up `images/`, `metadata/`, `thumbnails/`, `spaces.json` and the JSON files of every other folder in the

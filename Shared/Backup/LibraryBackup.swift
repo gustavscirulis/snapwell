@@ -135,11 +135,11 @@ struct LibraryBackup: Sendable {
             destination.clearUnfinished()
             return previous
         }
-        let summary = BackupSummary(
+        var summary = BackupSummary(
             id: Self.name(for: now), createdAt: now, checkedAt: now, device: device, owner: owner,
             itemCount: items.count, spaceCount: spaces, incompleteCount: incomplete.count
         )
-        try destination.save(summary, entries: entries)
+        summary = try destination.save(summary, entries: entries)
         destination.clearUnfinished()
         // The new backup is complete, even if tidying up fails.
         do { try destination.removeExpired(now: now) } catch { print("[Backup] Couldn't remove old backups: \(error)") }

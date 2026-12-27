@@ -31,6 +31,8 @@ struct BackupSummary: Codable, Equatable, Identifiable, Sendable {
     let spaceCount: Int
     /// Items in the library whose files couldn't be copied, for example because iCloud was offline.
     let incompleteCount: Int
+    /// Of the list of files. Damage in a file name would otherwise look like a missing file.
+    var listChecksum: String?
 }
 
 enum LibraryBackupError: LocalizedError, Equatable {
@@ -162,12 +164,18 @@ struct BackupFolder: Equatable, Sendable {
 
     func entries(of backup: BackupSummary) throws -> [BackupEntry] {
         guard backup.version <= Self.currentVersion else { throw LibraryBackupError.newerBackup }
-        guard let data = try? Data(contentsOf: indexURL(backup.id)),
-              let index = try? Self.decoder.decode(Index.self, from: data) else {
+        guard let index = index(of: backup.id, listChecksum: backup.listChecksum) else {
             throw LibraryBackupError.unreadableBackup
         }
         // The files may come from anywhere, so a path can't be trusted.
         return index.files.filter { Self.isSafe($0.path) && Self.isSafe($0.stored) }
+    }
+
+    /// Nil when the list is missing or damaged.
+    private func index(of id: String, listChecksum: String?) -> Index? {
+        guard let data = try? Data(contentsOf: indexURL(id)),
+              listChecksum == nil || Self.checksum(of: data) == listChecksum else { return nil }
+        return try? Self.decoder.decode(Index.self, from: data)
     }
 
     private func indexURL(_ id: String) -> URL { indexFolder.appendingPathComponent("\(id).files.json") }
@@ -194,9 +202,13 @@ struct BackupFolder: Equatable, Sendable {
     }
 
     /// The summary comes last, so an interrupted backup is never listed.
-    func save(_ backup: BackupSummary, entries: [BackupEntry]) throws {
-        try Self.encoder.encode(Index(files: entries)).write(to: indexURL(backup.id), options: .atomic)
+    func save(_ backup: BackupSummary, entries: [BackupEntry]) throws -> BackupSummary {
+        let list = try Self.encoder.encode(Index(files: entries))
+        var backup = backup
+        backup.listChecksum = Self.checksum(of: list)
+        try list.write(to: indexURL(backup.id), options: .atomic)
         try save(backup)
+        return backup
     }
 
     func save(_ backup: BackupSummary) throws {
@@ -275,11 +287,13 @@ struct BackupFolder: Equatable, Sendable {
         var marked = Set(names.filter { $0.hasSuffix(".expired") }.map { String($0.dropLast(".expired".count)) })
         var candidates = Set<String>(), needed = Set<String>()
         for name in names where name.hasSuffix(".files.json") && !name.hasPrefix(".") {
-            let url = indexFolder.appendingPathComponent(name)
-            // An unreadable list might need any of the copies too.
-            guard let index = try? Self.decoder.decode(Index.self, from: Data(contentsOf: url)) else { return }
             let id = String(name.dropLast(".files.json".count))
-            if marked.contains(id), !fm.fileExists(atPath: summaryURL(id).path) {
+            let isExpired = marked.contains(id) && !fm.fileExists(atPath: summaryURL(id).path)
+            let summary = (try? Data(contentsOf: isExpired ? expiredURL(id) : summaryURL(id)))
+                .flatMap { try? Self.decoder.decode(BackupSummary.self, from: $0) }
+            // A damaged list might need any of the copies too.
+            guard let index = index(of: id, listChecksum: summary?.listChecksum) else { return }
+            if isExpired {
                 candidates.formUnion(index.files.map(\.stored))
             } else {
                 marked.remove(id)

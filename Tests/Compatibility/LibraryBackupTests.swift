@@ -264,6 +264,26 @@ struct LibraryBackupTests {
         #expect(plan.spaces.isEmpty)
     }
 
+    @Test("A changed name in a backup's list makes that backup unreadable and stops the removal of copies")
+    func noticesDamagedList() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let first = try await fixture.backup().run(now: Self.day(-500))
+        let list = "Backups/\(first.id).files.json"
+        let text = try #require(fixture.read(list, in: fixture.backups.root))
+        try fixture.write(text.replacingOccurrences(of: "images/a.png", with: "images/e.png"), to: list, in: fixture.backups.root)
+        await #expect(throws: LibraryBackupError.unreadableBackup) { try await fixture.restore().plan(for: first) }
+
+        try fixture.remove("images/a.png")
+        try fixture.remove("metadata/a.json")
+        _ = try await fixture.backup().run(now: Self.day(-1))
+        try fixture.addItem("c")
+        let latest = try await fixture.backup().run(now: Self.day(0))
+        #expect(fixture.read("images/a.png", in: fixture.backups.root) == "original a")
+        try fixture.remove("images/b.png")
+        #expect(try await fixture.restoreAll(latest).restoredItems == 1)
+    }
+
     @Test("A place in a Space that can't be read is reported")
     func reportsUnknownMemberships() async throws {
         let fixture = try fullLibrary()
