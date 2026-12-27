@@ -81,6 +81,20 @@ struct ImageImportServiceTests {
         }
     }
 
+    @Test("Large images are sent to AI at the size the provider needs, whatever the screen's scale")
+    func analysisUploadIsSmall() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 3000, height: 1500), format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 3000, height: 1500))
+        }
+        let encoded = try #require(AIAnalysisService.imageToBase64(image))
+        let sent = try #require(OriginalImage(try #require(Data(base64Encoded: encoded))))
+        #expect(sent.width == Int(AIAnalysisService.maxImageDimension))
+        #expect(sent.height == Int(AIAnalysisService.maxImageDimension) / 2)
+    }
+
     @Test("Originals decode again after memory eviction and retain PNG alpha")
     @MainActor func originalPreservesTransparency() async throws {
         let root = try makeTempRoot()

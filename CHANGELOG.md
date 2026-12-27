@@ -61,6 +61,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [ios-library-backup] Back up your whole library to a USB drive or a folder in Files, independently of iCloud, and restore missing items and Spaces with their descriptions, comments and canvas layouts. Find it in Settings > Back Up and Restore.
 - [ios-image-comments] Leave comments on any part of an image. Touch and hold in full screen. Find the image again by searching for your words. Comments sync between your devices.
 - [ios-open-item-deleted] Fix a crash in full screen when the open item, or the one next to it, is deleted on another device.
+- [ios-analysis-upload-size] Analyze large images faster on iPhone and iPad, by sending your AI provider a smaller copy.
 - [ios-search-keyboard] Close the keyboard when you open a search result, so it doesn't cover the image.
 - [ios-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove moves only the one you just added to the Trash, puts the one you had in the same Space and keeps your comments. You can undo it.
 - [ios-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
