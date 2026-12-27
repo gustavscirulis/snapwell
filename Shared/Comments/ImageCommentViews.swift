@@ -29,8 +29,8 @@ private enum CommentMotion {
 
     /// Fades in where it is, growing a little out of the pin beside it.
     static func appear(from anchor: UnitPoint, reduced: Bool) -> AnyTransition {
-        (reduced ? .opacity : .scale(scale: 0.96, anchor: anchor).combined(with: .opacity))
-            .animation(.easeOut(duration: 0.15))
+        let transition: AnyTransition = reduced ? .opacity : .scale(scale: 0.96, anchor: anchor).combined(with: .opacity)
+        return transition.animation(.easeOut(duration: 0.15))
     }
 }
 
@@ -67,7 +67,7 @@ private struct CommentGlass: ViewModifier {
 
 // MARK: - Pins
 
-/// The bounds of the active pin, for the bubble beside it.
+/// The place of the active pin, for the bubble beside it.
 struct ActiveCommentPinKey: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
@@ -90,21 +90,30 @@ struct ImageCommentPins: View {
 
     var body: some View {
         let comments = session.showsPins ? session.comments(on: itemId) : []
+        let active = comments.first { $0.id == session.activeID }
         GeometryReader { geometry in
             ZStack(alignment: .topLeading) {
                 #if os(macOS)
                 if session.isPlacing { placingLayer(size: geometry.size) }
                 #endif
                 ForEach(comments) { comment in
+                    let frame = pinFrame(of: comment, in: geometry.size)
                     pin(comment)
-                        // The sharp corner at the bottom left touches the spot.
-                        .position(
-                            x: comment.x * geometry.size.width + CommentMetrics.pin / 2,
-                            y: comment.y * geometry.size.height - CommentMetrics.pin / 2
+                        .position(x: frame.midX, y: frame.midY)
+                        // A positioned pin is as large as the image, so it has to grow from its spot
+                        // and not from a corner.
+                        .transition(
+                            reduceMotion ? .opacity
+                                : .scale(scale: 0.4, anchor: UnitPoint(x: comment.x, y: comment.y))
+                                    .combined(with: .offset(y: -18)).combined(with: .opacity)
                         )
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
+            // Where the pin ends up. Its own bounds move while it appears, and the bubble would follow.
+            .anchorPreference(
+                key: ActiveCommentPinKey.self, value: .rect(active.map { pinFrame(of: $0, in: geometry.size) } ?? .zero)
+            ) { active == nil ? nil : $0 }
         }
         .animation(CommentMotion.spring(reduced: reduceMotion), value: comments.map(\.id))
         .animation(CommentMotion.spring(reduced: reduceMotion), value: session.activeID)
@@ -120,6 +129,14 @@ struct ImageCommentPins: View {
                 session.retryUnsaved()
             }
         }
+    }
+
+    /// The sharp corner at the bottom left touches the spot.
+    private func pinFrame(of comment: ImageComment, in size: CGSize) -> CGRect {
+        CGRect(
+            x: comment.x * size.width, y: comment.y * size.height - CommentMetrics.pin,
+            width: CommentMetrics.pin, height: CommentMetrics.pin
+        )
     }
 
     /// On the Mac, a pin stays out of the way until the pointer comes near.
@@ -160,7 +177,6 @@ struct ImageCommentPins: View {
                 .frame(width: CommentMetrics.pin, height: CommentMetrics.pin)
                 .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
                 .scaleEffect(isActive ? 1.15 : 1, anchor: .bottomLeading)
-                .anchorPreference(key: ActiveCommentPinKey.self, value: .bounds) { isActive ? $0 : nil }
                 .frame(width: CommentMetrics.pinTarget, height: CommentMetrics.pinTarget)
                 .contentShape(Rectangle())
         }
@@ -175,10 +191,6 @@ struct ImageCommentPins: View {
         #endif
         .opacity(isShown ? 1 : 0)
         .animation(.easeOut(duration: 0.2), value: isShown)
-        .transition(
-            reduceMotion ? .opacity
-                : .scale(scale: 0.4, anchor: .bottomLeading).combined(with: .offset(y: -18)).combined(with: .opacity)
-        )
         .accessibilityLabel(comment.text.isEmpty ? "New comment" : "Comment: \(comment.text)")
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityIdentifier("comment-pin")
@@ -310,7 +322,7 @@ private struct ImageCommentBubble: View {
                 }
             }
         }
-        // Its place follows the pin. Animating that would make the bubble fly in from elsewhere.
+        // Its place follows the pin, also while the image zooms. Animating that too would make it lag behind.
         .transaction { $0.animation = nil }
     }
 
