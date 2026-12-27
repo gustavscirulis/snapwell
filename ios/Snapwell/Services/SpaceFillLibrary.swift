@@ -20,6 +20,11 @@ extension SpaceFiller.Library {
         Self(
             context: context,
             provider: { selectedProvider(keySyncService) },
+            providerAdvice: {
+                keySyncService.activeProvider == AIProvider.appleIntelligence.rawValue
+                    ? AIAnalysisService.shared.appleIntelligenceAvailability.statusMessage
+                    : "Set up AI in Settings to use this."
+            },
             saveMembership: { item, previous in
                 guard let rootURL = FileSystemManager.shared?.rootURL else { return }
                 SidecarWriteService.writeSpaceMembership(for: item, previous: previous, rootURL: rootURL)

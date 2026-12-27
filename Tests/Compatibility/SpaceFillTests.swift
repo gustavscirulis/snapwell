@@ -248,6 +248,7 @@ struct SpaceFillerTests {
         var refused: Set<String> = []
         var isUsingiCloud = false
         var provider = AIProvider.openai
+        var isProviderReady = true
         var whileAsking: () -> Void = {}
         private(set) var filler: SpaceFiller!
 
@@ -309,9 +310,13 @@ struct SpaceFillerTests {
         func run() async {
             let root = root
             let provider = provider
+            let isProviderReady = isProviderReady
             filler.update(SpaceFiller.Library(
                 context: context,
-                provider: { SpaceMatchProvider(provider: provider, storedModel: "test", apiKey: "") },
+                provider: {
+                    isProviderReady ? SpaceMatchProvider(provider: provider, storedModel: "test", apiKey: "") : nil
+                },
+                providerAdvice: { "Turn it on" },
                 saveMembership: {
                     SidecarWriteService.writeSpaceMembership(for: $0, previous: $1, rootURL: root, isUsingiCloud: false)
                 }
@@ -588,6 +593,26 @@ struct SpaceFillerTests {
         await fixture.run()
         #expect(fixture.asked.isEmpty)
         #expect(fixture.members.isEmpty)
+    }
+
+    @Test("Without an AI provider the Space says why it's empty, and fills once there is one")
+    func missingProvider() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        fixture.add("cat")
+        fixture.add("dog")
+        func state() -> SpaceFillEmptyState? { SpaceFillEmptyState("space", filler: fixture.filler) }
+        #expect(state() == nil)
+        fixture.isProviderReady = false
+        await fixture.describe("Birds")
+        #expect(state() == .stopped("Turn it on"))
+        fixture.isProviderReady = true
+        fixture.whileAsking = { [unowned fixture] in
+            #expect(SpaceFillEmptyState("space", filler: fixture.filler) == .checking(SpaceFiller.Progress(checked: 0, total: 2)))
+        }
+        await fixture.run()
+        #expect(state() == .noMatches)
+        #expect(fixture.asked.count == 1)
     }
 
     @Test("Turning it off keeps the items and stops checking")

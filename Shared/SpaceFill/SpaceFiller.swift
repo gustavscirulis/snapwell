@@ -12,6 +12,8 @@ final class SpaceFiller {
         let context: ModelContext
         /// Nil while no AI provider is ready.
         let provider: @MainActor () -> SpaceMatchProvider?
+        /// What someone can do about that.
+        let providerAdvice: @MainActor () -> String
         /// Gets the item and the Space IDs it had before.
         let saveMembership: @MainActor (MediaItem, [String]) -> Void
     }
@@ -44,6 +46,9 @@ final class SpaceFiller {
     private(set) var progress: [String: Progress] = [:]
     /// Why items couldn't be checked the last time.
     private(set) var problem: String?
+    /// What someone can do when items wait because the selected AI provider isn't ready. Filling never
+    /// switches to another provider.
+    private(set) var providerAdvice: String?
 
     /// Called with true before memberships change and false afterwards, so that each window's sync
     /// can leave the files alone meanwhile.
@@ -66,7 +71,7 @@ final class SpaceFiller {
     @ObservationIgnored private var analyzedHere: Set<String> = []
     @ObservationIgnored private var lastDecisionHere: [String: TimeInterval] = [:]
     /// Spaces whose description was changed on this device. Kept on disk, so it continues after a relaunch.
-    @ObservationIgnored private var filling: Set<String> {
+    private var filling: Set<String> {
         didSet { defaults.set(filling.sorted(), forKey: Self.fillingKey) }
     }
 
@@ -97,7 +102,14 @@ final class SpaceFiller {
         update()
     }
 
-    var isProviderReady: Bool { library?.provider() != nil }
+    /// Whether a changed description still has to be checked against the library.
+    func isWaiting(_ spaceId: String) -> Bool { filling.contains(spaceId) }
+
+    /// Asks for the provider again, also when nothing waits for it. Reads the keychain, so not for a view's body.
+    func currentProviderAdvice() -> String? {
+        guard let library, library.provider() == nil else { return nil }
+        return library.providerAdvice()
+    }
 
     func setRule(text: String, isOn: Bool, for spaceId: String) {
         let previous = store.rule(for: spaceId)
@@ -230,7 +242,11 @@ final class SpaceFiller {
             }
         }
         guard !ready.isEmpty else { return next }
-        guard let provider = library.provider() else { return next }
+        guard let provider = library.provider() else {
+            providerAdvice = library.providerAdvice()
+            return next
+        }
+        if providerAdvice != nil { providerAdvice = nil }
 
         // Newest first, because those are the ones someone is looking for.
         let candidates = items.filter { ready.contains($0.id) }

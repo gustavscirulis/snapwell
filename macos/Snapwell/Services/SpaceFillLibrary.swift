@@ -17,14 +17,26 @@ extension SpaceFiller.Library {
     static func current(context: ModelContext) -> Self {
         Self(
             context: context,
-            provider: { selectedProvider() },
+            provider: { matchProvider() },
+            providerAdvice: { providerAdvice() },
             saveMembership: { MetadataSidecarService.shared.writeSpaceMembership(for: $0, previous: $1) }
         )
     }
 
+    private static var selectedProvider: AIProvider {
+        UserDefaults.standard.string(forKey: "aiProvider").flatMap(AIProvider.init(rawValue:)) ?? .openai
+    }
+
     @MainActor
-    private static func selectedProvider() -> SpaceMatchProvider? {
-        let provider = UserDefaults.standard.string(forKey: "aiProvider").flatMap(AIProvider.init(rawValue:)) ?? .openai
+    private static func providerAdvice() -> String {
+        selectedProvider == .appleIntelligence
+            ? AIAnalysisService.shared.appleIntelligenceAvailability.statusMessage
+            : "Set up AI in Settings to use this."
+    }
+
+    @MainActor
+    private static func matchProvider() -> SpaceMatchProvider? {
+        let provider = selectedProvider
         if provider == .appleIntelligence {
             guard AIAnalysisService.shared.appleIntelligenceAvailability == .ready else { return nil }
             return SpaceMatchProvider(provider: provider, storedModel: provider.defaultModel, apiKey: "")

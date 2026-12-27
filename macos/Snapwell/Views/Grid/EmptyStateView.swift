@@ -9,6 +9,8 @@ struct EmptyStateView: View {
     var mode: Mode = .appLevel
     var isDragTargeted: Bool = false
     var fillAutomatically: (() -> Void)?
+    /// Set for a Space that fills itself.
+    var fillState: SpaceFillEmptyState?
 
     // Random-looking heights for skeleton placeholders
     private let skeletonHeights: [CGFloat] = [
@@ -16,6 +18,13 @@ struct EmptyStateView: View {
         170, 250, 190, 340, 160, 270, 210, 290,
         240, 180, 310, 200, 260, 170, 230, 280,
     ]
+
+    private var subtitle: String? {
+        if mode == .appLevel {
+            return "Drop files here or import a folder to get started.\nIf you have a Snapwell 1.0 library, select it to migrate."
+        }
+        return fillState.map(\.subtitle) ?? "Drop images here or move items from All"
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -50,14 +59,20 @@ struct EmptyStateView: View {
                         .foregroundStyle(.tertiary)
 
                     VStack(spacing: 8) {
-                        Text(mode == .appLevel ? "Add images or videos" : "No items in this space")
+                        Text(mode == .appLevel ? "Add images or videos" : fillState?.title ?? "No items in this space")
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(.primary)
 
-                        Text(mode == .appLevel ? "Drop files here or import a folder to get started.\nIf you have a Snapwell 1.0 library, select it to migrate." : "Drop images here or move items from All")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+
+                    if case .checking(let progress) = fillState {
+                        SpaceFillProgressView(progress: progress)
                     }
 
                     if mode == .appLevel {
@@ -68,7 +83,7 @@ struct EmptyStateView: View {
                     }
 
                     if mode == .spaceLevel, let fillAutomatically {
-                        Button("Fill Automatically…", systemImage: "sparkles", action: fillAutomatically)
+                        Button(fillState == nil ? "Fill Automatically…" : "Edit Description…", systemImage: "sparkles", action: fillAutomatically)
                             .controlSize(.large)
                     }
 

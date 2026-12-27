@@ -101,11 +101,16 @@ struct PlaceholderView: View {
     var subtitle: String? = nil
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
+    /// Set for a Space that fills itself.
+    var fillState: SpaceFillEmptyState? = nil
 
     var body: some View {
         GeometryReader { geometry in
             VStack(spacing: 24) {
                 EmptyStateContent(icon: icon, title: title, subtitle: subtitle)
+                if case .checking(let progress) = fillState {
+                    SpaceFillProgressView(progress: progress)
+                }
                 if let actionTitle, let action {
                     Button(actionTitle, systemImage: "sparkles", action: action)
                         .buttonStyle(.bordered)

@@ -191,6 +191,8 @@ Space's analysis guidance.
   failures, and three such items in a row (ten on the device), stop the work. It's tried again at the next change, and up to
   four times by itself, further apart each time. An item that gets no clear decision twice is left alone
   until the next launch, analysis or description.
+- When the selected provider isn't ready, filling waits and never uses another one. An empty Space says why, and
+  shows how many items were checked while it fills (`SpaceFillEmptyState`).
 - The device that analyzed an item or changed a description checks it. Other devices step in after 10
   minutes without progress, so the same work is rarely paid for twice.
 

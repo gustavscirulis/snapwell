@@ -9,11 +9,11 @@ struct SpaceFillSheet: View {
     @State private var isOn = false
     @State private var text = ""
     @State private var isLoaded = false
-    @State private var isProviderReady = true
+    @State private var providerAdvice: String?
     @FocusState private var isTextFocused: Bool
 
     private var status: SpaceFillStatus {
-        SpaceFillStatus(space, filler: filler, isProviderReady: isProviderReady)
+        SpaceFillStatus(space, filler: filler, providerAdvice: providerAdvice)
     }
 
     private var canSave: Bool {
@@ -66,7 +66,7 @@ struct SpaceFillSheet: View {
         }
         .presentationDetents([.medium, .large])
         .task {
-            isProviderReady = filler.isProviderReady
+            providerAdvice = filler.currentProviderAdvice()
             // The description may still be downloading from iCloud.
             while !Task.isCancelled {
                 filler.store.load(space.id)

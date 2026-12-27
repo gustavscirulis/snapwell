@@ -201,6 +201,7 @@ struct ContentView: View {
         .frame(minWidth: 720, minHeight: 400)
         .coordinateSpace(name: DetailCoordinateSpace.splitViewRoot)
         .navigationTitle(detailNavigationTitle)
+        .navigationSubtitle(appState.activeSpaceId.flatMap { spaceFiller.progress[$0]?.text } ?? "")
         .searchable(text: $appState.searchText, isPresented: $isSearchFieldPresented, placement: .toolbar, prompt: "Search...")
         .toolbar {
             if appState.detailItem != nil {
@@ -546,7 +547,8 @@ struct ContentView: View {
         } else if items.isEmpty && appState.activeSpaceId != nil {
             EmptyStateView(
                 mode: .spaceLevel, isDragTargeted: isDragTargeted,
-                fillAutomatically: { describedSpace = spaces.first { $0.id == appState.activeSpaceId } }
+                fillAutomatically: { describedSpace = spaces.first { $0.id == appState.activeSpaceId } },
+                fillState: appState.activeSpaceId.flatMap { SpaceFillEmptyState($0, filler: spaceFiller) }
             )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let spaceId = appState.activeSpaceId, !isSearchActive,

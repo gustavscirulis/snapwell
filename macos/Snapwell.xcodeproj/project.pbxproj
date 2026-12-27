@@ -10,6 +10,7 @@
 		5B51006B68A36AF593F3797E /* SpaceFillFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D7A24C2CE53554C9ECF013 /* SpaceFillFiles.swift */; };
 		223A61FF8F34E115ECC1217F /* SpaceFillRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BF1ECAE6A78655243C48E8 /* SpaceFillRules.swift */; };
 		F524272E27114DED176A3535 /* SpaceFillComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = E04428EC4243B15B59E6EF3C /* SpaceFillComparison.swift */; };
+		60F5138E5A056F7816A19D33 /* SpaceFillProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B921F283FB1A5733269599E /* SpaceFillProgressView.swift */; };
 		E6ED4E9AA4F7D8856D20D1D1 /* SpaceFillStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9114E716A64FAAE9B584E53 /* SpaceFillStatus.swift */; };
 		AD7831050EC1B15E00C5C11F /* SpaceFillStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE44879CD87E57143095AC97 /* SpaceFillStore.swift */; };
 		1BB3407D85CDA6D79F346C55 /* SpaceFiller.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8BCFE5AA318345E422DED76 /* SpaceFiller.swift */; };
@@ -242,6 +243,7 @@
 		E4D7A24C2CE53554C9ECF013 /* SpaceFillFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillFiles.swift; sourceTree = "<group>"; };
 		F1BF1ECAE6A78655243C48E8 /* SpaceFillRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillRules.swift; sourceTree = "<group>"; };
 		E04428EC4243B15B59E6EF3C /* SpaceFillComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillComparison.swift; sourceTree = "<group>"; };
+		2B921F283FB1A5733269599E /* SpaceFillProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillProgressView.swift; sourceTree = "<group>"; };
 		E9114E716A64FAAE9B584E53 /* SpaceFillStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillStatus.swift; sourceTree = "<group>"; };
 		FE44879CD87E57143095AC97 /* SpaceFillStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFillStore.swift; sourceTree = "<group>"; };
 		B8BCFE5AA318345E422DED76 /* SpaceFiller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceFiller.swift; sourceTree = "<group>"; };
@@ -808,6 +810,7 @@
 				E4D7A24C2CE53554C9ECF013 /* SpaceFillFiles.swift */,
 				F1BF1ECAE6A78655243C48E8 /* SpaceFillRules.swift */,
 				E04428EC4243B15B59E6EF3C /* SpaceFillComparison.swift */,
+				2B921F283FB1A5733269599E /* SpaceFillProgressView.swift */,
 				E9114E716A64FAAE9B584E53 /* SpaceFillStatus.swift */,
 				FE44879CD87E57143095AC97 /* SpaceFillStore.swift */,
 				B8BCFE5AA318345E422DED76 /* SpaceFiller.swift */,
@@ -1121,6 +1124,7 @@
 				1BB3407D85CDA6D79F346C55 /* SpaceFiller.swift in Sources */,
 				AD7831050EC1B15E00C5C11F /* SpaceFillStore.swift in Sources */,
 				F524272E27114DED176A3535 /* SpaceFillComparison.swift in Sources */,
+				60F5138E5A056F7816A19D33 /* SpaceFillProgressView.swift in Sources */,
 				E6ED4E9AA4F7D8856D20D1D1 /* SpaceFillStatus.swift in Sources */,
 				223A61FF8F34E115ECC1217F /* SpaceFillRules.swift in Sources */,
 				5B51006B68A36AF593F3797E /* SpaceFillFiles.swift in Sources */,
