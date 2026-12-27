@@ -115,7 +115,8 @@ struct MainView: View {
 
     var body: some View {
         presentationContent
-        #if DEBUG
+        // Its button would cover part of the screen in interface tests.
+        #if DEBUG && !SNAPWELL_AUTOMATION
         .overlay {
             DebugDialOverlay(
                 metrics: $nudgeMetrics,
