@@ -24,8 +24,8 @@ struct BrowserSettingsTab: View {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Save whole web pages")
+                        .font(.headline)
                     Text("The Snapwell extension adds a button to your browser. Click it to save the full height of the page you're viewing, even on sites you're signed in to, together with its link.")
-                        .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

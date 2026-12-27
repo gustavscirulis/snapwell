@@ -236,6 +236,8 @@ Capturing:
 - `background.js` joins the screens and stops if another tab comes to the front, so that tab is never
   captured. Pages stop at 30,000 CSS pixels and images at 80 megapixels, so they still open on an iPhone.
 - An app that scrolls a panel instead of the page has that panel extended.
+- Browsers block extensions on some pages, including the Chrome Web Store, where people first click the button. A page
+  that can't show the message gets a popup under the toolbar button instead (`message.html`).
 
 Saving:
 
