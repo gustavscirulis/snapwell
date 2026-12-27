@@ -70,6 +70,8 @@ struct ImportServiceIntegrationTests {
             index.addToIndex(item: item)
             #expect(index.search(query: "\(color) threaded stud").map(\.itemId) == [item.id])
             #expect(sidecarService.readSidecar(id: item.id)?.embeddedVideoMetadata == original)
+            #expect(item.matchingMoments(color).first?.seconds == 0)
+            #expect(sidecarService.readSidecar(id: item.id)?.moments == item.videoMoments)
         }
     }
 

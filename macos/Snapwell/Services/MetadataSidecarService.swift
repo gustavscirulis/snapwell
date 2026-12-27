@@ -12,6 +12,7 @@ struct SidecarMetadata: Codable, Sendable {
     let duration: Double?
     let spaceIds: [String]?
     let imageContext: String?
+    let moments: [VideoMoment]?
     let imageSummary: String?
     let patterns: [SidecarPattern]?
     let sourceURL: String?
@@ -28,6 +29,7 @@ struct SidecarMetadata: Codable, Sendable {
         spaceIds: [String]? = nil,
         spaceId: String? = nil,
         imageContext: String?,
+        moments: [VideoMoment]? = nil,
         imageSummary: String?,
         patterns: [SidecarPattern]?,
         sourceURL: String?,
@@ -48,6 +50,7 @@ struct SidecarMetadata: Codable, Sendable {
             self.spaceIds = nil
         }
         self.imageContext = imageContext
+        self.moments = moments
         self.imageSummary = imageSummary
         self.patterns = patterns
         self.sourceURL = sourceURL
@@ -65,6 +68,7 @@ struct SidecarMetadata: Codable, Sendable {
         case spaceIds
         case spaceId
         case imageContext
+        case moments
         case imageSummary
         case patterns
         case sourceURL
@@ -89,6 +93,7 @@ struct SidecarMetadata: Codable, Sendable {
             spaceIds = nil
         }
         imageContext = try container.decodeIfPresent(String.self, forKey: .imageContext)
+        moments = VideoMoment.validated(try? container.decode([VideoMoment].self, forKey: .moments), duration: duration)
         imageSummary = try container.decodeIfPresent(String.self, forKey: .imageSummary)
         patterns = try container.decodeIfPresent([SidecarPattern].self, forKey: .patterns)
         sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
@@ -106,11 +111,23 @@ struct SidecarMetadata: Codable, Sendable {
         try container.encodeIfPresent(duration, forKey: .duration)
         try container.encodeIfPresent(spaceIds, forKey: .spaceIds)
         try container.encodeIfPresent(imageContext, forKey: .imageContext)
+        try container.encodeIfPresent(moments, forKey: .moments)
         try container.encodeIfPresent(imageSummary, forKey: .imageSummary)
         try container.encodeIfPresent(patterns, forKey: .patterns)
         try container.encodeIfPresent(sourceURL, forKey: .sourceURL)
         try container.encodeIfPresent(analyzedAt, forKey: .analyzedAt)
         try container.encodeIfPresent(embeddedVideoMetadata, forKey: .embeddedVideoMetadata)
+    }
+
+    /// Videos analyzed on device can have moments but no description.
+    var hasAnalysis: Bool {
+        imageContext?.isEmpty == false || moments != nil
+    }
+
+    var savedAnalysis: SavedAnalysis {
+        SavedAnalysis(context: imageContext ?? "", summary: imageSummary ?? "",
+                      patterns: (patterns ?? []).map { PatternTag(name: $0.name, confidence: $0.confidence) },
+                      moments: moments)
     }
 
     var normalizedSpaceIDs: [String] {
@@ -222,6 +239,7 @@ final class MetadataSidecarService: Sendable {
             duration: item.duration,
             spaceIds: item.orderedSpaceIDs,
             imageContext: item.analysisResult?.imageContext,
+            moments: item.analysisResult?.moments,
             imageSummary: item.analysisResult?.imageSummary,
             patterns: item.analysisResult?.patterns.map { SidecarPattern(name: $0.name, confidence: $0.confidence) },
             sourceURL: item.sourceURL,

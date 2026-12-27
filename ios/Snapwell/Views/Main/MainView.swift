@@ -337,6 +337,7 @@ struct MainView: View {
                         onDelete: handleItemDeleted,
                         onOverlayClosed: handleOverlayClosed
                     )
+                    .environment(appState)
                     .environment(searchService)
                     .environment(appState.gridColumns)
                     .zIndex(1)
@@ -1031,6 +1032,6 @@ struct MainView: View {
         }
         item.analysisError = nil
         modelContext.saveOrLog()
-        analysisCoordinator.analyzeItems([item], allItems: allItems)
+        analysisCoordinator.analyzeItems([item], allItems: allItems, userInitiated: true)
     }
 }

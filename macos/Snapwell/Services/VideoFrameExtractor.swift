@@ -26,13 +26,6 @@ enum VideoFrameExtractor {
         try await extractFrame(from: url, at: 0.0)
     }
 
-    /// Extract frames for AI analysis (at 33% and 66%)
-    static func extractAnalysisFrames(from url: URL) async throws -> [NSImage] {
-        async let frame1 = extractFrame(from: url, at: 0.33)
-        async let frame2 = extractFrame(from: url, at: 0.66)
-        return try await [frame1, frame2]
-    }
-
     /// Get video dimensions and duration
     static func getVideoInfo(from url: URL) async throws -> (width: Int, height: Int, duration: Double, embeddedMetadata: EmbeddedVideoMetadata?) {
         let asset = AVURLAsset(url: url)
