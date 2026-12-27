@@ -246,6 +246,65 @@ struct LibraryBackupTests {
         #expect(fixture.read("metadata/a.json") == nil)
     }
 
+    @Test("Damaged descriptions and Spaces are reported and not restored")
+    func refusesDamagedDetails() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        let backup = fixture.backups.root
+        let sidecar = try #require(fixture.read("metadata/a.json", in: backup))
+        try fixture.write(sidecar.replacingOccurrences(of: "About a", with: "Abuot a"), to: "metadata/a.json", in: backup)
+        let spaces = try #require(fixture.read("spaces.json", in: backup))
+        try fixture.write(spaces.replacingOccurrences(of: "Name hall", with: "Name hlal"), to: "spaces.json", in: backup)
+        for name in ["images", "metadata", "spaces.json"] { try fixture.remove(name) }
+        let plan = try await fixture.restore().plan(for: summary)
+        #expect(plan.items.map(\.id) == ["b"])
+        #expect(plan.damagedCount == 1)
+        #expect(plan.hasDamagedSpaces)
+        #expect(plan.spaces.isEmpty)
+    }
+
+    /// A Space that is back isn't missing the next time, so an interruption must not leave it without its items.
+    @Test("A Space comes back whole, even when the restore stops", arguments: [0, 1])
+    func restoresWholeSpaces(stopAfter: Int) async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        try fixture.addItem("c", spaces: ["kitchen"])
+        try fixture.addItem("d", spaces: ["kitchen"])
+        let summary = try await fixture.backup().run()
+        try fixture.addItem("a")
+        try fixture.addItem("b", spaces: ["hall"])
+        for id in ["c", "d"] {
+            try fixture.remove("images/\(id).png")
+            try fixture.remove("metadata/\(id).json")
+        }
+        for path in ["canvas/kitchen.json", "space-rules/kitchen.json"] { try fixture.remove(path) }
+        try fixture.writeSpaces(["hall"])
+
+        let plan = try await fixture.restore().plan(for: summary)
+        let restore = fixture.restore()
+        // Its own task, because stopping would also cancel the test.
+        let stopped = Task {
+            try await restore.restore(plan, itemIDs: ["c", "d"], spaceIDs: ["kitchen"], includesDetails: false) {
+                if $0.completed == stopAfter { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await stopped.value }
+        let isBack = fixture.read("spaces.json")?.contains("kitchen") == true
+        #expect(isBack == (stopAfter > 0))
+        #expect((fixture.json("metadata/a.json")?["spaceIds"] as? [String] == ["kitchen"]) == isBack)
+        #expect((fixture.read("canvas/kitchen.json") != nil) == isBack)
+        #expect((fixture.read("space-rules/kitchen.json") != nil) == isBack)
+
+        let rest = try await fixture.restore().plan(for: summary)
+        #expect(rest.items.count == 2 - stopAfter)
+        try await fixture.restoreAll(summary)
+        for id in ["a", "b", "c", "d"] {
+            #expect((fixture.json("metadata/\(id).json")?["spaceIds"] as? [String])?.contains("kitchen") == true)
+        }
+        #expect(fixture.read("canvas/kitchen.json") != nil)
+    }
+
     @Test("A sidecar that can't be read is replaced")
     func replacesDamagedSidecar() async throws {
         let fixture = try fullLibrary()

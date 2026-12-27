@@ -105,6 +105,13 @@ struct BackupFolder: Equatable, Sendable {
 
     func url(of entry: BackupEntry) -> URL? { url(ofStored: entry.stored) }
 
+    /// The contents of a small copy. Nil when it is missing or damaged.
+    func data(of entry: BackupEntry) -> Data? {
+        guard let data = url(of: entry).flatMap({ try? Data(contentsOf: $0) }),
+              Self.checksum(of: data) == entry.sha256 else { return nil }
+        return data
+    }
+
     /// Nil for a path that would lead out of the folder.
     func url(ofStored path: String) -> URL? {
         Self.isSafe(path) ? root.appendingPathComponent(path) : nil
@@ -340,6 +347,12 @@ struct BackupFolder: Equatable, Sendable {
             return !data.isEmpty
         }) { try Task.checkCancellation() }
         return Self.hex(hasher.finalize())
+    }
+
+    static func checksum(of data: Data) -> String {
+        var hasher = SHA256()
+        hasher.update(data: data)
+        return hex(hasher.finalize())
     }
 
     private static func hex(_ digest: SHA256.Digest) -> String {

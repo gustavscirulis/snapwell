@@ -27,6 +27,8 @@ struct RestorePlan: Sendable {
     let details: [BackupEntry]
     /// Missing items that the backup can't bring back, because its own copies are gone.
     let damagedCount: Int
+    /// The backup's list of Spaces is damaged, so missing Spaces can't be found.
+    var hasDamagedSpaces = false
 
     var isEmpty: Bool { items.isEmpty && spaces.isEmpty && details.isEmpty }
 
@@ -87,9 +89,9 @@ struct LibraryRestore: Sendable {
         }
         items.sort { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
 
-        let savedSpaces = entries.first { $0.path == "spaces.json" }.flatMap(source.url(of:))
-            .flatMap { try? Data(contentsOf: $0) }.flatMap(SpaceListFile.decode)?.spaces ?? []
-        let missing = savedSpaces.filter { !library.spaceIDs.contains($0.id) }
+        let spacesEntry = entries.first { $0.path == "spaces.json" }
+        let savedSpaces = spacesEntry.flatMap(source.data(of:)).flatMap(SpaceListFile.decode)?.spaces
+        let missing = (savedSpaces ?? []).filter { !library.spaceIDs.contains($0.id) }
         var members: [String: [String]] = [:]
         if !missing.isEmpty {
             let missingIDs = Set(missing.map(\.id))
@@ -109,14 +111,15 @@ struct LibraryRestore: Sendable {
         return RestorePlan(
             backup: backup, items: items,
             spaces: missing.map { RestorePlan.MissingSpace(space: $0, itemIDs: (members[$0.id] ?? []).sorted()) },
-            details: details, damagedCount: damaged, entries: entries
+            details: details, damagedCount: damaged,
+            hasDamagedSpaces: spacesEntry != nil && savedSpaces == nil, entries: entries
         )
     }
 
     private func read<T: Decodable>(_ entry: BackupEntry, as type: T.Type) -> T? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return source.url(of: entry).flatMap { try? Data(contentsOf: $0) }.flatMap { try? decoder.decode(type, from: $0) }
+        return source.data(of: entry).flatMap { try? decoder.decode(type, from: $0) }
     }
 
     /// The item or Space that a file such as `canvas/{id}.json` or `comments/{id}_{comment}.json` belongs to.
@@ -161,6 +164,10 @@ struct LibraryRestore: Sendable {
             guard access.state(url) == .downloaded, let data = try? Data(contentsOf: url) else { return true }
             return (try? JSONSerialization.jsonObject(with: data)) != nil
         }.map { ($0 as NSString).deletingPathExtension }
+        // iCloud lists at least the files that are here, unless it isn't working.
+        if isUsingiCloud, !sidecars.isEmpty, !cloudPaths.contains(where: { $0.hasPrefix("metadata/") }) {
+            throw LibraryBackupError.iCloudNotReady
+        }
         // An item with any part on its way isn't missing. Its details may be newer than the backup's.
         let items = media.intersection(sidecars).union(arriving("images")).union(arriving("metadata"))
 
@@ -205,17 +212,7 @@ struct LibraryRestore: Sendable {
         var status = LibraryBackupProgress(total: items.count)
         progress(status)
 
-        // Spaces come first, so that items find them when the apps read the files.
-        if !spaces.isEmpty {
-            let guidance = plan.entries.first { $0.path == "spaces.json" }.flatMap(source.url(of:))
-                .flatMap { try? Data(contentsOf: $0) }.flatMap(SpaceListFile.decode)
-            try setAsideDamagedSpaces()
-            await MainActor.run {
-                SidecarWriteService.restoreSpaces(
-                    spaces.map(\.space), guidance: guidance, context: store(), rootURL: library, isUsingiCloud: isUsingiCloud)
-            }
-        }
-
+        removeInterruptedCopies()
         let details = plan.entries.filter { !["", "images", "metadata", "thumbnails"].contains($0.folder) }
         let detailsByOwner = Dictionary(
             details.filter { !current.exists($0) }.flatMap { entry in Self.owners(of: entry).map { ($0, [entry]) } }, uniquingKeysWith: +)
@@ -225,6 +222,35 @@ struct LibraryRestore: Sendable {
         let filenames = Dictionary(
             plan.entries.filter { $0.folder == "images" }.map { ($0.stem, ($0.path as NSString).lastPathComponent) },
             uniquingKeysWith: { first, _ in first })
+
+        // Spaces come before items, so that items find them when the apps read the files. A Space that
+        // is back doesn't count as missing the next time, so everything else that belongs to it goes first.
+        if !spaces.isEmpty {
+            var memberships: [SidecarWriteService.RestoredMembership] = []
+            for space in spaces {
+                try Task.checkCancellation()
+                for entry in detailsByOwner[space.id] ?? [] { result.failedDetails += try addCopy(of: entry) ? 0 : 1 }
+                // Deleting a Space took these items out of it.
+                for id in space.itemIDs where !missingIDs.contains(id) {
+                    guard let entry = saved["metadata/\(id).json"], let filename = filenames[id] else { continue }
+                    guard let sidecar = read(entry, as: SidecarMetadata.self) else {
+                        try requireSource()
+                        result.failedDetails += 1
+                        continue
+                    }
+                    memberships.append(.init(sidecar: sidecar, filename: filename, spaceID: space.id))
+                }
+            }
+            let guidance = saved["spaces.json"].flatMap(source.data(of:)).flatMap(SpaceListFile.decode)
+            try requireSource()
+            try setAsideDamagedSpaces()
+            await MainActor.run { [memberships] in
+                SidecarWriteService.restoreSpaces(
+                    spaces.map(\.space), memberships: memberships, guidance: guidance, context: store(),
+                    rootURL: library, isUsingiCloud: isUsingiCloud)
+            }
+        }
+
         for item in items {
             try Task.checkCancellation()
             do {
@@ -241,16 +267,6 @@ struct LibraryRestore: Sendable {
             progress(status)
         }
 
-        for space in spaces {
-            for entry in detailsByOwner[space.id] ?? [] { result.failedDetails += try addCopy(of: entry) ? 0 : 1 }
-            // Deleting a Space took these items out of it.
-            for id in space.itemIDs where !missingIDs.contains(id) {
-                guard let entry = saved["metadata/\(id).json"], let sidecar = read(entry, as: SidecarMetadata.self),
-                      let filename = filenames[id] else { continue }
-                await SidecarWriteService.restoreMembership(
-                    of: sidecar, filename: filename, in: space.id, rootURL: library, isUsingiCloud: isUsingiCloud)
-            }
-        }
         if includesDetails {
             for entry in plan.details where !current.exists(entry) { result.failedDetails += try addCopy(of: entry) ? 0 : 1 }
         }
@@ -266,7 +282,7 @@ struct LibraryRestore: Sendable {
         let folder = target.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // An interrupted copy must not look like a complete file.
-        let partial = folder.appendingPathComponent(".restoring-\(target.lastPathComponent)")
+        let partial = folder.appendingPathComponent("\(Self.partialPrefix)\(target.lastPathComponent)")
         defer { try? FileManager.default.removeItem(at: partial) }
         do {
             guard try BackupFolder.copy(copy, to: partial).sha256 == entry.sha256 else { return false }
@@ -279,6 +295,21 @@ struct LibraryRestore: Sendable {
         return true
     }
 
+    private static let partialPrefix = ".restoring-"
+
+    /// Left behind when the app quit during a restore. A recent one may belong to another device.
+    private func removeInterruptedCopies() {
+        let fm = FileManager.default
+        for folder in (try? fm.contentsOfDirectory(at: library, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [] {
+            for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(Self.partialPrefix) {
+                let file = folder.appendingPathComponent(name)
+                guard let date = (try? fm.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date,
+                      Date.now.timeIntervalSince(date) > 3600 else { continue }
+                try? fm.removeItem(at: file)
+            }
+        }
+    }
+
     /// An unplugged drive isn't a damaged copy.
     private func requireSource() throws {
         guard FileManager.default.fileExists(atPath: source.indexFolder.path) else {
@@ -288,7 +319,7 @@ struct LibraryRestore: Sendable {
 
     /// Goes last, because the apps show an item as soon as its sidecar is there.
     private func addSidecar(of item: RestorePlan.Item, spaceIDs: Set<String>) throws {
-        guard let url = source.url(of: item.sidecar), let data = try? Data(contentsOf: url),
+        guard let data = source.data(of: item.sidecar),
               var json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             try requireSource()
             throw LibraryBackupError.unreadableBackup

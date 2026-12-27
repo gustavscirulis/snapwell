@@ -316,11 +316,10 @@ struct RestoreBackupView: View {
         } else if let plan {
             if plan.isEmpty {
                 ContentUnavailableView {
-                    Label("Nothing is missing", systemImage: "checkmark.circle")
+                    Label(damage(in: plan) == nil ? "Nothing is missing" : "Nothing can be restored",
+                          systemImage: damage(in: plan) == nil ? "checkmark.circle" : "exclamationmark.triangle")
                 } description: {
-                    Text(plan.damagedCount == 0
-                         ? "Everything in this backup is in your library."
-                         : "\(BackupDate.count(plan.damagedCount, "missing item")) can’t be restored, because the copy is damaged.")
+                    Text(damage(in: plan) ?? "Everything in this backup is in your library.")
                 }
             } else {
                 missing(plan)
@@ -334,6 +333,9 @@ struct RestoreBackupView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(summary(of: plan)).foregroundStyle(.secondary)
+                if let damage = damage(in: plan) {
+                    Label(damage, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
                 if controller.isLibraryInICloud, plan.items.count > 1, plan.items.count * 2 > plan.backup.itemCount {
                     Label(
                         "Much of this backup isn’t in your library. If your library is still arriving from iCloud, wait until it has.",
@@ -395,6 +397,13 @@ struct RestoreBackupView: View {
             get: { ids.wrappedValue.contains(id) },
             set: { if $0 { ids.wrappedValue.insert(id) } else { ids.wrappedValue.remove(id) } }
         )
+    }
+
+    private func damage(in plan: RestorePlan) -> String? {
+        if plan.damagedCount > 0 {
+            return "\(BackupDate.count(plan.damagedCount, "missing item")) can’t be restored, because the copy is damaged. Another backup may have a good one."
+        }
+        return plan.hasDamagedSpaces ? "The Spaces in this backup are damaged. Try another backup to restore Spaces." : nil
     }
 
     private func summary(of plan: RestorePlan) -> String {
