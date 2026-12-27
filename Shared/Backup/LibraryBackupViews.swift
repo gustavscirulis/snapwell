@@ -195,7 +195,8 @@ struct RestoreBackupView: View {
     @State private var plan: RestorePlan?
     @State private var itemIDs = Set<String>()
     @State private var spaceIDs = Set<String>()
-    @State private var includesDetails = true
+    /// Off, because single comments and layouts of items that are still there were most likely deleted on purpose.
+    @State private var includesDetails = false
     @State private var isChoosingFolder = false
     @State private var message: String?
     @State private var result: RestoreResult?
@@ -490,7 +491,7 @@ struct RestoreBackupView: View {
             guard !Task.isCancelled else { return }
             itemIDs = Set(loaded.items.map(\.id))
             spaceIDs = Set(loaded.spaces.map(\.id))
-            includesDetails = true
+            includesDetails = false
             plan = loaded
         } catch is CancellationError {
         } catch {

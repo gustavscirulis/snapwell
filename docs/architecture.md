@@ -170,7 +170,9 @@ external drive, and brings back what is missing. The Mac backs up daily while it
 - `LibraryRestore` only adds. An item is missing when its original or readable sidecar is. An item that is still
   there keeps its current details, also when the backup has other ones. Copies are checked before they are used,
   and an item's sidecar goes last. A restored Space also gets back the items that are still in the library.
-  Spaces and memberships go through `SidecarWriteService`, so they wait for iCloud like other edits.
+  Spaces and memberships go through `SidecarWriteService`, so they wait for iCloud like other edits. Missing
+  comments and layouts of items and Spaces that are still there are a separate choice, off by default, because
+  they were most likely deleted on purpose.
 - On a new device the library's folders may not list everything yet. `ICloudListing` asks iCloud which files exist,
   and an item with any part still on its way isn't restored. Without a complete answer, restoring stops with an
   error. A device that is offline may get an incomplete answer that looks complete, so the restore sheet also asks
