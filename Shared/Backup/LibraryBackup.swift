@@ -353,6 +353,17 @@ struct LibraryFile: Sendable {
 
 /// `spaces.json`, in both formats that Snapwell has used.
 enum SpaceListFile {
+    /// The Spaces that are intact in a list that can't be read as a whole.
+    static func readableSpaces(_ data: Data) -> [SidecarSpace] {
+        let json = try? JSONSerialization.jsonObject(with: data)
+        let spaces = (json as? [String: Any])?["spaces"] as? [Any] ?? json as? [Any] ?? []
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return spaces.filter(JSONSerialization.isValidJSONObject).compactMap {
+            (try? JSONSerialization.data(withJSONObject: $0)).flatMap { try? decoder.decode(SidecarSpace.self, from: $0) }
+        }
+    }
+
     static func decode(_ data: Data) -> SidecarSpacesFile? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

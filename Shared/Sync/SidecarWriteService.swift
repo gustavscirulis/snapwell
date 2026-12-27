@@ -357,6 +357,10 @@ enum SidecarWriteService {
         return true
     }
 
+    static func storedSpaceIDs(in context: ModelContext?) -> Set<String> {
+        Set(((try? context?.fetch(FetchDescriptor<Space>())) ?? []).map(\.id))
+    }
+
     /// Adds an item's sidecar unless there is a readable one.
     nonisolated static func restoreSidecar(
         _ json: [String: Any], id: String, rootURL: URL, isUsingiCloud: Bool

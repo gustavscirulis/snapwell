@@ -416,6 +416,24 @@ struct LibraryBackupTests {
         #expect(names.contains { $0.hasPrefix("spaces damaged") })
     }
 
+    @Test("Spaces that are intact in a damaged list are kept")
+    func keepsReadableSpaces() async throws {
+        let fixture = try fullLibrary()
+        defer { fixture.clean() }
+        let summary = try await fixture.backup().run()
+        // "new" was added on another device after the backup, and "hall" was renamed.
+        try fixture.writeSpaces(["kitchen", "hall", "new"])
+        let text = try #require(fixture.read("spaces.json"))
+        try fixture.write(
+            text.replacingOccurrences(of: #""name":"Name kitchen""#, with: #""nbme":"Name kitchen""#)
+                .replacingOccurrences(of: "Name hall", with: "Corridor"),
+            to: "spaces.json")
+        let plan = try await fixture.restore().plan(for: summary)
+        _ = try await fixture.restore().restore(plan, itemIDs: [], spaceIDs: ["kitchen"], includesDetails: false)
+        let spaces = fixture.json("spaces.json")?["spaces"] as? [[String: Any]]
+        #expect(Set((spaces ?? []).compactMap { $0["name"] as? String }) == ["Name kitchen", "Corridor", "Name new"])
+    }
+
     @Test("A damaged item leaves no comments behind")
     func leavesNoCommentsOfDamagedItem() async throws {
         let fixture = try fullLibrary()
@@ -670,6 +688,12 @@ struct LibraryBackupTests {
             try await restore.restore(earlier, itemIDs: ["a"], spaceIDs: [], includesDetails: false)
         }
         #expect(try await restore.restore(plan, itemIDs: ["a", "b"], spaceIDs: [], includesDetails: false).restoredItems == 2)
+
+        // Only the originals are left, for example after a restore that stopped at the first item.
+        try fixture.remove("metadata")
+        access.cloudPaths = { ["images/a.png", "images/b.png"] }
+        let rest = LibraryRestore(library: fixture.library, isUsingiCloud: true, source: fixture.backups, access: access)
+        #expect(try await rest.plan(for: summary).items.count == 2)
     }
 
     @Test("A backup whose summary hasn't arrived yet keeps its copies")

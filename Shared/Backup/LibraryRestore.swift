@@ -145,7 +145,11 @@ struct LibraryRestore: Sendable {
         let items: Set<String>
         /// Items whose sidecar is here, even if the original isn't. Leaves out those that can't be read.
         let sidecarIDs: Set<String>
+        /// Items whose sidecar iCloud knows, but this device doesn't list yet.
+        let arrivingSidecarIDs: Set<String>
         let spaceIDs: Set<String>
+        /// The Spaces that can still be read in a damaged Spaces file. Nil when the file is intact.
+        let salvagedSpaces: [SidecarSpace]?
 
         let cloudPaths: Set<String>
         let isEmptyInICloud: Bool
@@ -153,12 +157,6 @@ struct LibraryRestore: Sendable {
         /// Also when the file is only in iCloud.
         func exists(_ entry: BackupEntry) -> Bool {
             cloudPaths.contains(entry.path) || ICloudFile.entryURL(for: root.appendingPathComponent(entry.path)) != nil
-        }
-
-        /// iCloud knows the sidecar, but this device doesn't list it yet.
-        func isSidecarArriving(_ id: String) -> Bool {
-            let path = "metadata/\(id).json"
-            return cloudPaths.contains(path) && ICloudFile.entryURL(for: root.appendingPathComponent(path)) == nil
         }
     }
 
@@ -173,7 +171,8 @@ struct LibraryRestore: Sendable {
                 .map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
         }
         // Before looking at the folders, so that a file that lands meanwhile is in one of the two.
-        let arrivingItems = Set(arriving("images") + arriving("metadata"))
+        let arrivingSidecars = Set(arriving("metadata"))
+        let arrivingItems = arrivingSidecars.union(arriving("images"))
         func names(_ folder: String) throws -> Set<String> {
             let url = library.appendingPathComponent(folder, isDirectory: true)
             if let names = LibraryFile.names(in: url) { return names }
@@ -188,7 +187,8 @@ struct LibraryRestore: Sendable {
             return (try? JSONSerialization.jsonObject(with: data)) != nil
         }.map { ($0 as NSString).deletingPathExtension }
         // iCloud lists at least the files that are here, unless it isn't working.
-        if isUsingiCloud, !sidecars.isEmpty || !media.isEmpty, !cloudPaths.contains(where: { $0.hasPrefix("metadata/") }) {
+        for (folder, isEmpty) in [("images", media.isEmpty), ("metadata", sidecars.isEmpty)]
+        where isUsingiCloud && !isEmpty && !cloudPaths.contains(where: { $0.hasPrefix("\(folder)/") }) {
             throw LibraryBackupError.iCloudNotReady
         }
         // An item with any part on its way isn't missing. Its details may be newer than the backup's.
@@ -201,9 +201,12 @@ struct LibraryRestore: Sendable {
         if access.state(spacesURL) == .downloading {
             guard try await access.waitForDownload(spacesURL) else { throw LibraryBackupError.spacesNotDownloaded }
         }
-        let spaces = (try? Data(contentsOf: spacesURL)).flatMap(SpaceListFile.decode)?.spaces ?? []
+        let list = try? Data(contentsOf: spacesURL)
+        let spaces = list.flatMap(SpaceListFile.decode)?.spaces
         return CurrentLibrary(
-            root: library, items: items, sidecarIDs: Set(sidecars), spaceIDs: Set(spaces.map(\.id)),
+            root: library, items: items, sidecarIDs: Set(sidecars),
+            arrivingSidecarIDs: arrivingSidecars.subtracting(sidecars), spaceIDs: Set((spaces ?? []).map(\.id)),
+            salvagedSpaces: spaces == nil ? list.map(SpaceListFile.readableSpaces) ?? [] : nil,
             cloudPaths: cloudPaths, isEmptyInICloud: isUsingiCloud && cloudPaths.isEmpty)
     }
 
@@ -243,7 +246,15 @@ struct LibraryRestore: Sendable {
         let detailsByOwner = Dictionary(
             details.filter { !current.exists($0) }.flatMap { entry in Self.owners(of: entry).map { ($0, [entry]) } }, uniquingKeysWith: +)
         // Without the backup's Spaces nobody can tell which are gone. Another backup may bring them back.
-        let keptSpaces = plan.hasDamagedSpaces ? nil : current.spaceIDs.union(spaceIDs)
+        var keptSpaces: Set<String>?
+        if !plan.hasDamagedSpaces {
+            keptSpaces = current.spaceIDs.union(spaceIDs)
+            if let salvaged = current.salvagedSpaces {
+                // Spaces that aren't in the list now, but will be in the new one.
+                keptSpaces?.formUnion(salvaged.map(\.id))
+                keptSpaces?.formUnion(await MainActor.run { SidecarWriteService.storedSpaceIDs(in: store()) })
+            }
+        }
         let saved = Dictionary(plan.entries.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         let filenames = Dictionary(
             plan.entries.filter { $0.folder == "images" }.map { ($0.stem, ($0.path as NSString).lastPathComponent) },
@@ -253,16 +264,18 @@ struct LibraryRestore: Sendable {
         // is back doesn't count as missing the next time, so everything else that belongs to it goes first.
         if !spaces.isEmpty {
             // Its place in the Space could neither be added now nor found missing later.
-            guard !spaces.contains(where: { $0.itemIDs.contains(where: current.isSidecarArriving) }) else {
+            guard !spaces.contains(where: { !current.arrivingSidecarIDs.isDisjoint(with: $0.itemIDs) }) else {
                 throw LibraryBackupError.iCloudNotReady
             }
             result.failedDetails += plan.unknownMemberships
             var memberships: [SidecarWriteService.RestoredMembership] = []
+            // What the library's own file says is newer than the backup.
+            let salvaged = Dictionary((current.salvagedSpaces ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for space in spaces {
                 try Task.checkCancellation()
                 for entry in detailsByOwner[space.id] ?? [] { result.failedDetails += try addCopy(of: entry) ? 0 : 1 }
                 // Deleting a Space took these items out of it. The others get their place with their sidecar.
-                for id in space.itemIDs where current.sidecarIDs.contains(id) {
+                for id in space.itemIDs where salvaged[space.id] == nil && current.sidecarIDs.contains(id) {
                     guard let entry = saved["metadata/\(id).json"], let filename = filenames[id] else { continue }
                     guard let sidecar = read(entry, as: SidecarMetadata.self) else {
                         try requireSource()
@@ -275,9 +288,11 @@ struct LibraryRestore: Sendable {
             let guidance = saved["spaces.json"].flatMap(source.data(of:)).flatMap(SpaceListFile.decode)
             try requireSource()
             let damagedList = try setAsideDamagedSpaces()
+            let restoredIDs = Set(spaces.map(\.id))
+            let list = spaces.map { salvaged[$0.id] ?? $0.space } + salvaged.values.filter { !restoredIDs.contains($0.id) }
             let isSaved = await MainActor.run { [memberships] in
                 SidecarWriteService.restoreSpaces(
-                    spaces.map(\.space), memberships: memberships, guidance: guidance, context: store(),
+                    list, memberships: memberships, guidance: guidance, context: store(),
                     rootURL: library, isUsingiCloud: isUsingiCloud)
             }
             guard isSaved else {
@@ -294,9 +309,16 @@ struct LibraryRestore: Sendable {
             do {
                 // Before anything is added, so that a damaged one leaves no original without details.
                 let sidecar = try restoredSidecar(of: item, spaceIDs: keptSpaces)
-                // Comments of an item that can't come back would keep out those of a better backup.
+                // With its sidecar in the library, an item is complete as soon as its original is there.
+                // Otherwise comments go second, because those of an item that can't come back would keep
+                // out the ones of a better backup.
+                let isCompleteWithMedia = current.sidecarIDs.contains(item.id)
+                func addDetails() throws {
+                    for entry in detailsByOwner[item.id] ?? [] { result.failedDetails += try addCopy(of: entry) ? 0 : 1 }
+                }
+                if isCompleteWithMedia { try addDetails() }
                 guard try addCopy(of: item.media) else { throw LibraryBackupError.unreadableBackup }
-                for entry in detailsByOwner[item.id] ?? [] { result.failedDetails += try addCopy(of: entry) ? 0 : 1 }
+                if !isCompleteWithMedia { try addDetails() }
                 if let thumbnail = item.thumbnail, !current.exists(thumbnail) { _ = try addCopy(of: thumbnail) }
                 // Goes last, because the apps show an item as soon as its sidecar is there.
                 try SidecarWriteService.restoreSidecar(
