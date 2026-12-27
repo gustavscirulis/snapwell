@@ -383,6 +383,8 @@ private struct ImageCommentBubble: View {
 /// The text of the comment being written, with a button to save it.
 private struct ImageCommentEditor: View {
     let session: ImageCommentSession
+    /// Stays while the editor fades out, when there is no draft anymore.
+    @State private var lastText = ""
     @FocusState private var isFocused: Bool
 
     private var isEmpty: Bool {
@@ -392,7 +394,7 @@ private struct ImageCommentEditor: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField("Add a comment", text: Binding(
-                get: { session.draft?.text ?? "" },
+                get: { session.draft?.text ?? lastText },
                 set: { session.draft?.text = $0 }
             ), axis: .vertical)
                 .textFieldStyle(.plain)
@@ -431,6 +433,9 @@ private struct ImageCommentEditor: View {
         .contentShape(Rectangle())
         .onTapGesture { isFocused = true }
         .task { isFocused = true }
+        .onChange(of: session.draft?.text, initial: true) { _, text in
+            if let text { lastText = text }
+        }
     }
 }
 
