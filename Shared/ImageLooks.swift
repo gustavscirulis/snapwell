@@ -237,7 +237,8 @@ final class ImageLooks {
         case unreadable, visionUnavailable
     }
 
-    private nonisolated static func outdated(
+    /// Downloaded thumbnails that are new, or have changed since they were measured.
+    nonisolated static func outdated(
         _ thumbnails: [String: URL], known: [String: Date]
     ) async -> [(id: String, url: URL, date: Date)] {
         thumbnails.compactMap { id, url in
@@ -321,15 +322,19 @@ private struct ImageLooksUpdater: ViewModifier {
                 #else
                 guard let folder = FileSystemManager.shared?.thumbnailsDir else { return }
                 #endif
-                await ImageLooks.shared.update(thumbnails: Dictionary(uniqueKeysWithValues: ids.map {
+                let thumbnails = Dictionary(uniqueKeysWithValues: ids.map {
                     ($0, folder.appendingPathComponent("\($0).jpg"))
-                }))
+                })
+                // Colors come first, because they are quick.
+                await ImagePalettes.shared.update(thumbnails: thumbnails)
+                guard !Task.isCancelled else { return }
+                await ImageLooks.shared.update(thumbnails: thumbnails)
             }
     }
 }
 
 extension View {
-    /// Keeps `ImageLooks` up to date with the items in the library.
+    /// Keeps `ImagePalettes` and `ImageLooks` up to date with the items in the library.
     func updatesImageLooks(for searchService: SearchIndexService) -> some View {
         modifier(ImageLooksUpdater(searchService: searchService))
     }

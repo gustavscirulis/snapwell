@@ -26,6 +26,8 @@ SOURCES = [
     'Shared/Comments/ImageCommentFiles.swift',
     'Shared/Comments/ImageCommentStore.swift',
     'macos/Snapwell/Services/ImageCommentLibrary.swift',
+    'Shared/ImagePalette.swift',
+    'Shared/ImagePalettes.swift',
     'Shared/VideoMoment.swift',
     'Shared/VideoAnalysis.swift',
     'macos/Snapwell/Services/LibraryBridge/LibraryBridgeProtocol.swift',
