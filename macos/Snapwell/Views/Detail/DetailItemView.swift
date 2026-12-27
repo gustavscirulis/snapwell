@@ -1262,6 +1262,7 @@ struct DetailMetadataSection: View {
             if let duration = item.duration {
                 recordRow("Duration", formatDuration(duration))
             }
+            ImageColorsRow(itemID: item.id, thumbnail: MediaStorageService.shared.thumbnailURL(id: item.id))
             if let urlString = item.sourceURL, let url = URL(string: urlString) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Original")

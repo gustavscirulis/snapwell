@@ -19,7 +19,12 @@ struct SimilarItemsSection: View {
     @Environment(SearchIndexService.self) private var searchService
     @Environment(GridColumnPreferences.self) private var gridColumns
     @Environment(\.modelContext) private var modelContext
-    @State private var matches: [Match] = []
+    @Environment(AppState.self) private var appState
+    @State private var related: [Match] = []
+    @State private var similarColors: [Match] = []
+    /// Colors that other items have too, to narrow the results to one of them.
+    @State private var colors: [PaletteColor] = []
+    @State private var selectedColor: PaletteColor?
 
     /// A copy of what a tile shows, because an item deleted in the meantime can't be read.
     fileprivate struct Match: Identifiable, Equatable {
@@ -61,6 +66,18 @@ struct SimilarItemsSection: View {
         let looksRevision: Int
     }
 
+    private struct ColorRequest: Equatable {
+        let itemID: String
+        let revision: Int
+        let color: PaletteColor?
+    }
+
+    private var showsColors: Bool {
+        !colors.isEmpty && (appState.showsSimilarColors || related.isEmpty)
+    }
+
+    private var matches: [Match] { showsColors ? similarColors : related }
+
     #if os(macOS)
     private let spacing = MasonryLayout.spacing
     #else
@@ -70,14 +87,8 @@ struct SimilarItemsSection: View {
     var body: some View {
         // The container stays in place while empty, so that its task runs.
         VStack(alignment: .leading, spacing: 14) {
-            if !matches.isEmpty {
-                Text("Related")
-                    #if os(macOS)
-                    .font(.system(size: 15, weight: .semibold))
-                    #else
-                    .font(.subheadline.weight(.semibold))
-                    #endif
-                    .accessibilityAddTraits(.isHeader)
+            if !related.isEmpty || !colors.isEmpty {
+                header
                     .padding(.top, 36)
                 grid
             }
@@ -90,7 +101,80 @@ struct SimilarItemsSection: View {
             let found = await SimilarItems.find(for: item, index: searchService, context: modelContext)
             guard !Task.isCancelled else { return }
             let updated = found.map(Match.init)
-            if matches != updated { matches = updated }
+            if related != updated { related = updated }
+        }
+        .task(id: ColorRequest(itemID: item.id, revision: ImagePalettes.shared.revision, color: selectedColor)) {
+            await findColors()
+        }
+    }
+
+    private func findColors() async {
+        guard !item.isRemoved else { return }
+        let itemID = item.id
+        await ImagePalettes.shared.load()
+        let shared = await ImagePalettes.sharedColors(of: itemID, in: ImagePalettes.shared.byItem)
+        guard !Task.isCancelled, !item.isRemoved else { return }
+        let found = await SimilarItems.find(withColorsOf: item, color: selectedColor, context: modelContext)
+        guard !Task.isCancelled else { return }
+        // When no item has all the colors, start with the first color that another item has.
+        if found.isEmpty, selectedColor == nil, let first = shared.first {
+            selectedColor = first
+            return
+        }
+        similarColors = found.map(Match.init)
+        colors = shared
+    }
+
+    private var header: some View {
+        HStack(spacing: 18) {
+            if !related.isEmpty { tab("Related", isSelected: !showsColors) { appState.showsSimilarColors = false } }
+            if !colors.isEmpty { tab("Similar colors", isSelected: showsColors) { appState.showsSimilarColors = true } }
+            Spacer(minLength: 0)
+            if showsColors { colorFilter }
+        }
+    }
+
+    private func tab(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                #if os(macOS)
+                .font(.system(size: 15, weight: .semibold))
+                #else
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+                #endif
+                .foregroundStyle(isSelected ? .primary : .tertiary)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityAddTraits(isSelected ? [.isHeader, .isSelected] : .isHeader)
+    }
+
+    private var colorFilter: some View {
+        HStack(spacing: 0) {
+            ForEach(colors, id: \.hex) { color in
+                let isSelected = selectedColor == color
+                Button {
+                    selectedColor = isSelected ? nil : color
+                } label: {
+                    PaletteDot(color: color, size: 12)
+                        .padding(3)
+                        .overlay {
+                            if isSelected { Circle().strokeBorder(Color.primary.opacity(0.7), lineWidth: 1.5) }
+                        }
+                        .opacity(isSelected || selectedColor == nil ? 1 : 0.45)
+                        #if os(macOS)
+                        .padding(2)
+                        #else
+                        .frame(width: 26, height: 44)
+                        #endif
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Only \(color.hex)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
         }
     }
 
@@ -118,7 +202,8 @@ struct SimilarItemsSection: View {
         var descriptor = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
         guard let found = try? modelContext.fetch(descriptor).first, !found.isRemoved else {
-            matches.removeAll { $0.id == id }
+            related.removeAll { $0.id == id }
+            similarColors.removeAll { $0.id == id }
             return
         }
         onSelect(found, thumbnail)

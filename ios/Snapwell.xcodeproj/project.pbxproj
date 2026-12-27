@@ -137,6 +137,7 @@
 		51A17E5EC71AB00000000002 /* SimilarItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A17E5EC71AF00000000002 /* SimilarItems.swift */; };
 		51A17E5EC71CB00000000002 /* ImageLooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A17E5EC71CF00000000002 /* ImageLooks.swift */; };
 		C0107A1E77E0B01000000002 /* ImagePalettes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0B02000000002 /* ImagePalettes.swift */; };
+		C0107A1E77E0D01000000002 /* ImageColorsRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0D02000000002 /* ImageColorsRow.swift */; };
 		C0107A1E77E0A01000000002 /* ImagePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0A02000000002 /* ImagePalette.swift */; };
 		BE74209396FD4816A2277F8A /* LibraryShufflePreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C155590E4034C86BC3F5C1B /* LibraryShufflePreferencesTests.swift */; };
 /* End PBXBuildFile section */
@@ -306,6 +307,7 @@
 		51A17E5EC71AF00000000002 /* SimilarItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/SimilarItems.swift"; sourceTree = SOURCE_ROOT; };
 		51A17E5EC71CF00000000002 /* ImageLooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/ImageLooks.swift"; sourceTree = SOURCE_ROOT; };
 		C0107A1E77E0B02000000002 /* ImagePalettes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/ImagePalettes.swift"; sourceTree = SOURCE_ROOT; };
+		C0107A1E77E0D02000000002 /* ImageColorsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/ImageColorsRow.swift"; sourceTree = SOURCE_ROOT; };
 		C0107A1E77E0A02000000002 /* ImagePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/ImagePalette.swift"; sourceTree = SOURCE_ROOT; };
 		4C155590E4034C86BC3F5C1B /* LibraryShufflePreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Tests/Compatibility/LibraryShufflePreferencesTests.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -418,6 +420,7 @@
 				51A17E5EC71AF00000000002 /* SimilarItems.swift */,
 				51A17E5EC71CF00000000002 /* ImageLooks.swift */,
 				C0107A1E77E0B02000000002 /* ImagePalettes.swift */,
+				C0107A1E77E0D02000000002 /* ImageColorsRow.swift */,
 				C0107A1E77E0A02000000002 /* ImagePalette.swift */,
 				20A1E449B5FE4638902E15EE /* LibraryShufflePreferences.swift */,
 				CCCE124AE66E44C1A8034405 /* GridColumnPreferencesTests.swift */,
@@ -864,6 +867,7 @@
 				51A17E5EC71AB00000000002 /* SimilarItems.swift in Sources */,
 				51A17E5EC71CB00000000002 /* ImageLooks.swift in Sources */,
 				C0107A1E77E0B01000000002 /* ImagePalettes.swift in Sources */,
+				C0107A1E77E0D01000000002 /* ImageColorsRow.swift in Sources */,
 				C0107A1E77E0A01000000002 /* ImagePalette.swift in Sources */,
 				573F54369E0144379E17765B /* LibraryShufflePreferences.swift in Sources */,
 				10F28BDD50DB4FC8B5375B4F /* GridColumnChooser.swift in Sources */,

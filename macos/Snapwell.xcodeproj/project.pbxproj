@@ -25,6 +25,7 @@
 		51A17E5EC71AB00000000001 /* SimilarItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A17E5EC71AF00000000001 /* SimilarItems.swift */; };
 		51A17E5EC71CB00000000001 /* ImageLooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A17E5EC71CF00000000001 /* ImageLooks.swift */; };
 		C0107A1E77E0B01000000001 /* ImagePalettes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0B02000000001 /* ImagePalettes.swift */; };
+		C0107A1E77E0D01000000001 /* ImageColorsRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0D02000000001 /* ImageColorsRow.swift */; };
 		C0107A1E77E0A01000000001 /* ImagePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0A02000000001 /* ImagePalette.swift */; };
 		16533FC36A445B4D962A63BC /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 501A2A024546CE505EAF837E /* main.swift */; };
 		16862CC30F64AE5FF54E6B08 /* AIAnalysisService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A842B59CE5051AC1F090B565 /* AIAnalysisService.swift */; };
@@ -334,6 +335,7 @@
 		51A17E5EC71AF00000000001 /* SimilarItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimilarItems.swift; sourceTree = "<group>"; };
 		51A17E5EC71CF00000000001 /* ImageLooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLooks.swift; sourceTree = "<group>"; };
 		C0107A1E77E0B02000000001 /* ImagePalettes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePalettes.swift; sourceTree = "<group>"; };
+		C0107A1E77E0D02000000001 /* ImageColorsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageColorsRow.swift; sourceTree = "<group>"; };
 		C0107A1E77E0A02000000001 /* ImagePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePalette.swift; sourceTree = "<group>"; };
 		BD9678300531C8CF7A4BD438 /* IntegrationTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntegrationTestSupport.swift; sourceTree = "<group>"; };
 		BE2E28449E81C30CB51CA8FA /* LibraryBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBridgeTests.swift; sourceTree = "<group>"; };
@@ -579,6 +581,7 @@
 				51A17E5EC71AF00000000001 /* SimilarItems.swift */,
 				51A17E5EC71CF00000000001 /* ImageLooks.swift */,
 				C0107A1E77E0B02000000001 /* ImagePalettes.swift */,
+				C0107A1E77E0D02000000001 /* ImageColorsRow.swift */,
 				C0107A1E77E0A02000000001 /* ImagePalette.swift */,
 				6AF88AC4308481021F85617F /* SearchIndexService.swift */,
 				BA80AF17C7565E2D77CCEABF /* ShareStagingStore.swift */,
@@ -990,6 +993,7 @@
 				51A17E5EC71AB00000000001 /* SimilarItems.swift in Sources */,
 				51A17E5EC71CB00000000001 /* ImageLooks.swift in Sources */,
 				C0107A1E77E0B01000000001 /* ImagePalettes.swift in Sources */,
+				C0107A1E77E0D01000000001 /* ImageColorsRow.swift in Sources */,
 				C0107A1E77E0A01000000001 /* ImagePalette.swift in Sources */,
 				F18AE83EC1B782AA4F5F4ADE /* LibraryUnavailableView.swift in Sources */,
 				A0EA890D692E87571222BD3A /* LocalToiCloudMigrationService.swift in Sources */,

@@ -82,6 +82,13 @@ struct ImagePaletteTests {
 
         let blue = try #require(palettes["blue"]?.colors.first)
         #expect(Set(await ImagePalettes.closest(to: "blue", color: blue, in: palettes)) == ["bluer", "blue on white"])
+
+        // Only the blue is in the other image.
+        let two = [
+            "sky": try palette((color: (31, 60, 238), count: 70), (color: (240, 50, 10), count: 30)),
+            "bluer": try #require(palettes["bluer"]),
+        ]
+        #expect(await ImagePalettes.sharedColors(of: "sky", in: two).map(\.hex) == ["#1F3CEE"])
     }
 
     @Test("Palettes are measured once, saved, and forgotten with their item")

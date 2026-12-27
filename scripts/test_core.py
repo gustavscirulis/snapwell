@@ -23,6 +23,8 @@ SOURCES = [
     'Shared/SearchIndexService.swift',
     'Shared/SimilarItems.swift',
     'Shared/ImageLooks.swift',
+    'Shared/ImagePalette.swift',
+    'Shared/ImagePalettes.swift',
     'Shared/VideoMoment.swift',
     'Shared/VideoAnalysis.swift',
     'macos/Snapwell/Services/LibraryBridge/LibraryBridgeProtocol.swift',

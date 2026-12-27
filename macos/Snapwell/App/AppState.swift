@@ -22,6 +22,8 @@ struct DetailGridTarget: Equatable {
 @Observable
 @MainActor
 final class AppState {
+    /// Whether the grid below an open item shows similar colors instead of related items.
+    var showsSimilarColors = false
     var selectedIds: Set<String> = []
     var anchorId: String?
 

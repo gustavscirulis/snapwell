@@ -340,6 +340,10 @@ than shading does, and each color is one that really occurs in the image, so fla
 Small vivid accents are kept. `ImagePalettes` measures downloaded thumbnails in the background after launch,
 including those of items without analysis, and keeps the results in Caches. It never writes to sidecars.
 
+The colors are dots in the record beside the description (`ImageColorsRow`); a click copies the hex code. Below, Similar
+colors is a second choice beside Related, with dots that narrow it to one color. It lists only colors that another item
+has. When no item has the whole palette, it starts with the first of those.
+
 Two palettes are similar only when each has the other's main colors, so a white background alone isn't a match.
 `SimilarItems.find(withColorsOf:)` also finds items that have one given color, and hides the same items as Related.
 

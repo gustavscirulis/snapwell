@@ -103,6 +103,14 @@ final class ImagePalettes {
             .prefix(limit).map(\.key)
     }
 
+    /// The colors of an item that at least one other item has too.
+    nonisolated static func sharedColors(of itemID: String, in palettes: [String: ImagePalette]) async -> [PaletteColor] {
+        guard let palette = palettes[itemID] else { return [] }
+        return palette.colors.filter { color in
+            palettes.contains { id, other in id != itemID && other.presence(of: color) >= presenceThreshold }
+        }
+    }
+
     /// Below this, images share a background but not a palette.
     private nonisolated static let similarityThreshold = 0.55
     private nonisolated static let presenceThreshold = 0.3

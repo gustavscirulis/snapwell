@@ -86,6 +86,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### Both
 
+- [image-colors] See an item's main colors in its details, copy their codes, and find other items with similar colors.
 - [similar-items] See related images and videos from your library, matched by subject and look, in a grid below an item's details in full screen, and open one to keep exploring.
 - [delete-online-only-media] Delete media whose original is only in iCloud, without opening or downloading it first.
 - [trash-retention] Keep deleted media in Trash for the full 30 days, however old the file is.
