@@ -207,6 +207,8 @@ struct DeletedItemInfo {
     let analyzedAt: Date?
     let analysisProvider: String?
     let analysisModel: String?
+    /// What the one the library already had took over, when this was a duplicate of it.
+    var takeover: DuplicateRemoval.Takeover?
 
     static func snapshot(of item: MediaItem) -> DeletedItemInfo {
         let analysis = item.analysisResult
