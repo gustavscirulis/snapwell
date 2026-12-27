@@ -22,7 +22,20 @@ struct BrowserSettingsTab: View {
     var body: some View {
         Form {
             Section {
-                Text("Save full-page screenshots of websites with one click.")
+                HStack(spacing: 12) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: 40, height: 40)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Snapwell browser extension")
+                            .font(.headline)
+                        Text("Adds a button to your browser that saves full-page screenshots to Snapwell.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
             }
 
             Section("Browsers") {
