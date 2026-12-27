@@ -204,6 +204,8 @@ final class ImageLooks {
         var failures = 0
         for (id, url, date) in outdated {
             guard !Task.isCancelled else { break }
+            // Another round can have measured it in the meantime.
+            guard byItem[id]?.thumbnailDate != date else { continue }
             switch await Self.measure(url, date: date, makePrint: makePrint) {
             case .success(let look):
                 failures = 0
@@ -312,7 +314,7 @@ private struct ImageLooksUpdater: ViewModifier {
             ) {
                 // Lets launch finish, and gathers changes that come close together.
                 try? await Task.sleep(for: .seconds(2))
-                let ids = searchService.traits.byItem.keys
+                let ids = searchService.itemIDs
                 guard !Task.isCancelled, !ids.isEmpty else { return }
                 #if os(macOS)
                 let folder = MediaStorageService.shared.thumbnailDir
@@ -327,7 +329,7 @@ private struct ImageLooksUpdater: ViewModifier {
 }
 
 extension View {
-    /// Keeps `ImageLooks` up to date with the described items in the library.
+    /// Keeps `ImageLooks` up to date with the items in the library.
     func updatesImageLooks(for searchService: SearchIndexService) -> some View {
         modifier(ImageLooksUpdater(searchService: searchService))
     }

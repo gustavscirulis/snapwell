@@ -23,6 +23,8 @@ enum SidecarWriteService {
         var addedSpaceIds: [String]?
         var removedSpaceIds: [String]?
         var analysis: PendingAnalysis?
+        var addedSourceURL: String?
+        var removedSourceURL: String?
     }
 
     /// The parts of a Space that can be edited on their own.
@@ -210,6 +212,20 @@ enum SidecarWriteService {
                 patterns: result.patterns.map { SidecarPattern(name: $0.name, confidence: $0.confidence) },
                 analyzedAt: result.analyzedAt
             )
+        }
+    }
+
+    /// Adds a link, unless the file has one by the time it is written.
+    static func addSourceURL(_ link: String, to item: MediaItem, rootURL: URL, isUsingiCloud: Bool? = nil) {
+        enqueueItem(item, rootURL: rootURL, isUsingiCloud: isUsingiCloud) {
+            ($0.addedSourceURL, $0.removedSourceURL) = (link, nil)
+        }
+    }
+
+    /// Removes a link that was added, but not one that replaced it.
+    static func removeSourceURL(_ link: String, from item: MediaItem, rootURL: URL, isUsingiCloud: Bool? = nil) {
+        enqueueItem(item, rootURL: rootURL, isUsingiCloud: isUsingiCloud) {
+            ($0.addedSourceURL, $0.removedSourceURL) = (nil, link)
         }
     }
 
@@ -457,6 +473,9 @@ enum SidecarWriteService {
             if ids.isEmpty { json.removeValue(forKey: "spaceIds") }
             else { json["spaceIds"] = ids }
         }
+        let savedLink = json["sourceURL"] as? String ?? ""
+        if let link = edit.removedSourceURL, link == savedLink { json.removeValue(forKey: "sourceURL") }
+        if let link = edit.addedSourceURL, savedLink.isEmpty { json["sourceURL"] = link }
         // Another device may have saved a later analysis while this one was waiting.
         let savedAnalysis = (json["analyzedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
         if let analysis = edit.analysis {
