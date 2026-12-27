@@ -90,7 +90,8 @@ struct ImageImportServiceTests {
             context.fill(CGRect(x: 0, y: 0, width: 3000, height: 1500))
         }
         let encoded = try #require(AIAnalysisService.imageToBase64(image))
-        let sent = try #require(OriginalImage(try #require(Data(base64Encoded: encoded))))
+        let data = try #require(Data(base64Encoded: encoded))
+        let sent = try #require(OriginalImage(data))
         #expect(sent.width == Int(AIAnalysisService.maxImageDimension))
         #expect(sent.height == Int(AIAnalysisService.maxImageDimension) / 2)
     }
