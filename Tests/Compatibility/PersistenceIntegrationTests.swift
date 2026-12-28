@@ -205,7 +205,9 @@ struct PersistenceIntegrationTests {
                 guidance: backup, context: context, rootURL: library, isUsingiCloud: false))
         }
         let data = try Data(contentsOf: library.appendingPathComponent("spaces.json"))
-        let file = try #require(SpaceListFile.decode(data))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let file = try decoder.decode(SidecarSpacesFile.self, from: data)
         #expect(file.spaces.map(\.name) == ["New name", "Gone", "Home"])
         #expect(file.spaces.first?.customPrompt == nil)
         #expect(file.allSpaceGuidance != "Guidance from the backup")
