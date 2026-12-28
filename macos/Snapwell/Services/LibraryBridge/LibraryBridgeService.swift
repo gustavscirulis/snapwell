@@ -142,6 +142,10 @@ final class LibraryBridgeService {
         let limit = min(max(arguments.limit ?? Self.maxThumbnails, 1), 50)
         let shown = Array(items.dropFirst(max(arguments.offset ?? 0, 0)).prefix(limit))
         let thumbnailCount = arguments.thumbnails == false ? 0 : Self.maxThumbnails
+        // Read before waiting for thumbnails, because an item can be deleted meanwhile.
+        let summaries = shown.enumerated().map { index, item in
+            Summary(item, thumbnailNumber: index < thumbnailCount ? index + 1 : nil)
+        }
         let previews = await thumbnailFiles(for: Array(shown.prefix(thumbnailCount)))
         var notes: [String] = []
         if !matchedAllWords, !items.isEmpty {
@@ -154,9 +158,7 @@ final class LibraryBridgeService {
         var response = try json(SearchResults(
             totalMatches: items.count,
             note: notes.isEmpty ? nil : notes.joined(separator: " "),
-            items: shown.enumerated().map { index, item in
-                Summary(item, thumbnailNumber: index < thumbnailCount ? index + 1 : nil)
-            }
+            items: summaries
         ))
         // One numbered sheet rather than separate images, because some clients drop all but the first.
         response.jpeg = await Self.thumbnailSheet(of: previews)

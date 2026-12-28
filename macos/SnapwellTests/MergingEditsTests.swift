@@ -236,6 +236,34 @@ struct MergingEditsTests {
         #expect(try context.fetchCount(FetchDescriptor<Space>()) == 1)
     }
 
+    @Test("A link removed on another device is removed here, and a missing one changes nothing")
+    func syncsRemovedLink() async throws {
+        let service = service()
+        let id = "linked"
+        func save(link: String?, removed: String? = nil) throws {
+            try IntegrationTestSupport.writeSidecarJSON(IntegrationTestSupport.makeSidecar(id: id), to: root)
+            var raw = try json(at: sidecarURL(id))
+            raw["sourceURL"] = link
+            raw["removedSourceURL"] = removed
+            try JSONSerialization.data(withJSONObject: raw).write(to: sidecarURL(id))
+        }
+        try IntegrationTestSupport.createDummyMedia(id: id, in: root)
+        try save(link: "https://example.com/a")
+        let watcher = watcher(service)
+        defer { watcher.stopWatching() }
+        await watcher.initialSync(context: context)
+        let item = try #require(try context.fetch(FetchDescriptor<MediaItem>()).first)
+
+        let (a, b) = ("https://example.com/a", "https://example.com/b")
+        for (link, removed, expected) in [
+            (nil, nil, a), (nil, b, a), (nil, a, nil), (a, nil, a), (b, a, b),
+        ] as [(String?, String?, String?)] {
+            try save(link: link, removed: removed)
+            await watcher.resyncFromDisk()
+            #expect(item.sourceURL == expected)
+        }
+    }
+
     @Test("A change from another device that lands during a local change is still read")
     func remoteChangeDuringLocalChange() async throws {
         let service = service()

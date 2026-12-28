@@ -148,6 +148,11 @@ struct DetailItemView: View {
 
     private var currentItem: MediaItem { items[currentIndex] }
 
+    /// Another device or an AI app can delete the item while it's open. Its values can't be read then.
+    private var isShowingItem: Bool { items.indices.contains(currentIndex) && !currentItem.isRemoved }
+
+    private func isShowing(_ id: String) -> Bool { isShowingItem && currentItem.id == id }
+
     private var pageTravelDistance: CGFloat {
         lastWindowWidth + detailColumnLeadingInset
     }
@@ -175,7 +180,7 @@ struct DetailItemView: View {
         self.sourceFrame = sourceFrame
         self.onClose = onClose
         _currentIndex = State(initialValue: startIndex)
-        let initialImage = openingImage ?? ImageCacheService.shared.image(forKey: items[startIndex].id)
+        let initialImage = openingImage ?? ImageCacheService.shared.image(forKey: startItemId)
         _image = State(initialValue: initialImage)
         _heroImage = State(initialValue: initialImage)
         self.onCurrentItemChanged = onCurrentItemChanged
@@ -188,6 +193,14 @@ struct DetailItemView: View {
     }
 
     var body: some View {
+        if isShowingItem {
+            viewer
+        } else {
+            Color.clear.onAppear(perform: closeAfterRemoval)
+        }
+    }
+
+    private var viewer: some View {
         // Backdrop — outside GeometryReader so it can extend under the toolbar
         ZStack {
             ZStack {
@@ -217,11 +230,11 @@ struct DetailItemView: View {
             ZStack {
                 // Adjacent images for swipe navigation (only in settled phase)
                 if phase == .settled {
-                    if currentIndex > 0 {
+                    if currentIndex > 0, !items[currentIndex - 1].isRemoved {
                         adjacentItemView(for: items[currentIndex - 1], windowSize: windowSize)
                             .offset(x: -pageTravelDistance + swipeOffset)
                     }
-                    if currentIndex < items.count - 1 {
+                    if currentIndex < items.count - 1, !items[currentIndex + 1].isRemoved {
                         adjacentItemView(for: items[currentIndex + 1], windowSize: windowSize)
                             .offset(x: pageTravelDistance + swipeOffset)
                     }
@@ -328,16 +341,21 @@ struct DetailItemView: View {
             guard image == nil, videoPlayer == nil, !phase.isClosing,
                   let ids = notification.object as? Set<String>, ids.contains(currentItem.id)
             else { return }
-            let item = currentItem
+            let (id, filename) = (currentItem.id, currentItem.filename)
             Task {
-                guard let preview = await ImageCacheService.shared.loadLocalThumbnail(id: item.id, filename: item.filename),
-                      currentItem.id == item.id, !phase.isClosing, image == nil, videoPlayer == nil
+                guard let preview = await ImageCacheService.shared.loadLocalThumbnail(id: id, filename: filename),
+                      isShowing(id), !phase.isClosing, image == nil, videoPlayer == nil
                 else { return }
                 image = preview
             }
         }
+        .onChange(of: incomingItems.count) {
+            // The items beside this one may have changed.
+            guard phase == .settled, !isNavigating else { return }
+            preloadAdjacentImages()
+        }
         .onChange(of: orderingGeneration) {
-            guard !phase.isClosing,
+            guard !phase.isClosing, isShowingItem,
                   let index = incomingItems.firstIndex(where: { $0.id == currentItem.id }) else { return }
             navigationGeneration += 1
             navigationFallbackTask?.cancel()
@@ -413,7 +431,7 @@ struct DetailItemView: View {
         openingTask?.cancel()
         openingTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(30))
-            guard !Task.isCancelled, phase == .opening else { return }
+            guard !Task.isCancelled, phase == .opening, isShowingItem else { return }
 
             var transaction = Transaction()
             transaction.disablesAnimations = true
@@ -426,7 +444,7 @@ struct DetailItemView: View {
             }
             // Render the frozen source once before starting the flight.
             try? await Task.sleep(for: .milliseconds(16))
-            guard !Task.isCancelled, phase == .opening else { return }
+            guard !Task.isCancelled, phase == .opening, isShowingItem else { return }
             await openHero()
         }
     }
@@ -439,7 +457,7 @@ struct DetailItemView: View {
         withAnimation(SnapSpring.hero(reduced: reduceMotion)) {
             heroAtDestination = true
         } completion: {
-            guard phase == .opening, currentItem.id == openingID else { return }
+            guard phase == .opening, isShowing(openingID) else { return }
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
@@ -615,12 +633,23 @@ struct DetailItemView: View {
     }
 
     private func triggerClose(then afterClose: (() -> Void)? = nil) {
-        guard !phase.isClosing else { return }
+        guard !phase.isClosing, isShowingItem else { return }
         navigationGeneration += 1
         isNavigating = false
         navigationFallbackTask?.cancel()
         loadTask?.cancel()
         startHeroClose(then: afterClose)
+    }
+
+    /// There is nothing left to fly back to the grid.
+    private func closeAfterRemoval() {
+        navigationGeneration += 1
+        navigationFallbackTask?.cancel()
+        openingTask?.cancel()
+        loadTask?.cancel()
+        cleanupVideo()
+        appState.comments.reset()
+        onClose()
     }
 
     private func startHeroClose(then afterClose: (() -> Void)?) {
@@ -663,7 +692,7 @@ struct DetailItemView: View {
         withAnimation(visibleTarget == nil ? .easeOut(duration: reduceMotion ? 0.15 : 0.2) : SnapSpring.hero(reduced: reduceMotion)) {
             heroAtDestination = false
         } completion: {
-            guard phase.isClosing, currentItem.id == closingID else { return }
+            guard phase.isClosing, isShowing(closingID) else { return }
             if currentItem.isVideo { cleanupVideo() }
             onClose()
             afterClose?()
@@ -745,7 +774,16 @@ struct DetailItemView: View {
 
     // MARK: - Navigation
 
-    private func navigateTo(_ newIndex: Int) {
+    private func dropRemovedItems() {
+        guard !isNavigating, let live = items.droppingRemoved(keeping: currentIndex) else { return }
+        items = live.items
+        currentIndex = live.index
+    }
+
+    private func navigateTo(_ requestedIndex: Int) {
+        let step = requestedIndex - currentIndex
+        dropRemovedItems()
+        let newIndex = currentIndex + step
         guard phase == .settled, !isNavigating,
               newIndex >= 0, newIndex < items.count, newIndex != currentIndex else {
             withAnimation(SnapSpring.standard(reduced: reduceMotion)) { swipeOffset = 0 }
@@ -779,6 +817,7 @@ struct DetailItemView: View {
     private func showSimilar(_ item: MediaItem) {
         let currentID = currentItem.id
         guard phase == .settled, !isNavigating, !isZoomed, item.id != currentID else { return }
+        dropRemovedItems()
         var reordered = items.filter { $0.id != item.id }
         guard let index = reordered.firstIndex(where: { $0.id == currentID }) else { return }
         reordered.insert(item, at: index + 1)
@@ -790,6 +829,15 @@ struct DetailItemView: View {
     private func completeNavigation(to newIndex: Int, generation: Int) {
         guard phase == .settled, isNavigating, navigationGeneration == generation else { return }
         navigationFallbackTask?.cancel()
+        guard !items[newIndex].isRemoved else {
+            // It was deleted during the swipe, so stay here.
+            isNavigating = false
+            swipeOffset = 0
+            guard isShowingItem else { return }
+            startLoadingCurrentItem()
+            preloadAdjacentImages()
+            return
+        }
 
         let t = Transaction(animation: nil)
         withTransaction(t) {
@@ -805,10 +853,9 @@ struct DetailItemView: View {
         onCurrentItemChanged?(items[newIndex].id)
         appState.detailItem = items[newIndex].id
 
-        startLoadingCurrentItem()
-
-        preloadAdjacentImages()
         isNavigating = false
+        startLoadingCurrentItem()
+        preloadAdjacentImages()
     }
 
     // MARK: - Item Loading
@@ -819,8 +866,9 @@ struct DetailItemView: View {
     }
 
     private func loadCurrentItem(retry: Bool) async {
+        guard !Task.isCancelled, isShowingItem else { return }
         let item = currentItem
-        guard !Task.isCancelled else { return }
+        let itemID = item.id
 
         let storage = MediaStorageService.shared
         let downloading = storage.mediaDownloadState(filename: item.filename) == .downloading
@@ -836,7 +884,7 @@ struct DetailItemView: View {
             let preview = await ImageCacheService.shared.waitForThumbnail(
                 id: item.id, filename: item.filename, timeout: .milliseconds(300), pollInterval: .milliseconds(100)
             )
-            guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
+            guard !Task.isCancelled, isShowing(itemID), !phase.isClosing else { return }
             switch preview {
             case .loaded(let thumbnail):
                 image = thumbnail
@@ -850,7 +898,7 @@ struct DetailItemView: View {
         let slowStatusTask = downloading ? Task { @MainActor in
             do { try await Task.sleep(for: .seconds(10)) }
             catch { return }
-            guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
+            guard !Task.isCancelled, isShowing(itemID), !phase.isClosing else { return }
             mediaLoadStatus = .downloadDelayed
         } : nil
         let mediaURL = await storage.localMediaURL(
@@ -859,7 +907,7 @@ struct DetailItemView: View {
             retry: retry
         )
         slowStatusTask?.cancel()
-        guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
+        guard !Task.isCancelled, isShowing(itemID), !phase.isClosing else { return }
         guard let mediaURL else {
             mediaLoadStatus = downloading ? .downloadUnavailable : .unavailable
             return
@@ -871,7 +919,7 @@ struct DetailItemView: View {
         }
         gifURL = item.isGIF ? mediaURL : nil
         let loaded = await loadFullResImageFor(item, at: mediaURL)
-        guard !Task.isCancelled, currentItem.id == item.id, !phase.isClosing else { return }
+        guard !Task.isCancelled, isShowing(itemID), !phase.isClosing else { return }
         mediaLoadStatus = loaded ? .idle : .unavailable
     }
 
@@ -895,6 +943,8 @@ struct DetailItemView: View {
     }
 
     private func preloadAdjacentImages() {
+        dropRemovedItems()
+        guard isShowingItem else { return }
         let keepIds = Set(
             [currentIndex - 1, currentIndex, currentIndex + 1]
                 .filter { $0 >= 0 && $0 < items.count }
@@ -909,15 +959,17 @@ struct DetailItemView: View {
             let idx = currentIndex + offset
             guard idx >= 0, idx < items.count else { continue }
             let adjItem = items[idx]
-            if adjacentImages[adjItem.id] != nil { continue }
-            if ImageCacheService.shared.image(forKey: adjItem.id) != nil { continue }
+            let (id, filename) = (adjItem.id, adjItem.filename)
+            if adjacentImages[id] != nil { continue }
+            if ImageCacheService.shared.image(forKey: id) != nil { continue }
 
             Task {
-                if let loaded = await ImageCacheService.shared.loadLocalThumbnail(id: adjItem.id, filename: adjItem.filename) {
+                if let loaded = await ImageCacheService.shared.loadLocalThumbnail(id: id, filename: filename) {
                     guard !Task.isCancelled,
-                          abs((items.firstIndex(where: { $0.id == adjItem.id }) ?? -100) - currentIndex) <= 1
+                          let index = items.firstIndex(where: { !$0.isRemoved && $0.id == id }),
+                          abs(index - currentIndex) <= 1
                     else { return }
-                    adjacentImages[adjItem.id] = loaded
+                    adjacentImages[id] = loaded
                 }
             }
         }
@@ -998,7 +1050,7 @@ struct DetailItemView: View {
         guard pendingFullResImage != nil else { return }
         Task { @MainActor in
             await Task.yield()
-            guard phase == .settled, currentItem.id == itemID,
+            guard phase == .settled, isShowing(itemID),
                   let pendingFullResImage else { return }
             image = pendingFullResImage
             self.pendingFullResImage = nil
@@ -1054,17 +1106,20 @@ struct DetailItemView: View {
     // MARK: - Image Loading
 
     private func loadPreview(for item: MediaItem) async {
-        guard case .loaded(let preview) = await ImageCacheService.shared.waitForThumbnail(id: item.id, filename: item.filename),
-              !Task.isCancelled, currentItem.id == item.id, !phase.isClosing, image == nil, videoPlayer == nil
+        guard !item.isRemoved else { return }
+        let itemID = item.id
+        guard case .loaded(let preview) = await ImageCacheService.shared.waitForThumbnail(id: itemID, filename: item.filename),
+              !Task.isCancelled, isShowing(itemID), !phase.isClosing, image == nil, videoPlayer == nil
         else { return }
         image = preview
     }
 
     private func loadFullResImageFor(_ item: MediaItem, at url: URL) async -> Bool {
+        let itemID = item.id
         let loaded: NSImage? = await Task.detached(priority: .utility) {
             NSImage(contentsOf: url)
         }.value
-        guard let loaded, !Task.isCancelled, currentItem.id == item.id else { return false }
+        guard let loaded, !Task.isCancelled, isShowing(itemID) else { return false }
         // Hold the original until the flight lands to avoid a mid-animation re-raster.
         if phase == .settled {
             image = loaded
@@ -1103,10 +1158,11 @@ struct DetailItemView: View {
             onShare: { onShare?(currentItem.id, frame) },
             onRedoAnalysis: { onRedoAnalysis?(currentItem.id) },
             onDelete: {
+                let id = currentItem.id
                 triggerClose()
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(400))
-                    onDelete?(currentItem.id)
+                    onDelete?(id)
                 }
             }
         )

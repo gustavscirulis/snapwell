@@ -307,8 +307,8 @@ public func requiredID(_ object: JSON) throws -> String {
 
 public func validateNotes(_ notes: String) throws {
     let lines = notes.split(whereSeparator: \.isNewline).map(String.init)
-    guard (2...4).contains(lines.count), lines.allSatisfy({ $0.hasPrefix("• ") && $0.count > 4 }),
-          notes.count <= 4000 else { throw ReleaseError("What's New must contain 2–4 nonempty • bullets and at most 4,000 characters") }
+    guard (2...12).contains(lines.count), lines.allSatisfy({ $0.hasPrefix("• ") && $0.count > 4 }),
+          notes.count <= 4000 else { throw ReleaseError("What's New must contain 2–12 nonempty • bullets and at most 4,000 characters") }
 }
 
 public func nextBuild(_ builds: [JSON], local: Int) throws -> Int {

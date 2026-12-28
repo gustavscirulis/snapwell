@@ -420,7 +420,7 @@ struct GridItemView: View, Equatable {
                     hoverTask = Task {
                         try? await Task.sleep(for: .milliseconds(200))
                         let storage = MediaStorageService.shared
-                        guard !Task.isCancelled,
+                        guard !Task.isCancelled, !item.isRemoved,
                               storage.mediaDownloadState(filename: item.filename) == .downloaded else { return }
                         // Only arm the suppress flag when actually creating a new preview —
                         // re-entering an already-previewing item won't spawn a new layer.
@@ -762,7 +762,7 @@ struct GridDragExportPayload {
         storage: MediaStorageService
     ) {
         let selectedItems = orderedItems.filter { item in
-            effectiveIds.contains(item.id) && !item.isDeleted
+            !item.isRemoved && effectiveIds.contains(item.id)
         }
         let exportItems = selectedItems.isEmpty ? [draggedItem] : selectedItems
         let allOriginalsAvailable = !storage.isUsingiCloud || storage.keepsOriginalsDownloaded

@@ -154,6 +154,31 @@ struct PersistenceIntegrationTests {
         }
     }
 
+    @Test("An open list drops items deleted elsewhere and stays on the same item")
+    func openListDropsDeletedItems() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try withContext(at: root.appendingPathComponent("library.store")) { context in
+            let items = ["a", "b", "c", "d"].map {
+                MediaItem(id: $0, mediaType: .image, filename: "\($0).png", width: 1, height: 1)
+            }
+            items.forEach(context.insert)
+            try context.save()
+            #expect(items.droppingRemoved(keeping: 2) == nil)
+
+            context.delete(items[0])
+            context.delete(items[3])
+            // Before and after the deletion is saved.
+            #expect(items.droppingRemoved(keeping: 2)?.items.map(\.id) == ["b", "c"])
+            try context.save()
+            let live = try #require(items.droppingRemoved(keeping: 2))
+            #expect(live.items.map(\.id) == ["b", "c"])
+            #expect(live.index == 1)
+            #expect(items.droppingRemoved(keeping: 0) == nil)
+            #expect(items.droppingRemoved(keeping: 9) == nil)
+        }
+    }
+
     @Test("Restoring without a Spaces file keeps the Spaces that the store still has")
     func restoreKeepsStoredSpaces() throws {
         let library = try IntegrationTestSupport.makeTempRoot()
@@ -180,7 +205,9 @@ struct PersistenceIntegrationTests {
                 guidance: backup, context: context, rootURL: library, isUsingiCloud: false))
         }
         let data = try Data(contentsOf: library.appendingPathComponent("spaces.json"))
-        let file = try #require(SpaceListFile.decode(data))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let file = try decoder.decode(SidecarSpacesFile.self, from: data)
         #expect(file.spaces.map(\.name) == ["New name", "Gone", "Home"])
         #expect(file.spaces.first?.customPrompt == nil)
         #expect(file.allSpaceGuidance != "Guidance from the backup")

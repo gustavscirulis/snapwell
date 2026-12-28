@@ -411,24 +411,6 @@ struct BackupFolder: Equatable, Sendable {
     }()
 }
 
-extension FileManager {
-    /// Returns false when there already is a file. `moveItem` checks first and could replace one that
-    /// arrives from iCloud at that moment.
-    func moveWithoutReplacing(_ source: URL, to destination: URL) throws -> Bool {
-        #if canImport(Darwin)
-        if renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 { return true }
-        if errno == EEXIST { return false }
-        // Not every disk supports this.
-        guard errno == ENOTSUP || errno == EINVAL else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        #endif
-        guard !fileExists(atPath: destination.path) else { return false }
-        try moveItem(at: source, to: destination)
-        return true
-    }
-}
-
 /// The library file couldn't be read, as opposed to a problem with the backup location.
 struct BackupSourceError: Error {
     let underlying: any Error

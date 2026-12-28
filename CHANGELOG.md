@@ -5,15 +5,16 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ## Unreleased
 
-### Website
-
-- [site-examples] Refresh the website examples with a static illustration, a monochrome focus timer and a matte black slatted TV wall.
-
 ### macOS
 
 - [library-backup] Back up your whole library to a drive or folder every day, independently of iCloud, and restore missing items and Spaces with their descriptions, comments and canvas layouts. Backups are ordinary files, kept for a month and then monthly for a year. Set it up in Settings > Backup.
 - [mac-image-comments] Leave comments on any part of an image. Press C or right-click in full screen. Find the image again by searching for your words. Comments sync between your devices, and connected AI apps can read them.
 - [macos-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove New moves only the one you just added to the Trash, puts the one you had in the same Space and keeps your comments. You can undo it.
+- [mac-open-item-deleted] Fix a crash in full screen when the open item, or the one next to it, is deleted on another device.
+- [mcp-search-deleted-item] Fix a crash when an item is deleted while a connected AI app is searching your library.
+- [mac-redo-analysis-key] See what's missing when you choose Redo Analysis without an AI provider set up.
+- [mac-openrouter-recommended] Choose Recommended for OpenRouter in Settings, and see it when it's in use, for example after choosing it on your iPhone.
+- [mac-provider-key-mixup] Clear a key you typed but didn't save when you switch AI provider, so it can't be saved for the wrong one, and ignore spaces around a pasted key.
 - [mac-find-focus] Press Cmd-F to go to the search field at any time, including after opening an item or a search result.
 - [macos-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
 - [macos-video-screens] Choose the most screens AI looks at in each video. Descriptions cover the whole video, and chapters start only where something changes. Choose 0 to analyze videos on your device only.
@@ -61,6 +62,8 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 - [ios-library-backup] Back up your whole library to a USB drive or a folder in Files, independently of iCloud, and restore missing items and Spaces with their descriptions, comments and canvas layouts. Find it in Settings > Back Up and Restore.
 - [ios-image-comments] Leave comments on any part of an image. Touch and hold in full screen. Find the image again by searching for your words. Comments sync between your devices.
+- [ios-open-item-deleted] Fix a crash in full screen when the open item, or the one next to it, is deleted on another device.
+- [ios-analysis-upload-size] Analyze large images faster on iPhone and iPad, by sending your AI provider a smaller copy.
 - [ios-search-keyboard] Close the keyboard when you open a search result, so it doesn't cover the image.
 - [ios-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove moves only the one you just added to the Trash, puts the one you had in the same Space and keeps your comments. You can undo it.
 - [ios-video-chapters] Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment.
@@ -74,7 +77,6 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [ios-delete-during-analysis] Delete an item during analysis without leaving its details behind.
 - [large-library-search-ios] Add and remove items without rebuilding the whole search index.
 - [ios-undo-delete] Undo a delete from the message that appears after it.
-- [ios-video-loop-sound] Loop full-screen videos, and choose whether they play with sound in Settings.
 - [ios-grid-voiceover] Hear each item's description, size and status in the grid with VoiceOver.
 - [ios-grid-scrolling] Reduce freezes when scrolling deep into a large library.
 - [ios-original-photos] Keep photos in their original format when importing from Photos, Files or the share sheet, instead of converting them to much larger PNG files. Originals keep the details your camera saved, such as date and location.
@@ -109,6 +111,10 @@ User-visible changes are recorded as they are implemented. Release manifests und
 - [fullscreen-hero-motion] Open and close fullscreen media with a smooth eased transition, keeping the image and its crop synchronized on iOS.
 - [library-shuffle] Shuffle media in All Media and Spaces from Settings, or turn shuffle off to return to newest first.
 - [grid-columns] Adjust media-grid columns with a native slider in Settings: 1–4 on iPhone, 1–8 on iPad and 2–8 on Mac. Layouts adapt to available space.
+
+## Website
+
+- [site-examples] Refresh the website examples with a static illustration, a monochrome focus timer and a matte black slatted TV wall.
 
 ## Releases
 

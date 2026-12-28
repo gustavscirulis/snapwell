@@ -670,10 +670,7 @@ final class SyncWatcher {
             print("[SyncWatcher] Updated spaces for \(update.id) -> \(resolvedSpaces.map(\.id))")
         }
 
-        if item.sourceURL == nil, let sourceURL = update.sourceURL {
-            item.sourceURL = sourceURL
-            print("[SyncWatcher] Updated sourceURL for \(update.id)")
-        }
+        item.updateSourceURL(from: update)
 
         var searchContentChanged = false
         if let metadata = update.embeddedVideoMetadata, item.embeddedVideoMetadata != metadata {

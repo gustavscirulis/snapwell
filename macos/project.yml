@@ -97,7 +97,7 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/../Frameworks"
-        MARKETING_VERSION: "1.1.4"
+        MARKETING_VERSION: "2.0.0"
         CURRENT_PROJECT_VERSION: 23
         CODE_SIGN_ENTITLEMENTS: Snapwell/Resources/Snapwell.entitlements
         SWIFT_STRICT_CONCURRENCY: complete

@@ -357,6 +357,15 @@ struct MainView: View {
                     .zIndex(1)
                 }
             }
+            .onChange(of: appState.showOverlay && overlayItems.isEmpty) { _, isEmpty in
+                // The whole library was deleted elsewhere. An overlay without items would keep blocking the grid.
+                guard isEmpty else { return }
+                appState.showOverlay = false
+                appState.selectedIndex = nil
+                appState.selectedItemId = nil
+                appState.thumbnailImage = nil
+                handleOverlayClosed()
+            }
         }
         .overlay(alignment: .bottom) {
             if appState.isImporting {

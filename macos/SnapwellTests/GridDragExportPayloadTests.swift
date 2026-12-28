@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import SwiftData
 @testable import Snapwell
 
 @Suite("Grid drag export payload")
@@ -7,11 +8,14 @@ import Foundation
 struct GridDragExportPayloadTests {
 
     @Test("Multi-selection exports every selected file in grid order")
-    func multiSelectionExportsEverySelectedFile() {
+    func multiSelectionExportsEverySelectedFile() throws {
         let storage = MediaStorageService(baseURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let first = MediaItem(id: "a", mediaType: .image, filename: "a.png", width: 100, height: 100)
         let second = MediaItem(id: "b", mediaType: .image, filename: "b.png", width: 100, height: 100)
         let third = MediaItem(id: "c", mediaType: .video, filename: "c.mp4", width: 100, height: 100)
+        // Items outside a library count as deleted.
+        let context = ModelContext(try TestContainer.create())
+        [first, second, third].forEach(context.insert)
 
         let payload = GridDragExportPayload(
             draggedItem: third,

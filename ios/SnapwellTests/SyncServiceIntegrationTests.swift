@@ -37,6 +37,34 @@ struct SyncServiceIntegrationTests {
         #expect(service.searchRevision > importedRevision)
     }
 
+    @Test("A link removed on another device is removed here, and a missing one changes nothing")
+    @MainActor func syncsRemovedLink() async throws {
+        defer { IntegrationTestSupport.cleanup(tempRoot) }
+        let id = "linked"
+        let url = tempRoot.appendingPathComponent("metadata/\(id).json")
+        func save(link: String?, removed: String? = nil) throws {
+            try IntegrationTestSupport.writeSidecarJSON(IntegrationTestSupport.makeSidecar(id: id), to: tempRoot)
+            var raw = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            raw["sourceURL"] = link
+            raw["removedSourceURL"] = removed
+            try JSONSerialization.data(withJSONObject: raw).write(to: url)
+        }
+        try IntegrationTestSupport.createDummyMedia(id: id, in: tempRoot)
+        try save(link: "https://example.com/a")
+        let service = SyncService(isUsingiCloud: false)
+        #expect(await service.sync(rootURL: tempRoot, context: context) == 0)
+        let item = try #require(try context.fetch(FetchDescriptor<MediaItem>()).first)
+
+        let (a, b) = ("https://example.com/a", "https://example.com/b")
+        for (link, removed, expected) in [
+            (nil, nil, a), (nil, b, a), (nil, a, nil), (a, nil, a), (b, a, b),
+        ] as [(String?, String?, String?)] {
+            try save(link: link, removed: removed)
+            #expect(await service.sync(rootURL: tempRoot, context: context) == 0)
+            #expect(item.sourceURL == expected)
+        }
+    }
+
     @Test("An unavailable folder preserves the local index and sync can retry", arguments: ["", "images", "metadata"])
     @MainActor func syncPreservesIndexWhenFolderIsMissing(directory: String) async throws {
         defer { IntegrationTestSupport.cleanup(tempRoot) }

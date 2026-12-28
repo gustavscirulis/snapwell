@@ -499,8 +499,8 @@ def set_version(platform, version, build):
 def notes_text(path):
     text = path.read_text()
     lines = [line for line in text.splitlines() if line]
-    if not 2 <= len(lines) <= 4 or not all(line.startswith('• ') and len(line) > 4 for line in lines) or len(text) > 4000:
-        raise RuntimeError('Notes must have 2–4 nonempty • bullets and at most 4,000 characters. Ask the agent to draft them from release.json changes.')
+    if not 2 <= len(lines) <= 12 or not all(line.startswith('• ') and len(line) > 4 for line in lines) or len(text) > 4000:
+        raise RuntimeError('Notes must have 2–12 nonempty • bullets and at most 4,000 characters. Ask the agent to draft them from release.json changes.')
     return text
 
 
@@ -636,7 +636,7 @@ def release(args):
         set_version(args.platform, args.version, manifest['build'])
         write_json(manifest_path, manifest)
         (directory / (locale + '.txt')).write_text(''.join('• ' + change['text'] + '\n' for change in manifest['changes']))
-        print(f'Prepared {directory.relative_to(ROOT)}. Agent: condense the notes into 2–4 bullets, then commit the prepared release.')
+        print(f'Prepared {directory.relative_to(ROOT)}. Agent: condense the notes into 2–12 bullets, one feature each, then commit the prepared release.')
         return
     if not manifest_path.exists():
         raise RuntimeError('Run release prepare first.')

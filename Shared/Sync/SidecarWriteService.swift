@@ -508,8 +508,15 @@ enum SidecarWriteService {
             else { json["spaceIds"] = ids }
         }
         let savedLink = json["sourceURL"] as? String ?? ""
-        if let link = edit.removedSourceURL, link == savedLink { json.removeValue(forKey: "sourceURL") }
-        if let link = edit.addedSourceURL, savedLink.isEmpty { json["sourceURL"] = link }
+        if let link = edit.removedSourceURL, savedLink.isEmpty || link == savedLink {
+            json.removeValue(forKey: "sourceURL")
+            // A missing link can also mean that it was never saved, so other devices are told which one to remove.
+            json["removedSourceURL"] = link
+        }
+        if let link = edit.addedSourceURL, savedLink.isEmpty {
+            json["sourceURL"] = link
+            if json["removedSourceURL"] as? String == link { json.removeValue(forKey: "removedSourceURL") }
+        }
         // Another device may have saved a later analysis while this one was waiting.
         let savedAnalysis = (json["analyzedAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
         if let analysis = edit.analysis {
@@ -613,5 +620,13 @@ enum SidecarWriteService {
             print("[SidecarWrite] Failed to merge spaces: \(error)")
             return false
         }
+    }
+}
+
+extension MediaItem {
+    /// Removes the link that another device removed, then takes the saved one if this item has none.
+    func updateSourceURL(from sidecar: SidecarMetadata) {
+        if let removed = sidecar.removedSourceURL, sourceURL == removed { sourceURL = nil }
+        if sourceURL == nil, let saved = sidecar.sourceURL { sourceURL = saved }
     }
 }

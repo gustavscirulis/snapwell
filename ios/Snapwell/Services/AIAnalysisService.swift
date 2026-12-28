@@ -343,7 +343,7 @@ final class AIAnalysisService: Sendable {
             )
         }
 
-        guard let base64 = imageToBase64(image) else {
+        guard let base64 = Self.imageToBase64(image) else {
             throw AnalysisError.imageConversionFailed
         }
 
@@ -715,9 +715,9 @@ final class AIAnalysisService: Sendable {
         return result
     }
 
-    private let maxImageDimension: CGFloat = 1568
+    static let maxImageDimension: CGFloat = 1568
 
-    private func imageToBase64(_ image: UIImage) -> String? {
+    static func imageToBase64(_ image: UIImage) -> String? {
         // Resize if needed
         let size = image.size
         let longest = max(size.width, size.height)
@@ -725,7 +725,10 @@ final class AIAnalysisService: Sendable {
         if longest > maxImageDimension {
             let scale = maxImageDimension / longest
             let newSize = CGSize(width: size.width * scale, height: size.height * scale)
-            let renderer = UIGraphicsImageRenderer(size: newSize)
+            // The default draws at the screen's scale, which would triple the size again.
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
             targetImage = renderer.image { _ in
                 image.draw(in: CGRect(origin: .zero, size: newSize))
             }

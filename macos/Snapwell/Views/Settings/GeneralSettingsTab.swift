@@ -9,7 +9,7 @@ struct GeneralSettingsTab: View {
     @AppStorage("openaiModel") private var openaiModel: String = ModelDiscoveryService.autoModelValue
     @AppStorage("anthropicModel") private var anthropicModel: String = ModelDiscoveryService.autoModelValue
     @AppStorage("geminiModel") private var geminiModel: String = ModelDiscoveryService.autoModelValue
-    @AppStorage("openrouterModel") private var openrouterModel: String = "openai/gpt-4o"
+    @AppStorage("openrouterModel") private var openrouterModel: String = ModelDiscoveryService.autoModelValue
     @AppStorage("ollamaModel") private var ollamaModel: String = ModelDiscoveryService.autoModelValue
     @AppStorage("videoAudioEnabled") private var videoAudioEnabled: Bool = false
 
@@ -84,6 +84,7 @@ struct GeneralSettingsTab: View {
                                 try? KeychainService.delete(service: provider.keychainService)
                                 hasKey = false
                                 apiKeyInput = ""
+                                keyWarning = nil
                                 discoveredModels = []
                                 KeySyncService.syncToiCloud()
                             }
@@ -95,7 +96,7 @@ struct GeneralSettingsTab: View {
                             Button("Save") {
                                 saveApiKey()
                             }
-                            .disabled(apiKeyInput.isEmpty)
+                            .disabled(apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
 
                         Text("Snapwell sends media directly to your chosen AI provider. Your API key is stored securely in Keychain.")
@@ -134,6 +135,10 @@ struct GeneralSettingsTab: View {
         }
         .onChange(of: selectedProvider) {
             checkForKey()
+            // A key typed for one provider must not be saved for another.
+            apiKeyInput = ""
+            keyWarning = nil
+            saveError = nil
             discoveredModels = []
             discoveryError = nil
             refreshAppleIntelligenceAvailability()
@@ -238,12 +243,10 @@ struct GeneralSettingsTab: View {
             }
         } else if !discoveredModels.isEmpty {
             Picker("Model", selection: binding) {
-                if provider != .openrouter {
-                    let recommended = ModelDiscoveryService.shared.preferredModel(from: discoveredModels, for: provider)
-                        ?? discoveredModels.first
-                    Text("Recommended (\(recommended?.displayName ?? provider.defaultModel))")
-                        .tag(ModelDiscoveryService.autoModelValue)
-                }
+                let recommended = ModelDiscoveryService.shared.preferredModel(from: discoveredModels, for: provider)
+                    ?? discoveredModels.first { provider != .openrouter || $0.supportsStructuredOutputs }
+                Text("Recommended (\(recommended?.displayName ?? provider.defaultModel))")
+                    .tag(ModelDiscoveryService.autoModelValue)
                 Divider()
                 let current = binding.wrappedValue
                 if current != ModelDiscoveryService.autoModelValue,
@@ -296,10 +299,11 @@ struct GeneralSettingsTab: View {
     }
 
     private func saveApiKey() {
-        guard provider.requiresAPIKey, !apiKeyInput.isEmpty else { return }
-        keyWarning = validateKeyPrefix(apiKeyInput, provider: provider)
+        let key = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard provider.requiresAPIKey, !key.isEmpty else { return }
+        keyWarning = validateKeyPrefix(key, provider: provider)
         do {
-            try KeychainService.set(key: apiKeyInput, forService: provider.keychainService)
+            try KeychainService.set(key: key, forService: provider.keychainService)
             hasKey = true
             apiKeyInput = ""
             saveError = nil
@@ -318,7 +322,9 @@ struct GeneralSettingsTab: View {
         guard requestedProvider == .ollama || hasKey else { return }
         isLoadingModels = true
         discoveryError = nil
-        defer { isLoadingModels = false }
+        defer {
+            if provider == requestedProvider { isLoadingModels = false }
+        }
 
         do {
             let models = try await ModelDiscoveryService.shared.fetchModels(for: requestedProvider)

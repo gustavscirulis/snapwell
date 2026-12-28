@@ -1263,7 +1263,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.4;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = co.snapwell;
 				PRODUCT_MODULE_NAME = Snapwell;
 				PRODUCT_NAME = Snapwell;
@@ -1365,7 +1365,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.4;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = co.snapwell;
 				PRODUCT_MODULE_NAME = Snapwell;
 				PRODUCT_NAME = Snapwell;
@@ -1623,7 +1623,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.4;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = co.snapwell.automation;
 				PRODUCT_MODULE_NAME = Snapwell;
 				PRODUCT_NAME = Snapwell;

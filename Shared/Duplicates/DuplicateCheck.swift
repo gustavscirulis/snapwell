@@ -152,10 +152,12 @@ final class DuplicateCheck {
 
     private func compareFiles(of batch: [String], in context: ModelContext, folders: Folders) async {
         guard let items = allItems(in: context) else { return }
+        // Once for the whole batch, because a large import would otherwise read every size for each new item.
+        let sizes = await Self.sizes(of: Array(items.values), in: folders.originals)
         for (index, id) in batch.enumerated() {
             guard let item = items[id] else { continue }
             let others = knownItems(items, besides: batch[index...], for: item)
-            report(await Self.sameFile(as: item, among: others, in: folders.originals), in: context)
+            report(await Self.sameFile(as: item, among: others, sizes: sizes, in: folders.originals), in: context)
         }
     }
 
@@ -241,13 +243,19 @@ final class DuplicateCheck {
 
     /// Reads only files of the same size, because reading every original takes long. Never starts a download.
     private nonisolated static func sameFile(
-        as item: DuplicateItem, among known: [DuplicateItem], in originals: URL
+        as item: DuplicateItem, among known: [DuplicateItem], sizes: [String: Int], in originals: URL
     ) async -> Match? {
-        guard let size = size(of: item, in: originals), size > 0 else { return nil }
-        let candidates = known.filter { Self.size(of: $0, in: originals) == size }.sorted { $0.id < $1.id }
+        guard let size = sizes[item.id], size > 0 else { return nil }
+        // Asked again, because iCloud can have removed the download since.
+        let candidates = known.filter { sizes[$0.id] == size && Self.size(of: $0, in: originals) == size }
+            .sorted { $0.id < $1.id }
         guard !candidates.isEmpty, let content = hash(of: originals.appendingPathComponent(item.filename)) else { return nil }
         return candidates.first { hash(of: originals.appendingPathComponent($0.filename)) == content }
             .map { Match(newID: item.id, existingID: $0.id, isExact: true) }
+    }
+
+    private nonisolated static func sizes(of items: [DuplicateItem], in originals: URL) async -> [String: Int] {
+        Dictionary(items.compactMap { item in size(of: item, in: originals).map { (item.id, $0) } }) { first, _ in first }
     }
 
     private nonisolated static func size(of item: DuplicateItem, in originals: URL) -> Int? {

@@ -56,6 +56,7 @@ SOURCES = [
 ]
 TESTS = [
     'macos/SnapwellTests/Helpers/TestTags.swift',
+    'macos/SnapwellTests/Helpers/IntegrationTestSupport.swift',
     'macos/SnapwellTests/LibraryBridgeTests.swift',
     'Tests/Compatibility/CloudProviderHTTPTests.swift',
     'Tests/Compatibility/PersistenceIntegrationTests.swift',

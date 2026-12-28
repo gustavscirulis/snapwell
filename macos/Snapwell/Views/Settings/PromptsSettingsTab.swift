@@ -87,7 +87,7 @@ struct GuidanceSettingsTab: View {
                     })
 
                     HStack(spacing: 8) {
-                        Menu("Add...") {
+                        Menu("Add…") {
                             ForEach(availableSpaces) { space in
                                 Button(space.name) {
                                     space.useCustomPrompt = true

@@ -15,19 +15,27 @@ Built by [@gustavscirulis](https://github.com/gustavscirulis).
 ## Built for visual thinkers
 
 - **UI design** — UI patterns, login flows, component states, animations. Build a searchable reference library of interface design.
-- **Home improvements** — Interior design ideas, furniture, paint swatches, room layouts. Organize into spaces per project.
+- **Home improvements** — Interior design ideas, furniture, paint swatches, room layouts. Organize into Spaces per project.
 - **Creative inspiration** — Art, typography, photography, fashion, video references. Let AI find connections across your collection.
 
 ## Features
 
 - **On-device storage** — All images, metadata, and preferences stay on your devices and your iCloud — not our servers
 - **AI-powered analysis** — Categorize and tag on-device with Apple Intelligence, or use OpenAI, Claude, Google Gemini, OpenRouter, or Ollama running locally on your Mac
-- **Custom analysis prompts** — Configure AI instructions per space for tailored categorization
-- **Spaces** — Organize images into collections with drag-and-drop and per-space export
+- **Custom analysis prompts** — Configure AI instructions per Space for tailored categorization
+- **Spaces** — Organize images into collections with drag-and-drop and per-Space export
+- **Canvas** — Arrange a Space freely: move and resize images, and keep the layout on Mac and iOS
 - **Search by content** — Find images based on what AI detected in them, not filenames
+- **Comments** — Leave comments on any part of an image and search for them later
+- **Related images and colors** — See similar items below the one you have open, copy an image's main colors and find others like them
+- **Video moments** — Search for a moment inside a video and jump between chapters
+- **Duplicate notice** — See when something you add is already in your library
 - **iCloud sync** — Sync your library between Mac and iOS
+- **Backup and restore** — Back up your whole library to a drive or folder, daily on Mac, independently of iCloud
 - **iOS Share Extension** — Send images and videos to Snapwell from any app
-- **Video support** — Import and analyze video alongside images
+- **Browser extension** — Save full web pages from Chrome or Dia to Snapwell on your Mac
+- **MCP server** — Let Claude, ChatGPT and other AI apps on your Mac search, add to and organize your library
+- **Images, GIFs and video** — Import, analyze and play them side by side
 
 ## Privacy
 
@@ -53,6 +61,8 @@ Snapwell stores files in `~/Documents/Snapwell/` or iCloud Drive:
 - `metadata/` — JSON sidecar for each media item
 - `thumbnails/` — Generated thumbnails
 - `spaces.json` — Space definitions and AI prompt configuration
+- `canvas/` — Canvas layouts
+- `comments/` — Comments on images
 - `.trash/` — Deleted items (auto-emptied after 30 days)
 - `queue/` — Drop images, GIFs or videos here and the Mac app imports them
 
