@@ -1,7 +1,8 @@
 name: Tests
 
 # Every pull request runs the logic tests for the platforms it changes. The `full-tests` label
-# runs the complete Mac suite once, including UI tests, for a release candidate. See docs/testing.md.
+# runs both complete suites once, including UI tests, for a release candidate. `full-iphone-tests`
+# runs only the iPhone one. See docs/testing.md.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -17,7 +18,7 @@ concurrency:
 jobs:
   checks:
     name: Checks
-    if: github.event.action != 'labeled' || github.event.label.name == 'full-tests'
+    if: github.event.action != 'labeled' || github.event.label.name == 'full-tests' || github.event.label.name == 'full-iphone-tests'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -39,7 +40,8 @@ jobs:
         id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 scripts/ci_scope.py "$BASE_SHA" ${{ github.event.action == 'labeled' && '--full' || '' }} | tee -a "$GITHUB_OUTPUT"
+          FULL: ${{ github.event.action == 'labeled' && (github.event.label.name == 'full-tests' && 'all' || 'ios') || 'none' }}
+        run: python3 scripts/ci_scope.py "$BASE_SHA" --full "$FULL" | tee -a "$GITHUB_OUTPUT"
       - name: Test the Python tooling
         if: steps.scope.outputs.tooling == 'true'
         run: python3 -m unittest discover -s scripts/tests
@@ -56,8 +58,7 @@ jobs:
         platform: ${{ fromJSON(needs.checks.outputs.native) }}
     env:
       SNAPWELL_COMPILATION_CACHE: .context/compilation-cache
-      # iPhone UI tests are too slow for these machines: different ones time out in every run.
-      SUITE: ${{ matrix.platform == 'macos' && needs.checks.outputs.suite || 'logic' }}
+      SUITE: ${{ needs.checks.outputs.suite }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -95,6 +96,12 @@ jobs:
           end tell
           SCRIPT
           nohup bash -c 'while sleep 3; do osascript "$RUNNER_TEMP/answer.applescript"; done' > /dev/null 2>&1 &
+      # TEMPORARY: find what slows the simulator down. Removed before merging.
+      - name: Sample the machine
+        if: matrix.platform == 'ios' && env.SUITE == 'all'
+        run: |
+          sysctl hw.ncpu hw.memsize machdep.cpu.brand_string
+          nohup bash -c 'while true; do echo "== $(date -u +%T) $(sysctl -n vm.loadavg vm.swapusage | tr "\n" " ")"; top -l 2 -s 2 -o cpu -n 8 -stats command,cpu,mem | tail -8; sleep 25; done' > "$RUNNER_TEMP/samples.txt" 2>&1 &
       - name: Test
         run: ./dev.sh test --platform ${{ matrix.platform }} --suite "$SUITE" --native-only ${{ matrix.platform == 'ios' && '--prebuilt' || '' }}
       - name: Stop the simulator
@@ -108,6 +115,11 @@ jobs:
       - name: List failures
         if: failure()
         run: python3 scripts/ci_validation_summary.py --failures
+      - name: Show samples and slow steps
+        if: always() && matrix.platform == 'ios' && env.SUITE == 'all'
+        run: |
+          cat "$RUNNER_TEMP/samples.txt"
+          grep -hE "^ +t = |Test Case .*UITests" .context/testing/*/ios.log | cut -c1-200
       - name: Record the full result
         id: evidence
         if: env.SUITE == 'all'

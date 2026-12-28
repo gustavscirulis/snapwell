@@ -15,7 +15,10 @@ RUNNER = {'dev.sh', 'scripts/automation.py', 'scripts/ci_scope.py', 'scripts/ci_
           'scripts/native_validation.py', '.github/workflows/tests.yml'}
 
 
-def choose(files, changed_inputs, full=False):
+def choose(files, changed_inputs, full='none'):
+    if full == 'ios':
+        return {'native': '["ios"]', 'suite': 'all', 'tooling': 'false', 'release-client': 'false'}
+    full = full == 'all'
     tooling = full or any(name.startswith(('scripts/', 'tools/', '.github/')) or name == 'dev.sh' for name in files)
     # The Swift release client and core suite share the Mac job, because hosted Macs are scarce.
     release_client = full or any(name.startswith('tools/') or name == 'scripts/test_core.py' for name in files)
@@ -31,7 +34,7 @@ def choose(files, changed_inputs, full=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('base')
-    parser.add_argument('--full', action='store_true')
+    parser.add_argument('--full', choices=('none', 'all', 'ios'), default='none', help='Complete suites to run')
     args = parser.parse_args()
     files = subprocess.check_output(['git', 'diff', '--name-only', '-z', args.base, 'HEAD'], cwd=ROOT).decode().split('\0')
 
