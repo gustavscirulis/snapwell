@@ -47,7 +47,9 @@ def xcodegen():
 def generate_mac_project(root):
     run([xcodegen(), 'generate', '--spec', 'macos/project.yml', '--project', 'macos'], cwd=root)
     run(['bash', 'macos/scripts/post-xcodegen.sh'], cwd=root)
-    if 'SDKROOT = macosx' not in (root / 'macos/Snapwell.xcodeproj/project.pbxproj').read_text():
+    project = (root / 'macos/Snapwell.xcodeproj/project.pbxproj').read_text()
+    # Some configurations set this in project.yml, so one match doesn't prove that the presets are there.
+    if not 0 < project.count('isa = XCBuildConfiguration') <= project.count('SDKROOT = macosx'):
         raise RuntimeError('XcodeGen left out its preset build settings. Put a complete XcodeGen install first on PATH '
                            'and discard the generated project changes.')
 
@@ -823,6 +825,7 @@ def main():
     stages.add_argument('--prebuilt', action='store_true', help='Run native tests that --build-only just compiled')
     tests.add_argument('--simulator')
     tests.add_argument('--dry-run', action='store_true')
+    commands.add_parser('mac-project', help='Generate the Mac Xcode project and check that it is complete')
     trial = commands.add_parser('test-app', help='Build one signed test app at a fixed path and open it')
     trial.add_argument('--pr', type=int, help='Build this pull request instead of the current checkout')
     trial.add_argument('--no-open', action='store_true')
@@ -857,7 +860,7 @@ def main():
                     release_with_backup(args)
         else:
             {'doctor': doctor, 'test': test,
-             'test-app': trial_app}[args.command](args)
+             'test-app': trial_app, 'mac-project': lambda _: generate_mac_project(ROOT)}[args.command](args)
     except (RuntimeError, subprocess.TimeoutExpired, OSError, ValueError) as error:
         print(f'Error: {error}', file=sys.stderr)
         return 1
