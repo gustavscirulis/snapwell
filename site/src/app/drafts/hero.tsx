@@ -1,7 +1,7 @@
 import Image from "next/image";
 import { PrimaryCTA, SecondaryCTA } from "./shared";
 
-export function Hero({ title, max = "13ch", lead, name = "Snapwell", children }: { name?: string; title: React.ReactNode; max?: string; lead: string; children: React.ReactNode }) {
+export function Hero({ title, max = "13ch", lead, name = "Snapwell", children }: { name?: string; title: React.ReactNode; max?: string; lead: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="px-6 pt-8 md:pt-12">
       <div className="mx-auto max-w-6xl">
