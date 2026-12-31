@@ -1,0 +1,149 @@
+{
+  "build": 24,
+  "changes": [
+    {
+      "id": "library-backup",
+      "text": "Back up your whole library to a drive or folder every day, independently of iCloud, and restore missing items and Spaces with their descriptions, comments and canvas layouts. Backups are ordinary files, kept for a month and then monthly for a year. Set it up in Settings > Backup."
+    },
+    {
+      "id": "mac-image-comments",
+      "text": "Leave comments on any part of an image. Press C or right-click in full screen. Find the image again by searching for your words. Comments sync between your devices, and connected AI apps can read them."
+    },
+    {
+      "id": "macos-duplicate-notice",
+      "text": "When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove New moves only the one you just added to the Trash, puts the one you had in the same Space and keeps your comments. You can undo it."
+    },
+    {
+      "id": "mac-open-item-deleted",
+      "text": "Fix a crash in full screen when the open item, or the one next to it, is deleted on another device."
+    },
+    {
+      "id": "mcp-search-deleted-item",
+      "text": "Fix a crash when an item is deleted while a connected AI app is searching your library."
+    },
+    {
+      "id": "mac-redo-analysis-key",
+      "text": "See what's missing when you choose Redo Analysis without an AI provider set up."
+    },
+    {
+      "id": "mac-openrouter-recommended",
+      "text": "Choose Recommended for OpenRouter in Settings, and see it when it's in use, for example after choosing it on your iPhone."
+    },
+    {
+      "id": "mac-provider-key-mixup",
+      "text": "Clear a key you typed but didn't save when you switch AI provider, so it can't be saved for the wrong one, and ignore spaces around a pasted key."
+    },
+    {
+      "id": "mac-find-focus",
+      "text": "Press Cmd-F to go to the search field at any time, including after opening an item or a search result."
+    },
+    {
+      "id": "macos-video-chapters",
+      "text": "Group related video steps on the scrubber and keep recognized text searchable without showing it as a chapter title. Select a search dot to jump directly to the matching moment."
+    },
+    {
+      "id": "macos-video-screens",
+      "text": "Choose the most screens AI looks at in each video. Descriptions cover the whole video, and chapters start only where something changes. Choose 0 to analyze videos on your device only."
+    },
+    {
+      "id": "macos-analysis-states",
+      "text": "See placeholders while an item is analyzed for the first time, keep its details readable while it's analyzed again, and see why an analysis failed with a button to try again."
+    },
+    {
+      "id": "macos-openrouter-truncation",
+      "text": "Reduce reasoning overhead for Gemini 3 Flash on OpenRouter and retry incomplete results once with a higher response limit."
+    },
+    {
+      "id": "macos-video-moments",
+      "text": "Search for a scene or interaction, open the video at the first matching moment and jump between chapters on the scrubber. Playback controls use Liquid Glass on version 26 and later. Video details show a description, a strip of chapter previews and expandable tags. Select a chapter to return to the player at that point. Chapters follow scene changes and interactions. Choose Redo Analysis to update previously analyzed videos."
+    },
+    {
+      "id": "mac-grid-deleted-item",
+      "text": "Fix a crash in the grid when an item is deleted while the grid is being drawn."
+    },
+    {
+      "id": "space-canvas",
+      "text": "Switch a Space from the grid to a canvas, where you can move and resize images freely. Tidy Up lines up the images in each group you've made, and layouts sync between your Macs."
+    },
+    {
+      "id": "browser-full-page-capture",
+      "text": "Save the full height of any web page to Snapwell with one click in Chrome or Dia, together with its link. Add it in Settings > Extension."
+    },
+    {
+      "id": "mac-library-unavailable",
+      "text": "Show a message with Try Again when iCloud Drive or the library folder isn't available, instead of an empty library."
+    },
+    {
+      "id": "mac-merge-edits",
+      "text": "Keep Spaces, analysis and guidance saved on your iPhone when you edit the same items or Spaces on your Mac, including edits made before iCloud finishes downloading."
+    },
+    {
+      "id": "mac-old-library-move",
+      "text": "Keep every original when an old library can't be moved completely, for example because the disk is full, and try again at the next launch."
+    },
+    {
+      "id": "mac-sync-reliability",
+      "text": "Pick up changes from other devices that arrive while you are editing or importing on your Mac."
+    },
+    {
+      "id": "mac-activation-speed",
+      "text": "Switch back to Snapwell faster with a large library, because only changed files are read again."
+    },
+    {
+      "id": "mac-local-items-to-icloud",
+      "text": "Move items saved while iCloud was unavailable into your iCloud library once it's back."
+    },
+    {
+      "id": "search-close-words",
+      "text": "Find items with singular and plural words, and rank items where your words appear together or match in meaning first."
+    },
+    {
+      "id": "mac-import-speed",
+      "text": "See imports finish straight away, while analysis continues in the background."
+    },
+    {
+      "id": "mac-analysis-reliability",
+      "text": "Continue analysis after a file that can't be read, analyse an item again when it joins a Space with guidance during analysis, and stop when it's deleted."
+    },
+    {
+      "id": "large-library-search",
+      "text": "Add and remove items without rebuilding the whole search index."
+    },
+    {
+      "id": "mac-text-shortcuts",
+      "text": "Use Undo, Redo and Cmd-Delete on the text you're editing, instead of on your library."
+    },
+    {
+      "id": "mac-thumbnail-memory",
+      "text": "Use less memory while loading thumbnails."
+    },
+    {
+      "id": "mcp-connected-status",
+      "text": "See in Settings > MCP when Claude and ChatGPT are connected, and when they last used your library."
+    },
+    {
+      "id": "mcp-delete-spaces",
+      "text": "Ask Claude, ChatGPT or another connected AI app to delete a Space. Its images and videos stay in your library, and you can undo it while Snapwell's window stays open."
+    },
+    {
+      "id": "mcp-chat-images",
+      "text": "AI apps now know how to save an image you attach to a chat, when the app keeps it as a file on your Mac. ChatGPT may ask for permission first."
+    },
+    {
+      "id": "mac-tall-image-top",
+      "text": "See the top edge and rounded corners of tall images in full screen, instead of having them hidden behind the toolbar."
+    },
+    {
+      "id": "image-colors",
+      "text": "See an item's main colors in its details, copy their codes, and find other items with similar colors."
+    },
+    {
+      "id": "similar-items",
+      "text": "See related images and videos from your library, matched by subject and look, in a grid below an item's details in full screen, and open one to keep exploring."
+    }
+  ],
+  "locale": "en-US",
+  "platform": "macos",
+  "status": "prepared",
+  "version": "2.0.0"
+}
