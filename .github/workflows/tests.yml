@@ -96,12 +96,6 @@ jobs:
           end tell
           SCRIPT
           nohup bash -c 'while sleep 3; do osascript "$RUNNER_TEMP/answer.applescript"; done' > /dev/null 2>&1 &
-      # TEMPORARY: find what slows the simulator down. Removed before merging.
-      - name: Sample the machine
-        if: matrix.platform == 'ios' && env.SUITE == 'all'
-        run: |
-          sysctl hw.ncpu hw.memsize machdep.cpu.brand_string
-          nohup bash -c 'while true; do echo "== $(date -u +%T) $(sysctl -n vm.loadavg vm.swapusage | tr "\n" " ")"; top -l 2 -s 2 -o cpu -n 8 -stats command,cpu,mem | tail -8; sleep 25; done' > "$RUNNER_TEMP/samples.txt" 2>&1 &
       # A new simulator's first boot starts hundreds of processes, and UI tests run out of time until
       # they finish. Its push service then keeps retrying and logging, which takes about half of this
       # machine and which no test uses, so stop it.
@@ -110,7 +104,6 @@ jobs:
         run: |
           device=$(python3 -c "import json; print(json.load(open('.context/testing/simulator.json'))['id'])")
           xcrun simctl bootstatus "$device" -b
-          pgrep -fl 'apsd|diagnosticd' || true
           xcrun simctl spawn "$device" launchctl disable system/com.apple.apsd || true
           xcrun simctl spawn "$device" launchctl bootout system/com.apple.apsd || true
           for _ in $(seq 60); do
@@ -119,7 +112,6 @@ jobs:
             if [ "$load" -lt 6 ]; then break; fi
             sleep 15
           done
-          pgrep -fl 'apsd|diagnosticd' || true
       - name: Test
         run: ./dev.sh test --platform ${{ matrix.platform }} --suite "$SUITE" --native-only ${{ matrix.platform == 'ios' && '--prebuilt' || '' }}
       - name: Stop the simulator
@@ -133,11 +125,6 @@ jobs:
       - name: List failures
         if: failure()
         run: python3 scripts/ci_validation_summary.py --failures
-      - name: Show samples and slow steps
-        if: always() && matrix.platform == 'ios' && env.SUITE == 'all'
-        run: |
-          cat "$RUNNER_TEMP/samples.txt"
-          grep -hE "^ +t = |Test Case .*UITests" .context/testing/*/ios.log | cut -c1-200
       - name: Record the full result
         id: evidence
         if: env.SUITE == 'all'
