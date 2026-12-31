@@ -265,3 +265,19 @@ export function Caption({ title, children, className = "" }: { title: string; ch
     </div>
   );
 }
+
+/* ── What AI writes for one item ────────────────────────────── */
+export function TagsVisual() {
+  return (
+    <div className={`grid overflow-hidden rounded-xl bg-[#161617] md:grid-cols-2 ${winShadow}`}>
+      <div className="relative aspect-[4/3]"><Image src="/library/ui.webp" alt="A dark focus timer with a white dial" fill quality={90} sizes="1200px" className="object-cover" /></div>
+      <div className="flex flex-col justify-center p-6 md:p-10 lg:p-14">
+        <h3 className="text-[22px] font-semibold tracking-[-0.02em] md:text-[28px]">Focus Timer</h3>
+        <p className="mt-3 text-[15px] leading-relaxed text-[#b9b9c0] md:text-[17px]">A dark timer card with a circular dial of white tick marks, 18:36 remaining in the center and a white Pause button.</p>
+        <ul className="mt-6 flex flex-wrap gap-2 text-[13px] font-medium">
+          {["Circular Progress", "Dark Interface", "Tick Marks", "Pause Button"].map((t) => <li key={t} className="rounded-full bg-white/10 px-3 py-1.5">{t}</li>)}
+        </ul>
+      </div>
+    </div>
+  );
+}
