@@ -35,7 +35,7 @@ export default function Launch() {
   return (
     <>
       <main>
-        <Hero name="Snapwell 2" title="Everything you save, tagged automatically." lead={<><span className="text-foreground">Introducing Snapwell 2.</span> AI describes and tags every image and video you save, so you can find it by what’s in it. Now you can search inside videos and lay it all out on a canvas, too. Native on Mac, iPhone, and iPad.</>}>
+        <Hero name="Snapwell 2" title="Everything you save, tagged automatically." lead={<><span className="text-foreground">Introducing Snapwell 2.</span> AI describes and tags every image and video you save, so you can find it by what’s in it. Now you can lay it all out on a canvas and save whole web pages, too. Native on Mac, iPhone, and iPad.</>}>
           <HeroVideo />
         </Hero>
 
@@ -55,12 +55,9 @@ export default function Launch() {
           <Shot src="/drafts/web-pages.webp" alt="Snapwell for Mac with a grid of full-height web pages" />
         </Feature>
 
-        <Feature title="Search inside videos" body="Describe a moment, and the video opens right there. Chapters let you jump between the rest.">
-          <Shot src="/drafts/video.webp" alt="A search for “mirror” in Snapwell for Mac, with a video opened at the chapter called Highlighting mirror reflection" />
-        </Feature>
-
         <Feature title="More from everything you save">
-          <div className="grid gap-x-8 gap-y-12 md:grid-cols-2">
+          <div className="grid gap-x-8 gap-y-12 md:grid-cols-3">
+            <div><Detail src="/drafts/video.webp" alt="A video in Snapwell, open at the chapter called Highlighting mirror reflection" /><Caption className="mt-4" title="Search inside videos">Describe a moment, and the video opens right there.</Caption></div>
             <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the terrace in a photo of a house" /><Caption className="mt-4" title="Comment on any detail">Pin a note to part of an image, then find it by searching for your words.</Caption></div>
             <div><Detail src="/drafts/colors.webp" alt="Five colors taken from an image, above other images that share them" /><Caption className="mt-4" title="Explore by color">Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
           </div>
