@@ -1,7 +1,7 @@
 import { HeroVideo } from "../../hero-video";
 import { Hero } from "../hero";
 import { Close, Facts, Footer, Mcp, Phone } from "../shared";
-import { CanvasVisual, Caption, ColorsVisual, CommentVisual, PageVisual, TagsVisual, VideoVisual } from "../visuals";
+import { CanvasVisual, Caption, ColorsVisual, CommentVisual, PageVisual, VideoVisual } from "../visuals";
 
 const basics = [
   ["Collect anything", "Screenshots, photos, GIFs, videos, and whole web pages. Drag in, paste, or share from any app."],
@@ -27,8 +27,7 @@ export default function Launch() {
         <section className="px-6 pt-24 md:pt-32">
           <div className="mx-auto max-w-6xl">
             <h2 className="t-h2">You save it. Snapwell does the rest.</h2>
-            <div className="mt-12"><TagsVisual /></div>
-            <div className="relative mt-10 grid gap-8 md:grid-cols-3 md:gap-12">
+            <div className="mt-12 grid gap-10 border-t border-border pt-10 md:grid-cols-3 md:gap-12">
               {basics.map(([t, b]) => <Caption key={t} title={t}>{b}</Caption>)}
             </div>
           </div>
