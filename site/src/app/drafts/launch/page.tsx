@@ -42,7 +42,7 @@ export default function Launch() {
           <CanvasVisual />
         </Feature>
 
-        <Feature title="Save web pages from top to bottom" body="One click in Chrome or Dia saves the full height of any page, together with its link.">
+        <Feature title="Save web pages from top to bottom" body="One click in Chrome or Dia saves the full height of a page, together with its link.">
           <Image src="/drafts/web-pages.webp" alt="Snapwell for Mac with a grid of full-height web pages" width={2560} height={1600} quality={90} sizes="2560px" className="w-full rounded-xl shadow-[0_36px_72px_-16px_rgba(0,0,0,0.9)]" />
         </Feature>
 
