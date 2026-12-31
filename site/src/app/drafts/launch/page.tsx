@@ -9,12 +9,6 @@ const basics = [
   ["Find it by describing it", "Search for an object, a layout, a mood, or a moment in a video."],
 ];
 
-const more = [
-  ["Related items", "Open one image, and see what else in your library goes with it."],
-  ["Duplicate notice", "Know when something you add is already in your library."],
-  ["Library backup", "Back up everything to a drive or a folder, without iCloud."],
-];
-
 function Feature({ title, body, children }: { title: string; body?: string; children: React.ReactNode }) {
   return (
     <section className="px-6 pt-24 md:pt-32">
@@ -58,9 +52,6 @@ export default function Launch() {
             <div><PageVisual /><Caption className="mt-4" title="Save whole web pages">Capture a page from top to bottom with one click in Chrome or Dia.</Caption></div>
             <div><ColorsVisual /><Caption className="mt-4" title="Explore by color">Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
           </div>
-          <dl className="mt-14 grid gap-8 border-t border-border pt-8 md:grid-cols-3 md:gap-12">
-            {more.map(([k, v]) => <div key={k}><dt className="t-h3">{k}</dt><dd className="t-body mt-1.5 text-muted">{v}</dd></div>)}
-          </dl>
         </Feature>
 
         <Phone /><Mcp /><Facts /><Close />
