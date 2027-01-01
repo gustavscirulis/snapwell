@@ -58,7 +58,7 @@ export default function Launch() {
 
         <Feature title="More from everything you save">
           <div className="grid gap-x-8 gap-y-12 md:grid-cols-3">
-            <div><Detail src="/drafts/video.webp" alt="A video in Snapwell, open at the chapter called Moon over the lake" /><Caption className="mt-4" title="Search inside videos">Describe a moment, and the video opens right there.</Caption></div>
+            <div><Detail src="/drafts/video-lake.jpg" alt="A video of a mountain lake in Snapwell, open at the chapter called Moon over the lake" /><Caption className="mt-4" title="Search inside videos">Describe a moment, and the video opens right there.</Caption></div>
             <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the terrace in a photo of a house" /><Caption className="mt-4" title="Comment on any detail">Pin a note to part of an image, then find it by searching for your words.</Caption></div>
             <div><Detail src="/drafts/colors.webp" alt="Five colors taken from an image, above other images that share them" /><Caption className="mt-4" title="Explore by color">Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
           </div>
