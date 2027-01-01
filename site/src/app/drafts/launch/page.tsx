@@ -13,8 +13,8 @@ const basics = [
 
 /** Useful to know for someone new to Snapwell; none of these are new in version 2. */
 const essentials = [
-  ["Bring your own AI key", "Connect OpenAI, Claude, Gemini, or OpenRouter. Or keep analysis on your device with Apple Intelligence, or Ollama on Mac."],
-  ["Custom AI instructions", "Tell AI what to note about each image, such as materials or fonts."],
+  ["Bring your own AI key", "Connect OpenAI, Claude, or Gemini, or run AI locally with Apple Intelligence or Ollama."],
+  ["Custom AI instructions", "Tell AI what to note about each image, such as materials, fonts, or the mood of a room."],
   ["Spaces", "Group images into collections, such as Kitchen or App design. An image can be in more than one."],
   ["Hover to play", "Move the pointer over a GIF or video on your Mac to preview it without opening it."],
   ["Drag into other apps", "Drag an image out of Snapwell and into a design, a message, or a folder."],
