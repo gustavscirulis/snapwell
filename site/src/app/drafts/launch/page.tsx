@@ -44,7 +44,7 @@ export default function Launch() {
   return (
     <>
       <main>
-        <Hero name="Snapwell" label={<LaunchLabel />} title="Everything you save, tagged automatically." lead={<>AI describes and tags every image and video you save, so you can find it by what’s in it. Now you can lay it all out on a canvas, save whole web pages, and use your library in Claude and ChatGPT, too. Native on Mac, iPhone, and iPad.</>}>
+        <Hero name="Snapwell" label={<LaunchLabel />} title="Everything you save, tagged automatically." lead={<>Search your images and videos by what’s in them. Native on Mac, iPhone, and iPad.</>}>
           <HeroVideo />
         </Hero>
 
