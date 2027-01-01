@@ -4,8 +4,6 @@ import { McpVisual } from "./mcp";
 
 const APP_STORE = "https://apps.apple.com/us/app/snapwell/id6762541353";
 const GITHUB = "https://github.com/gustavscirulis/snapwell";
-const MCP_GUIDE =
-  "https://intercom.help/snapwell/en/articles/19263778-connect-claude-chatgpt-and-other-ai-apps-to-snapwell";
 
 const steps = [
   {
@@ -171,16 +169,6 @@ export function Mcp({ tag }: { tag?: React.ReactNode }) {
             </p>
 
             <McpVisual />
-
-            <p className="mt-10 text-sm text-muted">
-              Works with Mac desktop apps that support local MCP servers.{" "}
-              <a
-                href={MCP_GUIDE}
-                className="text-foreground underline decoration-border-hover transition-colors hover:decoration-foreground"
-              >
-                How to connect
-              </a>
-            </p>
           </div>
         </section>
 

@@ -58,8 +58,8 @@ export default function Launch() {
               <div><Detail src="/drafts/colors.webp" alt="Five colors taken from an image, above other images that share them" className="object-top md:aspect-[16/10]" /><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
             </div>
             <div className="flex flex-col md:col-span-5">
-              <div className="relative aspect-[6/7] overflow-hidden rounded-xl md:aspect-auto md:flex-1">
-                <Image src="/drafts/web-pages-tall.webp" alt="A Space called Web pages in Snapwell for Mac, with a full-height capture of the Commercial Type home page" fill quality={90} sizes="1290px" className="object-cover object-left-top" />
+              <div className="flex items-center justify-center rounded-xl bg-[#17171a] py-12 md:flex-1">
+                <Image src="/drafts/web-page-full.webp" alt="The whole HAY home page, from its menu to its footer, saved as one tall image" width={590} height={1095} quality={90} sizes="590px" className="h-auto w-[78%] rounded-[10px]" />
               </div>
               <Caption className="mt-4" title={<>Save full-height web pages with one click<NewTag /></>}>The Chrome extension keeps the whole page and its link.</Caption>
             </div>
