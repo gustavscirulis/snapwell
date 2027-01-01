@@ -1,47 +1,60 @@
-# Snapwell — Your inspiration, organized by AI
+# Snapwell
 
-Collect anything, search by what you see. An open-source inspiration library for macOS and iOS.
+**Everything you save, tagged automatically.**
 
-![Snapwell Preview](assets/preview.png)
+An inspiration library for designers, on Mac, iPhone and iPad. Save images and videos, and find them later by what's in the picture. Free, open source, and no account.
+
+![Snapwell on Mac and iPhone, showing a grid of saved images and videos](assets/preview.png)
 
 Built by [@gustavscirulis](https://github.com/gustavscirulis).
 
 ## How it works
 
-1. **Import images and videos** — Screenshots, photos, video, web images. Drag in, paste, or share from any app.
-2. **AI tags everything** — Every image gets analyzed automatically. Add guidance to focus on what matters to you.
-3. **Search by what you see** — Describe an object, a layout, a mood. Snapwell finds the match — no tags or folders needed.
+1. **Collect anything.** Drag, paste or share in screenshots, photos, GIFs and videos, without cluttering your photo library.
+2. **AI describes and tags it.** Every item gets a description and tags in the background. You never have to file anything.
+3. **Find it by describing it.** Search for an object, a layout or a mood, even when you forgot where you saw it.
 
-## Built for visual thinkers
+## What designers keep in it
 
-- **UI design** — UI patterns, login flows, component states, animations. Build a searchable reference library of interface design.
-- **Home improvements** — Interior design ideas, furniture, paint swatches, room layouts. Organize into Spaces per project.
-- **Creative inspiration** — Art, typography, photography, fashion, video references. Let AI find connections across your collection.
+- **Interfaces:** login flows, component states, animations and whole web pages
+- **Brand and graphic work:** posters, type, packaging and illustration
+- **Everything else worth remembering:** photography, film stills, interiors and furniture
 
 ## Features
 
-- **On-device storage** — All images, metadata, and preferences stay on your devices and your iCloud — not our servers
-- **AI-powered analysis** — Categorize and tag on-device with Apple Intelligence, or use OpenAI, Claude, Google Gemini, OpenRouter, or Ollama running locally on your Mac
-- **Custom analysis prompts** — Configure AI instructions per Space for tailored categorization
-- **Spaces** — Organize images into collections with drag-and-drop and per-Space export
-- **Canvas** — Arrange a Space freely: move and resize images, and keep the layout on Mac and iOS
-- **Search by content** — Find images based on what AI detected in them, not filenames
-- **Comments** — Leave comments on any part of an image and search for them later
-- **Related images and colors** — See similar items below the one you have open, copy an image's main colors and find others like them
-- **Video moments** — Search for a moment inside a video and jump between chapters
-- **Duplicate notice** — See when something you add is already in your library
-- **iCloud sync** — Sync your library between Mac and iOS
-- **Backup and restore** — Back up your whole library to a drive or folder, daily on Mac, independently of iCloud
-- **iOS Share Extension** — Send images and videos to Snapwell from any app
-- **Browser extension** — Save full web pages from Chrome or Dia to Snapwell on your Mac
-- **MCP server** — Let Claude, ChatGPT and other AI apps on your Mac search, add to and organize your library
-- **Images, GIFs and video** — Import, analyze and play them side by side
+**Collect and arrange**
+
+- **Spaces:** group images into collections, such as App design or Posters. An image can be in more than one.
+- **Canvas:** arrange the images in a Space side by side, or build a moodboard. The layout is the same on all your devices.
+- **Browser extension:** save a whole web page from Chrome or Dia to Snapwell on your Mac.
+- **Share from any app:** send images and videos to Snapwell from the share sheet on iPhone and iPad.
+- **Comments:** pin a note to part of an image, then search for it.
+- **Duplicate notice:** see when something you add is already in your library.
+
+**Find it again**
+
+- **Search by what's in the picture,** not by filename.
+- **Colors:** copy an image's main colors, or find others that share them.
+- **Video search:** describe a moment, and the video opens right there. Jump between chapters.
+- **Related images:** see similar items below the one you have open.
+- **MCP server:** let Claude, ChatGPT and other AI apps on your Mac search, add to and organize your library.
+
+**Choose your AI**
+
+- **On your device:** Apple Intelligence on supported devices, or Ollama on your Mac.
+- **With your own key:** OpenAI, Claude, Google Gemini or OpenRouter.
+- **Custom instructions:** tell AI what to note, such as the typeface, the layout or the mood, for the whole library or for one Space.
+
+**Keep it**
+
+- **iCloud sync:** one library on your Mac, iPhone and iPad.
+- **Backup and restore:** back up the whole library to a drive or folder, daily on Mac, independently of iCloud.
 
 ## Privacy
 
-No subscription. No account. Open source.
+No account, no subscription and no tracking.
 
-Your library lives on your devices and your iCloud — not our servers. Snapwell has zero analytics, zero telemetry, and zero tracking. Apple Intelligence and Ollama analysis stay on-device; cloud analysis goes directly from your device to the provider you choose. See [PRIVACY.md](PRIVACY.md) for details.
+Your library is stored on your devices and in your own iCloud. Snapwell has no server for it. With Apple Intelligence or Ollama, analysis stays on your device. With your own key, images go straight to the company you choose. See [PRIVACY.md](PRIVACY.md) for details.
 
 ## Installation
 
@@ -51,7 +64,7 @@ Download from the [App Store](https://apps.apple.com/us/app/snapwell/id676254135
 
 On eligible devices running macOS, iOS, or iPadOS 27 or later, Snapwell uses Apple Intelligence for on-device image analysis by default. Apple Intelligence must be enabled and its system model must support image understanding; if it is still downloading, Snapwell leaves media unanalyzed and retries when the app becomes active. Existing provider choices are never replaced.
 
-You can instead use an API key for OpenAI, Anthropic (Claude), Google Gemini, or OpenRouter, or Ollama 0.6+ on Mac with an installed vision model such as `gemma3:4b`. Ollama is Mac-only; items saved on iOS remain unanalyzed until they sync to a Mac configured for Ollama. Snapwell never switches from an unavailable local provider to a cloud provider automatically. The app works without AI too — you just won't get automatic tagging and search.
+You can instead use an API key for OpenAI, Anthropic (Claude), Google Gemini, or OpenRouter, or Ollama 0.6+ on Mac with an installed vision model such as `gemma3:4b`. Ollama is Mac-only; items saved on iOS remain unanalyzed until they sync to a Mac configured for Ollama. Snapwell never switches from an unavailable local provider to a cloud provider automatically. AI is optional. Without it, you can still save, arrange and browse, but items don't get descriptions and tags.
 
 ## File storage
 
