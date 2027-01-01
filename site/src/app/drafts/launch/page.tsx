@@ -44,7 +44,7 @@ export default function Launch() {
   return (
     <>
       <main>
-        <Hero name="Snapwell" label={<LaunchLabel />} title="Everything you save, tagged automatically." lead={<>Search your images and videos by what’s in them. Native on Mac, iPhone, and iPad.</>}>
+        <Hero name="Snapwell" label={<LaunchLabel />} title="Everything you save, tagged automatically." lead={<>Search your images and videos by what’s in them. <span className="inline-block">Native on Mac, iPhone, and iPad.</span></>}>
           <HeroVideo />
         </Hero>
 
