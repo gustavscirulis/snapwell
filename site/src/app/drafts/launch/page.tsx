@@ -18,7 +18,7 @@ const essentials = [
   ["Spaces", "Group images into collections, such as Kitchen or App design. An image can be in more than one."],
   ["Hover to play", "Move the pointer over a GIF or video on your Mac to preview it without opening it."],
   ["Drag into other apps", "Drag an image out of Snapwell and into a design, a message, or a folder."],
-  ["Private", "No account and no tracking. Your files stay on your devices and in your own iCloud."],
+  ["Private", "No account and no tracking. Your library is stored on your devices and in your own iCloud."],
 ];
 
 function Shot({ src, alt }: { src: string; alt: string }) {
