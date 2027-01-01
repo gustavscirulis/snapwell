@@ -2,23 +2,23 @@ import Image from "next/image";
 import { HeroVideo } from "../hero-video";
 import { Hero } from "../hero";
 import { LaunchLabel, NewTag } from "../launch-label";
-import { Close, Facts, Footer, Mcp } from "../shared";
+import { Close, Footer, Mcp } from "../shared";
 import { Caption } from "../visuals";
 
 const basics = [
-  ["Collect anything", "Screenshots, photos, GIFs, videos, and whole web pages. Drag in, paste, or share from any app."],
+  ["Collect anything", "Screenshots, photos, GIFs, and videos. Drag in, paste, or share from any app."],
   ["AI describes and tags it", "Every item gets a description and tags in the background. You never have to file anything."],
-  ["Find it by describing it", "Search for an object, a layout, a mood, or a moment in a video."],
+  ["Find it by describing it", "Search for an object, a layout, or a mood, in your own words."],
 ];
 
 /** Useful to know for someone new to Snapwell; none of these are new in version 2. */
 const essentials = [
-  ["Bring your own AI key", "Use OpenAI, Claude, Gemini, or OpenRouter with your own key, Apple Intelligence on your device, or Ollama on your Mac."],
-  ["Tell AI what to look for", "Add your own guidance, like materials, fonts, or moods, and change it for each Space."],
-  ["Spaces for every project", "Keep a kitchen renovation apart from app design. One image can be in several Spaces."],
-  ["GIFs and videos play in place", "Point at one in the grid on your Mac to see it move, without opening it."],
-  ["Your files stay yours", "Everything you save is an ordinary file on your devices and in your own iCloud."],
-  ["Open source, no tracking", "Read the code on GitHub. Snapwell has no analytics and no account."],
+  ["Bring your own AI key", "Connect OpenAI, Claude, Gemini, or OpenRouter. Or keep analysis on your device with Apple Intelligence, or Ollama on Mac."],
+  ["Custom AI instructions", "Tell AI what to note about each image, such as materials or fonts."],
+  ["Spaces", "Group images into collections, such as Kitchen or App design. An image can be in more than one."],
+  ["Hover to play", "Move the pointer over a GIF or video on your Mac to preview it without opening it."],
+  ["Drag into other apps", "Drag an image out of Snapwell and into a design, a message, or a folder."],
+  ["Private", "No account and no tracking. Your files stay on your devices and in your own iCloud."],
 ];
 
 function Shot({ src, alt }: { src: string; alt: string }) {
@@ -58,7 +58,7 @@ export default function Launch() {
           </div>
         </section>
 
-        <Feature isNew title="Lay it all out on a canvas" body="Turn a Space into a canvas, then move and resize its images freely. The same layout is on your Mac and your iPhone.">
+        <Feature isNew title="Lay it all out on a canvas" body="Move and resize the images in a collection freely. The same layout is on your Mac and your iPhone.">
           <Shot src="/drafts/canvas.webp" alt="A Space called Living room in Snapwell for Mac, with photos of rooms and shelves arranged freely on a canvas" />
         </Feature>
 
@@ -89,7 +89,7 @@ export default function Launch() {
           </div>
         </Feature>
 
-        <Facts /><Close />
+        <Close />
       </main>
       <Footer />
     </>
