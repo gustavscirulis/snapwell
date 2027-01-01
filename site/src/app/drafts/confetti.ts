@@ -9,7 +9,7 @@ type Piece = {
   turn: number; spin: number; // rotation in the plane of the page
   flip: number; flipSpeed: number; // tumbling towards and away from the viewer
   w: number; h: number; color: string;
-  delay: number; still: number; rested: number; asleep: boolean; touching: boolean;
+  delay: number; still: number; rested: number; brushed: number; asleep: boolean; touching: boolean;
 };
 
 const COLORS = ["#ffb38a", "#f48fb1", "#b7a6ff", "#8fd0ff", "#ffe08a"];
@@ -111,7 +111,7 @@ export function startConfetti(canvas: HTMLCanvasElement) {
         turn: Math.random() * 6.3, spin: (Math.random() - 0.5) * 24,
         flip: Math.random() * 6.3, flipSpeed: 7 + Math.random() * 9,
         w: (6 + Math.random() * 4) * scale, h: (3 + Math.random() * 2.5) * scale, color: COLORS[i % COLORS.length],
-        delay: 0.35 + Math.random() * 0.16, still: 0, rested: 0, asleep: false, touching: false,
+        delay: 0.35 + Math.random() * 0.16, still: 0, rested: 0, brushed: 0, asleep: false, touching: false,
       };
     });
   };
@@ -215,6 +215,36 @@ export function startConfetti(canvas: HTMLCanvasElement) {
   };
   const run = () => { if (!frame) { last = 0; frame = requestAnimationFrame(tick); } };
 
+  // The pointer works like a hand passing over the pile: it lifts what it
+  // passes, carries it along, and wakes neighbors that lose their support.
+  let handX = 0, handY = 0, handTime = 0;
+  const brush = (e: PointerEvent) => {
+    const area = section.getBoundingClientRect(), x = e.clientX - area.left, y = e.clientY - area.top;
+    const seconds = (e.timeStamp - handTime) / 1000, fresh = seconds > 0.12;
+    const fromX = fresh ? x : handX, fromY = fresh ? y : handY, mx = x - fromX, my = y - fromY;
+    handX = x; handY = y; handTime = e.timeStamp;
+    if (y > height || !pieces.length) return;
+    const limit = (v: number) => Math.max(-700, Math.min(700, v));
+    const speedX = fresh ? 0 : limit(mx / Math.max(seconds, 0.004)), speedY = fresh ? 0 : limit(my / Math.max(seconds, 0.004));
+    const length = mx * mx + my * my, reach = 34;
+    let woke = false;
+    for (const p of pieces) {
+      if (clock < p.delay + 0.8) continue;
+      // Nearest point on the path since the last event, so a fast sweep misses nothing.
+      const along = length ? Math.max(0, Math.min(1, ((p.x - fromX) * mx + (p.y - fromY) * my) / length)) : 0;
+      const dx = p.x - fromX - mx * along, dy = p.y - fromY - my * along, d = Math.hypot(dx, dy);
+      if (d > reach * 1.7) continue;
+      if (p.asleep) { p.asleep = false; p.still = p.rested = 0; woke = true; }
+      if (d > reach || e.timeStamp - p.brushed < 140) continue;
+      const force = (1 - 0.5 * (d / reach) ** 2) * (0.75 + Math.random() * 0.5);
+      p.brushed = e.timeStamp; p.still = p.rested = 0;
+      p.vx += force * ((dx / (d || 1)) * 150 + speedX * 0.6);
+      p.vy += force * ((dy / (d || 1)) * 60 + speedY * 0.4 - 430);
+      p.spin += force * (Math.random() - 0.5) * 34;
+    }
+    if (woke) run();
+  };
+
   // When the headline wraps differently, whatever was resting on it falls again.
   const watcher = new ResizeObserver(() => {
     if (!pieces.length || Math.abs(section.getBoundingClientRect().width - width) < 1) return;
@@ -225,6 +255,8 @@ export function startConfetti(canvas: HTMLCanvasElement) {
   document.fonts.ready.then(() => {
     if (stopped) return;
     measure(); burst(); watcher.observe(section); run();
+    section.addEventListener("pointermove", brush, { passive: true });
+    section.addEventListener("pointerdown", brush, { passive: true });
   });
-  return () => { stopped = true; cancelAnimationFrame(frame); watcher.disconnect(); };
+  return () => { stopped = true; cancelAnimationFrame(frame); watcher.disconnect(); section.removeEventListener("pointermove", brush); section.removeEventListener("pointerdown", brush); };
 }
