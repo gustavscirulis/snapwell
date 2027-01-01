@@ -16,8 +16,6 @@ const essentials = [
   ["Bring your own AI key", "Connect OpenAI, Claude, or Gemini, or run AI locally with Apple Intelligence or Ollama."],
   ["Custom AI instructions", "Tell AI what to note about each image, such as materials, fonts, or the mood of a room."],
   ["Spaces", "Group images into collections, such as Kitchen or App design. An image can be in more than one."],
-  ["Hover to play", "Move the pointer over a GIF or video on your Mac to preview it without opening it."],
-  ["Drag into other apps", "Drag an image out of Snapwell and into a design, a message, or a folder."],
   ["Private", "No account and no tracking. Your library is stored on your devices and in your own iCloud."],
 ];
 
@@ -84,7 +82,7 @@ export default function Launch() {
             </div>
             <div className="md:col-span-7"><Detail src="/drafts/colors.webp" alt="Five colors taken from an image, above other images that share them" className="object-top md:aspect-[16/10]" /><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
           </div>
-          <div className="mt-20 grid gap-x-12 gap-y-10 border-t border-border pt-12 sm:grid-cols-2 md:grid-cols-3">
+          <div className="mt-20 grid gap-x-10 gap-y-10 border-t border-border pt-12 sm:grid-cols-2 lg:grid-cols-4">
             {essentials.map(([t, b]) => <Caption key={t} title={t}>{b}</Caption>)}
           </div>
         </Feature>

@@ -254,10 +254,10 @@ export function Close() {
               className="h-16 w-16"
             />
             <h2 className="t-h2 mt-6 max-w-[20ch]">
-              Start with the images and videos you already have.
+              Find the thing you know you saved.
             </h2>
             <p className="t-body mt-4 text-muted">
-              Import them to Snapwell and AI will do the analysis.
+              Add your images and videos, and Snapwell makes them searchable.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <PrimaryCTA />
