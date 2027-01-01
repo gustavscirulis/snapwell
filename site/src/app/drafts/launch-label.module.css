@@ -23,6 +23,32 @@
   -webkit-background-clip: text;
 }
 
+/* Marks a feature that is new in Snapwell 2, in the launch label’s colors. */
+.tag {
+  display: inline-block;
+  margin-left: 12px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(#15131c, #15131c) padding-box,
+    linear-gradient(100deg, #ffb38a, #f48fb1 32%, #b7a6ff 66%, #8fd0ff) border-box;
+  color: #ecd9f2;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.005em;
+  vertical-align: middle;
+}
+
+h3 > .tag {
+  margin-left: 8px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+  vertical-align: 1px;
+}
+
 .burst {
   position: absolute;
   inset: 0;

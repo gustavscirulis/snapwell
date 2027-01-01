@@ -160,11 +160,11 @@ export function Phone() {
   );
 }
 
-export function Mcp() {
+export function Mcp({ tag }: { tag?: React.ReactNode }) {
   return (
         <section className="px-6 pt-24 md:pt-32">
           <div className="mx-auto max-w-6xl">
-            <h2 className="t-h2">Use your library in Claude, ChatGPT, and more</h2>
+            <h2 className="t-h2">Use your library in Claude, ChatGPT, and more{tag}</h2>
             <p className="t-body mt-5 text-balance text-muted">
               Snapwell for Mac has a built-in MCP server, so AI apps can search
               your library, add to it, and organize it.

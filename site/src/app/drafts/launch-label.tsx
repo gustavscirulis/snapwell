@@ -52,3 +52,8 @@ export function LaunchLabel() {
     </div>
   );
 }
+
+/** Goes inside the heading of a feature that is new in Snapwell 2. */
+export function NewTag() {
+  return <>{" "}<span className={styles.tag}>New</span></>;
+}

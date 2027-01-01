@@ -257,7 +257,7 @@ export function RelatedVisual({ ratio = "aspect-[4/3]" }: { ratio?: string }) {
   );
 }
 
-export function Caption({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
+export function Caption({ title, children, className = "" }: { title: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <div className={`relative ${className}`}>
       <h3 className="t-h3">{title}</h3>

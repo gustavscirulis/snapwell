@@ -1,7 +1,7 @@
 import Image from "next/image";
 import { HeroVideo } from "../hero-video";
 import { Hero } from "../hero";
-import { LaunchLabel } from "../launch-label";
+import { LaunchLabel, NewTag } from "../launch-label";
 import { Close, Facts, Footer, Mcp } from "../shared";
 import { Caption } from "../visuals";
 
@@ -20,11 +20,11 @@ function Detail({ src, alt }: { src: string; alt: string }) {
   return <Image src={src} alt={alt} width={1280} height={960} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="aspect-[4/3] w-full rounded-xl object-cover object-bottom" />;
 }
 
-function Feature({ title, body, children }: { title: string; body?: string; children: React.ReactNode }) {
+function Feature({ title, body, isNew, children }: { title: string; body?: string; isNew?: boolean; children: React.ReactNode }) {
   return (
     <section className="px-6 pt-24 md:pt-32">
       <div className="mx-auto max-w-6xl">
-        <h2 className="t-h2">{title}</h2>
+        <h2 className="t-h2">{title}{isNew && <NewTag />}</h2>
         {body && <p className="t-body mt-5 text-muted">{body}</p>}
         <div className="mt-12">{children}</div>
       </div>
@@ -36,7 +36,7 @@ export default function Launch() {
   return (
     <>
       <main>
-        <Hero name="Snapwell" label={<LaunchLabel />} title="Everything you save, tagged automatically." lead={<>AI describes and tags every image and video you save, so you can find it by what’s in it. Now you can lay it all out on a canvas and save whole web pages, too. Native on Mac, iPhone, and iPad.</>}>
+        <Hero name="Snapwell" label={<LaunchLabel />} title="Everything you save, tagged automatically." lead={<>AI describes and tags every image and video you save, so you can find it by what’s in it. Now you can lay it all out on a canvas, save whole web pages, and use your library in Claude and ChatGPT, too. Native on Mac, iPhone, and iPad.</>}>
           <HeroVideo />
         </Hero>
 
@@ -48,21 +48,21 @@ export default function Launch() {
           </div>
         </section>
 
-        <Feature title="Lay it all out on a canvas" body="Turn a Space into a canvas, then move and resize its images freely. The same layout is on your Mac and your iPhone.">
+        <Feature isNew title="Lay it all out on a canvas" body="Turn a Space into a canvas, then move and resize its images freely. The same layout is on your Mac and your iPhone.">
           <Shot src="/drafts/canvas.webp" alt="A Space called Living room in Snapwell for Mac, with photos of rooms and shelves arranged freely on a canvas" />
         </Feature>
 
-        <Mcp />
+        <Mcp tag={<NewTag />} />
 
-        <Feature title="Save web pages from top to bottom" body="One click in Chrome saves the full height of a page, together with its link.">
+        <Feature isNew title="Save web pages from top to bottom" body="One click in Chrome saves the full height of a page, together with its link.">
           <Shot src="/drafts/site-pages.webp" alt="A Space called Web pages in Snapwell for Mac, with full-height captures of the Commercial Type, HAY, Panic, and Cooper Hewitt home pages" />
         </Feature>
 
         <Feature title="More from everything you save">
           <div className="grid gap-x-8 gap-y-12 md:grid-cols-2">
-            <div><Detail src="/drafts/video-lake.jpg" alt="A video of a mountain lake in Snapwell, open at the chapter called Moon over the lake" /><Caption className="mt-4" title="Search inside videos">Describe a moment, and the video opens right there.</Caption></div>
-            <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the terrace in a photo of a house" /><Caption className="mt-4" title="Comment on any detail">Pin a note to part of an image, then find it by searching for your words.</Caption></div>
-            <div><Detail src="/drafts/colors.webp" alt="Five colors taken from an image, above other images that share them" /><Caption className="mt-4" title="Explore by color">Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
+            <div><Detail src="/drafts/video-lake.jpg" alt="A video of a mountain lake in Snapwell, open at the chapter called Moon over the lake" /><Caption className="mt-4" title={<>Search inside videos<NewTag /></>}>Describe a moment, and the video opens right there.</Caption></div>
+            <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the terrace in a photo of a house" /><Caption className="mt-4" title={<>Comment on any detail<NewTag /></>}>Pin a note to part of an image, then find it by searching for your words.</Caption></div>
+            <div><Detail src="/drafts/colors.webp" alt="Five colors taken from an image, above other images that share them" /><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
             <div>
               <div className="flex aspect-[4/3] justify-center overflow-hidden rounded-xl bg-[#17171a] pt-[7%]">
                 <Image src="/hero/iphone.webp" alt="Snapwell on iPhone, showing a grid of saved images and videos" width={742} height={1512} quality={90} sizes="742px" className="h-fit w-[52%]" />
