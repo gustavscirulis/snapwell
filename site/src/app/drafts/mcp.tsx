@@ -114,7 +114,7 @@ export function McpVisual() {
       <Chat mark={<ChatGPTMark className="h-6 w-6" />} app="ChatGPT">
         <Image
           src="/drafts/s-recorder.webp"
-          alt="Cream tape recorder app with two brown reels, an orange waveform, and a red record button"
+          alt="Cream tape recorder with two silver reels, a level meter, and an orange time display"
           width={1152}
           height={720}
           quality={90}
