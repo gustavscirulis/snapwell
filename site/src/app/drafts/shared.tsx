@@ -252,7 +252,7 @@ export function Close() {
               <SecondaryCTA />
             </div>
             <p className="mt-5 text-[13px] text-muted">
-              Free, with no account to create.
+              Requires macOS 15 or iOS 17, or later.
             </p>
           </div>
         </section>
