@@ -51,7 +51,7 @@ export default function Launch() {
           <Shot src="/drafts/canvas.webp" alt="A Space called Living room in Snapwell for Mac, with photos of rooms and shelves arranged freely on a canvas" />
         </Feature>
 
-        <Feature title="Save web pages from top to bottom" body="One click in Chrome or Dia saves the full height of a page, together with its link.">
+        <Feature title="Save web pages from top to bottom" body="One click in Chrome saves the full height of a page, together with its link.">
           <Shot src="/drafts/site-pages.webp" alt="A Space called Web pages in Snapwell for Mac, with full-height captures of the Commercial Type, HAY, Panic, and Cooper Hewitt home pages" />
         </Feature>
 
