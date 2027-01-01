@@ -64,7 +64,7 @@ export default function Launch() {
 
         <Mcp tag={<NewTag />} />
 
-        <Feature title="More from everything you save">
+        <Feature title="Save from anywhere, find any detail">
           <div className="grid gap-x-8 gap-y-14 md:grid-cols-12">
             <div className="flex flex-col md:col-span-7">
               <div className="relative aspect-[6/7] overflow-hidden rounded-xl md:aspect-auto md:flex-1">
