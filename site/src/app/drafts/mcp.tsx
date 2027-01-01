@@ -1,15 +1,15 @@
 import Image from "next/image";
 
 const shelves = [
-  { src: "/drafts/porch.webp", alt: "Covered porch with timber walls and ceiling", width: 358, height: 236 },
-  { src: "/drafts/forest.webp", alt: "Brick house under deep eaves in a forest", width: 334, height: 416 },
-  { src: "/drafts/library.webp", alt: "Living room with a timber ceiling and bookshelves", width: 357, height: 234 },
+  { src: "/drafts/s-houses.webp", alt: "Two gabled houses with weathered timber cladding among pine trees", width: 720, height: 538 },
+  { src: "/drafts/s-dusk.webp", alt: "Long black timber house with lit windows at dusk", width: 480, height: 268 },
+  { src: "/drafts/s-cabin.webp", alt: "Small black timber cabin on rocks by a foggy sea", width: 480, height: 320 },
 ];
 
 const spaces = [
-  { name: "App design", count: 11, src: "/mcp/camera-app.webp", alt: "Camera app with analog dials and a viewfinder", size: 350 },
-  { name: "Architecture", count: 8, src: "/mcp/pine-house.webp", alt: "Two gabled houses among pine trees", size: 300 },
-  { name: "Posters", count: 5, src: "/drafts/red-sun.webp", alt: "Poster with a red sun over red lines", size: 640 },
+  { name: "App design", count: 11, src: "/drafts/s-weather.webp", alt: "Weather app laid out as blue and white tiles", size: 480 },
+  { name: "Architecture", count: 8, src: "/drafts/s-stair.webp", alt: "Concrete staircase curving up to the sky", size: 450 },
+  { name: "Posters", count: 5, src: "/drafts/s-tide.webp", alt: "Navy poster with an orange sun over waves", size: 480 },
 ];
 
 function ClaudeMark({ className }: { className?: string }) {
@@ -106,15 +106,15 @@ export function McpVisual() {
   return (
     <div className="mt-12 grid gap-5 lg:grid-cols-3">
       <Chat mark={<ClaudeMark className="h-6 w-6" />} app="Claude">
-        <Prompt>Find houses with wood ceilings</Prompt>
+        <Prompt>Find houses clad in timber</Prompt>
         <Answer action="Searched Snapwell">These three fit best:</Answer>
         <Photos images={shelves} />
       </Chat>
 
       <Chat mark={<ChatGPTMark className="h-6 w-6" />} app="ChatGPT">
         <Image
-          src="/mcp/loops.webp"
-          alt="White wire loops forming a three-lobed knot on cobalt blue"
+          src="/drafts/s-puffy.webp"
+          alt="Glossy inflated stars and flowers in orange, blue, and sand"
           width={1152}
           height={720}
           quality={90}
