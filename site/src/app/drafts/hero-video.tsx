@@ -30,7 +30,7 @@ export function HeroVideo() {
         loop
         playsInline
         preload="metadata"
-        aria-label="A screen recording of Snapwell on macOS: a grid of collected images and videos, a search that finds an item by its description, then a Space opened as a canvas where a picture is moved and enlarged"
+        aria-label="A screen recording of Snapwell on macOS: a grid of collected images and videos, a search that finds an item by its description, then a Space whose pictures move from a grid onto a canvas"
         className="block w-full"
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
