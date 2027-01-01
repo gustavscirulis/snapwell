@@ -55,7 +55,7 @@ export default function Launch() {
           <div className="grid gap-x-8 gap-y-14 md:grid-cols-[1.456fr_1fr]">
             <div className="flex flex-col gap-y-14">
               <div><Image src="/drafts/canvas-card.webp" alt="A canvas in Snapwell for Mac, with posters and type samples arranged freely" width={1920} height={1200} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="h-auto w-full rounded-xl" /><Caption className="mt-4" title={<>Lay it all out on a canvas<NewTag /></>}>Arrange images side by side, or build a moodboard.</Caption></div>
-              <div><Image src="/drafts/colors.webp" alt="The Similar colors tab in Snapwell, with a cream color picked and images that share it" width={1440} height={1080} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="aspect-[2.2] w-full rounded-xl object-cover object-top" /><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
+              <div><Image src="/drafts/related.webp" alt="The Related tab in Snapwell, with images that look like the open one" width={1440} height={1080} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="aspect-[2.2] w-full rounded-xl object-cover object-top" /><Caption className="mt-4" title={<>Find related images<NewTag /></>}>Open any image to see others with a similar look.</Caption></div>
             </div>
             <div className="flex flex-col">
               {/* Takes the height of the left column, so both end level. */}
