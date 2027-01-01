@@ -55,11 +55,11 @@ export default function Launch() {
           <div className="grid gap-x-8 gap-y-14 md:grid-cols-[1.57fr_1fr]">
             <div className="flex flex-col gap-y-14">
               <div><Image src="/drafts/canvas-card.webp" alt="A canvas in Snapwell for Mac, with photos of rooms and shelves arranged freely" width={1920} height={1200} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="h-auto w-full rounded-xl" /><Caption className="mt-4" title={<>Lay it all out on a canvas<NewTag /></>}>Arrange images side by side, or build a moodboard.</Caption></div>
-              {/* Takes the height that is left, so both columns end level. */}
-              <div className="flex flex-col md:flex-1"><div className="relative aspect-[2.7] md:aspect-auto md:flex-1"><Image fill src="/drafts/colors.webp" alt="The Similar colors tab in Snapwell, with five colors taken from an image and other images that share them" quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="rounded-xl object-cover" /></div><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
+              <div><Image src="/drafts/colors.webp" alt="The Similar colors tab in Snapwell, with five colors taken from an image and other images that share them" width={2040} height={750} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="h-auto w-full rounded-xl" /><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
             </div>
             <div className="flex flex-col">
-              <Image src="/drafts/web-page-full.webp" alt="The whole HAY home page, from its menu to its footer, saved as one tall image" width={590} height={1095} quality={90} sizes="590px" className="h-auto w-full rounded-xl" />
+              {/* Takes the height of the left column, so both end level. */}
+              <div className="relative aspect-[590/1095] md:aspect-auto md:flex-1"><Image fill src="/drafts/web-page-full.webp" alt="The whole HAY home page, from its menu to its footer, saved as one tall image" quality={90} sizes="590px" className="rounded-xl object-cover object-top" /></div>
               <Caption className="mt-4" title={<>Save full-height web pages with one click<NewTag /></>}>The Chrome extension keeps the whole page and its link.</Caption>
             </div>
           </div>
@@ -70,7 +70,7 @@ export default function Launch() {
               <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#17171a]">
                 <Image src="/hero/iphone.webp" alt="Snapwell on iPhone, showing a grid of saved images and videos" width={742} height={1512} quality={90} sizes="742px" className="absolute left-[22%] top-[8%] w-[56%]" />
               </div>
-              <Caption className="mt-4" title="Save from your iPhone and iPad">Share from any app, and iCloud brings it to your Mac.</Caption>
+              <Caption className="mt-4" title="The same app on iPhone and iPad">Search, arrange, and comment, synced by iCloud.</Caption>
             </div>
           </div>
         </Feature>

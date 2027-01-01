@@ -41,8 +41,16 @@
   vertical-align: middle;
 }
 
+/* A long title wraps beside the tag, so the tag never lands on a line of its own. */
+h3:has(> .tag) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 h3 > .tag {
-  margin-left: 8px;
+  flex: none;
+  margin-left: 0;
   padding: 0 8px;
   font-size: 12px;
   line-height: 18px;

@@ -1,3 +1,4 @@
+import { ProductHuntCTA } from "./launch-label";
 import Image from "next/image";
 import Link from "next/link";
 import { McpVisual } from "./mcp";
@@ -162,7 +163,7 @@ export function Mcp({ tag }: { tag?: React.ReactNode }) {
   return (
         <section className="px-6 pt-24 md:pt-32">
           <div className="mx-auto max-w-6xl">
-            <h2 className="t-h2">Use your library in Claude, ChatGPT, and more{tag}</h2>
+            <h2 className="t-h2">Use your library in Claude, ChatGPT, and <span className="whitespace-nowrap">more{tag}</span></h2>
             <p className="t-body mt-5 text-balance text-muted">
               Ask an AI app to find, add, or organize images for you. It connects
               through the MCP server built into Snapwell for Mac.
@@ -249,6 +250,7 @@ export function Close() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <PrimaryCTA />
+              <ProductHuntCTA />
               <SecondaryCTA />
             </div>
             <p className="mt-5 text-[13px] text-muted">
