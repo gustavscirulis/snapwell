@@ -65,7 +65,7 @@ export default function Launch() {
           </div>
           <div className="mt-14 grid gap-x-8 gap-y-14 md:grid-cols-3">
             <div><div className="flex aspect-[4/3] items-center justify-center rounded-xl bg-[#17171a]"><Image src="/drafts/video-lake.jpg" alt="A video of a mountain lake in Snapwell, open at the chapter called Moon over the lake" width={1812} height={1358} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="h-auto w-[88%] rounded-[8px]" /></div><Caption className="mt-4" title={<>Search inside videos<NewTag /></>}>Describe a moment, and the video opens right there.</Caption></div>
-            <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the shadow of a maple tree on a white wall" /><Caption className="mt-4" title={<>Comment on any detail<NewTag /></>}>Pin a note to part of an image, then search for it.</Caption></div>
+            <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the shadow of a maple tree on a white wall" /><Caption className="mt-4" title={<>Comment on details, find them later<NewTag /></>}>Pin a note to an image, then search for what you wrote.</Caption></div>
             <div>
               <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#17171a]">
                 <Image src="/drafts/s-iphone.webp" alt="A Space called Mobile apps in Snapwell on iPhone, with app designs in a grid" width={742} height={1512} quality={90} sizes="742px" className="absolute left-[22%] top-[8%] w-[56%]" />
