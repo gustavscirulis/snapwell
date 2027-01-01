@@ -14,8 +14,8 @@ const basics = [
 /** Useful to know for someone new to Snapwell; none of these are new in version 2. */
 const essentials = [
   ["Bring your own AI key", "Connect OpenAI, Claude, or Gemini, or run AI locally with Apple Intelligence or Ollama."],
-  ["Custom AI instructions", "Tell AI what to note about each image, such as materials, fonts, or the mood of a room."],
-  ["Spaces", "Group images into collections, such as Kitchen or App design. An image can be in more than one."],
+  ["Custom AI instructions", "Tell AI what to note about each image, such as the typeface, the layout, or the mood."],
+  ["Spaces", "Group images into collections, such as App design or Posters. An image can be in more than one."],
   ["Private", "No account and no tracking. Your library is stored on your devices and in your own iCloud."],
 ];
 
