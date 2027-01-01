@@ -68,7 +68,7 @@ export default function Launch() {
             <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the terrace in a photo of a house" /><Caption className="mt-4" title={<>Comment on any detail<NewTag /></>}>Pin a note to part of an image, then search for it.</Caption></div>
             <div>
               <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#17171a]">
-                <Image src="/hero/iphone.webp" alt="Snapwell on iPhone, showing a grid of saved images and videos" width={742} height={1512} quality={90} sizes="742px" className="absolute left-[22%] top-[8%] w-[56%]" />
+                <Image src="/drafts/s-iphone.webp" alt="A Space called Mobile apps in Snapwell on iPhone, with app designs in a grid" width={742} height={1512} quality={90} sizes="742px" className="absolute left-[22%] top-[8%] w-[56%]" />
               </div>
               <Caption className="mt-4" title="The same app on iPhone and iPad">Search, arrange, and comment, synced by iCloud.</Caption>
             </div>
