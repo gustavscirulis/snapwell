@@ -2,7 +2,7 @@ import Image from "next/image";
 import { HeroVideo } from "../hero-video";
 import { Hero } from "../hero";
 import { LaunchLabel } from "../launch-label";
-import { Close, Facts, Footer, Mcp, Phone } from "../shared";
+import { Close, Facts, Footer, Mcp } from "../shared";
 import { Caption } from "../visuals";
 
 const basics = [
@@ -52,19 +52,27 @@ export default function Launch() {
           <Shot src="/drafts/canvas.webp" alt="A Space called Living room in Snapwell for Mac, with photos of rooms and shelves arranged freely on a canvas" />
         </Feature>
 
+        <Mcp />
+
         <Feature title="Save web pages from top to bottom" body="One click in Chrome saves the full height of a page, together with its link.">
           <Shot src="/drafts/site-pages.webp" alt="A Space called Web pages in Snapwell for Mac, with full-height captures of the Commercial Type, HAY, Panic, and Cooper Hewitt home pages" />
         </Feature>
 
         <Feature title="More from everything you save">
-          <div className="grid gap-x-8 gap-y-12 md:grid-cols-3">
+          <div className="grid gap-x-8 gap-y-12 md:grid-cols-2">
             <div><Detail src="/drafts/video-lake.jpg" alt="A video of a mountain lake in Snapwell, open at the chapter called Moon over the lake" /><Caption className="mt-4" title="Search inside videos">Describe a moment, and the video opens right there.</Caption></div>
             <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the terrace in a photo of a house" /><Caption className="mt-4" title="Comment on any detail">Pin a note to part of an image, then find it by searching for your words.</Caption></div>
             <div><Detail src="/drafts/colors.webp" alt="Five colors taken from an image, above other images that share them" /><Caption className="mt-4" title="Explore by color">Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
+            <div>
+              <div className="flex aspect-[4/3] justify-center overflow-hidden rounded-xl bg-[#17171a] pt-[7%]">
+                <Image src="/hero/iphone.webp" alt="Snapwell on iPhone, showing a grid of saved images and videos" width={742} height={1512} quality={90} sizes="742px" className="h-fit w-[52%]" />
+              </div>
+              <Caption className="mt-4" title="Keep it on your phone, too">Save from the share sheet in any app, and iCloud syncs it to your Mac.</Caption>
+            </div>
           </div>
         </Feature>
 
-        <Phone /><Mcp /><Facts /><Close />
+        <Facts /><Close />
       </main>
       <Footer />
     </>
