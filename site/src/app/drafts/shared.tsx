@@ -222,10 +222,7 @@ export function Facts() {
           <div className="mx-auto max-w-6xl">
             <h2 className="t-h2">Free. No account. No subscription.</h2>
             <p className="t-body mt-5 text-muted">
-              Nothing to cancel, and nothing anyone can take away. Use Apple
-              Intelligence on-device where supported, bring your own key for
-              OpenAI, Claude, Gemini, or OpenRouter, or run Ollama locally on
-              your Mac.
+              Nothing to cancel, and nothing anyone can take away.
             </p>
 
             <dl className="mt-12 grid gap-x-10 border-t border-border lg:grid-cols-2">

@@ -1,9 +1,11 @@
 import Image from "next/image";
+import { ConfettiCanvas } from "./confetti-canvas";
 import { PrimaryCTA, SecondaryCTA } from "./shared";
 
 export function Hero({ label, title, max = "13ch", lead, name = "Snapwell", children }: { label?: React.ReactNode; name?: string; title: React.ReactNode; max?: string; lead: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="px-6 pt-8 md:pt-12">
+    <section className="relative px-6 pt-8 md:pt-12">
+      {label && <ConfettiCanvas />}
       <div className="mx-auto max-w-6xl">
         <span className="inline-flex items-center gap-2.5">
           <Image src="/icon.png" alt="" width={64} height={64} className="h-7 w-7" />
