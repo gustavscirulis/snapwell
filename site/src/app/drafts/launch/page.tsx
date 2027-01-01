@@ -52,15 +52,14 @@ export default function Launch() {
         </section>
 
         <Feature title="Save it, arrange it, find it again">
-          <div className="grid gap-x-8 gap-y-14 md:grid-cols-12">
-            <div className="grid gap-y-14 md:col-span-7">
-              <div><Detail src="/drafts/canvas-card.webp" alt="Part of a canvas in Snapwell for Mac, with photos of rooms and shelves arranged freely" className="object-right-top md:aspect-[16/10]" /><Caption className="mt-4" title={<>Lay it all out on a canvas<NewTag /></>}>Arrange images side by side, or build a moodboard.</Caption></div>
-              <div><Detail src="/drafts/colors.webp" alt="Five colors taken from an image, above other images that share them" className="object-top md:aspect-[16/10]" /><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
+          <div className="grid gap-x-8 gap-y-14 md:grid-cols-[1.57fr_1fr]">
+            <div className="flex flex-col gap-y-14">
+              <div><Image src="/drafts/canvas-card.webp" alt="A canvas in Snapwell for Mac, with photos of rooms and shelves arranged freely" width={1920} height={1200} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="h-auto w-full rounded-xl" /><Caption className="mt-4" title={<>Lay it all out on a canvas<NewTag /></>}>Arrange images side by side, or build a moodboard.</Caption></div>
+              {/* Takes the height that is left, so both columns end level. */}
+              <div className="flex flex-col md:flex-1"><div className="relative aspect-[2.7] md:aspect-auto md:flex-1"><Image fill src="/drafts/colors.webp" alt="The Similar colors tab in Snapwell, with five colors taken from an image and other images that share them" quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="rounded-xl object-cover" /></div><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
             </div>
-            <div className="flex flex-col md:col-span-5">
-              <div className="flex items-center justify-center rounded-xl bg-[#17171a] py-12 md:flex-1">
-                <Image src="/drafts/web-page-full.webp" alt="The whole HAY home page, from its menu to its footer, saved as one tall image" width={590} height={1095} quality={90} sizes="590px" className="h-auto w-[78%] rounded-[10px]" />
-              </div>
+            <div className="flex flex-col">
+              <Image src="/drafts/web-page-full.webp" alt="The whole HAY home page, from its menu to its footer, saved as one tall image" width={590} height={1095} quality={90} sizes="590px" className="h-auto w-full rounded-xl" />
               <Caption className="mt-4" title={<>Save full-height web pages with one click<NewTag /></>}>The Chrome extension keeps the whole page and its link.</Caption>
             </div>
           </div>
