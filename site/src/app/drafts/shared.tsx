@@ -166,8 +166,8 @@ export function Mcp({ tag }: { tag?: React.ReactNode }) {
           <div className="mx-auto max-w-6xl">
             <h2 className="t-h2">Use your library in Claude, ChatGPT, and more{tag}</h2>
             <p className="t-body mt-5 text-balance text-muted">
-              Snapwell for Mac has a built-in MCP server, so AI apps can search
-              your library, add to it, and organize it.
+              Ask an AI app to find, add, or organize images for you. It connects
+              through the MCP server built into Snapwell for Mac.
             </p>
 
             <McpVisual />

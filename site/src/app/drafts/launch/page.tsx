@@ -6,9 +6,9 @@ import { Close, Footer, Mcp } from "../shared";
 import { Caption } from "../visuals";
 
 const basics = [
-  ["Collect anything", "Screenshots, photos, GIFs, and videos. Drag in, paste, or share from any app."],
+  ["Collect anything", "Drag, paste, or share in screenshots, photos, GIFs, and videos, without cluttering your photo library."],
   ["AI describes and tags it", "Every item gets a description and tags in the background. You never have to file anything."],
-  ["Find it by describing it", "Search for an object, a layout, or a mood, in your own words."],
+  ["Find it by describing it", "Search for an object, a layout, or a mood, even when you forgot where you saw it."],
 ];
 
 /** Useful to know for someone new to Snapwell; none of these are new in version 2. */
@@ -44,7 +44,7 @@ export default function Launch() {
   return (
     <>
       <main>
-        <Hero name="Snapwell" label={<LaunchLabel />} title="Everything you save, tagged automatically." lead={<>Search your images and videos by what’s in them. <span className="inline-block">Native on Mac, iPhone, and iPad.</span></>}>
+        <Hero name="Snapwell" label={<LaunchLabel />} title="Everything you save, tagged automatically." lead={<>Your own inspiration library, searchable by what’s in the picture. <span className="inline-block">On Mac, iPhone, and iPad.</span></>}>
           <HeroVideo />
         </Hero>
 
@@ -56,7 +56,7 @@ export default function Launch() {
           </div>
         </section>
 
-        <Feature isNew title="Lay it all out on a canvas" body="Move and resize the images in a collection freely. The same layout is on your Mac and your iPhone.">
+        <Feature isNew title="Lay it all out on a canvas" body="Compare ideas side by side, or build a moodboard. The same layout is on your Mac and your iPhone.">
           <Shot src="/drafts/canvas.webp" alt="A Space called Living room in Snapwell for Mac, with photos of rooms and shelves arranged freely on a canvas" />
         </Feature>
 
@@ -78,7 +78,7 @@ export default function Launch() {
               <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#17171a] md:aspect-auto md:flex-1">
                 <Image src="/hero/iphone.webp" alt="Snapwell on iPhone, showing a grid of saved images and videos" width={742} height={1512} quality={90} sizes="742px" className="absolute left-[22%] top-[8%] w-[56%]" />
               </div>
-              <Caption className="mt-4" title="Keep it on your phone, too">Save from any app, and iCloud syncs it to your Mac.</Caption>
+              <Caption className="mt-4" title="Save from your iPhone and iPad">Share from any app, and iCloud brings it to your Mac.</Caption>
             </div>
             <div className="md:col-span-7"><Detail src="/drafts/colors.webp" alt="Five colors taken from an image, above other images that share them" className="object-top md:aspect-[16/10]" /><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
           </div>
