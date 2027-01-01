@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { HeroVideo } from "../hero-video";
 import { Hero } from "../hero";
+import { LaunchLabel } from "../launch-label";
 import { Close, Facts, Footer, Mcp, Phone } from "../shared";
 import { Caption } from "../visuals";
 
@@ -35,7 +36,7 @@ export default function Launch() {
   return (
     <>
       <main>
-        <Hero name="Snapwell 2" title="Everything you save, tagged automatically." lead={<><span className="text-foreground">Introducing Snapwell 2.</span> AI describes and tags every image and video you save, so you can find it by what’s in it. Now you can lay it all out on a canvas and save whole web pages, too. Native on Mac, iPhone, and iPad.</>}>
+        <Hero name="Snapwell" label={<LaunchLabel />} title="Everything you save, tagged automatically." lead={<>AI describes and tags every image and video you save, so you can find it by what’s in it. Now you can lay it all out on a canvas and save whole web pages, too. Native on Mac, iPhone, and iPad.</>}>
           <HeroVideo />
         </Hero>
 
