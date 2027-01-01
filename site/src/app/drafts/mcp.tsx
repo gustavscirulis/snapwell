@@ -9,7 +9,7 @@ const shelves = [
 const spaces = [
   { name: "App design", count: 11, src: "/drafts/s-weather.webp", alt: "Weather app laid out as blue and white tiles", size: 480 },
   { name: "Architecture", count: 8, src: "/drafts/s-stair.webp", alt: "Concrete staircase curving up to the sky", size: 450 },
-  { name: "Posters", count: 5, src: "/drafts/s-tide.webp", alt: "Navy poster with an orange sun over waves", size: 480 },
+  { name: "Web pages", count: 5, src: "/drafts/s-type.webp", alt: "Type foundry page with typeface names on bands of color", size: 360 },
 ];
 
 function ClaudeMark({ className }: { className?: string }) {
