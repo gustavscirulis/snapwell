@@ -70,7 +70,7 @@ export default function Launch() {
               <div className="relative aspect-[6/7] overflow-hidden rounded-xl md:aspect-auto md:flex-1">
                 <Image src="/drafts/web-pages-tall.webp" alt="A Space called Web pages in Snapwell for Mac, with full-height captures of the Commercial Type and HAY home pages" fill quality={90} sizes="1290px" className="object-cover object-left-top" />
               </div>
-              <Caption className="mt-4" title={<>Save web pages from top to bottom<NewTag /></>}>One click in Chrome saves the full height of a page, together with its link.</Caption>
+              <Caption className="mt-4" title={<>Save full-height web pages with one click<NewTag /></>}>The Chrome extension captures the whole page and keeps its link.</Caption>
             </div>
             <div className="grid gap-y-14 md:col-span-5">
               <div><Detail src="/drafts/video-lake.jpg" alt="A video of a mountain lake in Snapwell, open at the chapter called Moon over the lake" /><Caption className="mt-4" title={<>Search inside videos<NewTag /></>}>Describe a moment, and the video opens right there.</Caption></div>
