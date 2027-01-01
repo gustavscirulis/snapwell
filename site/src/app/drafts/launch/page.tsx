@@ -55,7 +55,7 @@ export default function Launch() {
           <div className="grid gap-x-8 gap-y-14 md:grid-cols-[1.456fr_1fr]">
             <div className="flex flex-col gap-y-14">
               <div><Image src="/drafts/canvas-card.webp" alt="A canvas in Snapwell for Mac, with posters and type samples arranged freely" width={1920} height={1200} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="h-auto w-full rounded-xl" /><Caption className="mt-4" title={<>Lay it all out on a canvas<NewTag /></>}>Arrange images side by side, or build a moodboard.</Caption></div>
-              <div><Image src="/drafts/colors.webp" alt="The Similar colors tab in Snapwell, with five colors taken from an image and other images that share them" width={1440} height={1080} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="aspect-[5/3] w-full rounded-xl object-cover object-top md:aspect-[2.2]" /><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
+              <div><Image src="/drafts/colors.webp" alt="The Similar colors tab in Snapwell, with a cream color picked and images that share it" width={1440} height={1080} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="aspect-[2.2] w-full rounded-xl object-cover object-top" /><Caption className="mt-4" title={<>Explore by color<NewTag /></>}>Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
             </div>
             <div className="flex flex-col">
               {/* Takes the height of the left column, so both end level. */}
@@ -65,7 +65,7 @@ export default function Launch() {
           </div>
           <div className="mt-14 grid gap-x-8 gap-y-14 md:grid-cols-3">
             <div><div className="flex aspect-[4/3] items-center justify-center rounded-xl bg-[#17171a]"><Image src="/drafts/video-lake.jpg" alt="A video of a mountain lake in Snapwell, open at the chapter called Moon over the lake" width={1812} height={1358} quality={90} sizes="(min-width: 768px) 1280px, 100vw" className="h-auto w-[88%] rounded-[8px]" /></div><Caption className="mt-4" title={<>Search inside videos<NewTag /></>}>Describe a moment, and the video opens right there.</Caption></div>
-            <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the terrace in a photo of a house" /><Caption className="mt-4" title={<>Comment on any detail<NewTag /></>}>Pin a note to part of an image, then search for it.</Caption></div>
+            <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the shadow of a maple tree on a white wall" /><Caption className="mt-4" title={<>Comment on any detail<NewTag /></>}>Pin a note to part of an image, then search for it.</Caption></div>
             <div>
               <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#17171a]">
                 <Image src="/drafts/s-iphone.webp" alt="A Space called Mobile apps in Snapwell on iPhone, with app designs in a grid" width={742} height={1512} quality={90} sizes="742px" className="absolute left-[22%] top-[8%] w-[56%]" />
