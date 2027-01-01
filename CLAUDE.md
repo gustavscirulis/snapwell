@@ -1,6 +1,6 @@
 # Snapwell
 
-Native AI media library: SwiftUI + SwiftData, macOS 15+ and iOS 17+.
+Native inspiration library that describes and tags what you save: SwiftUI + SwiftData, macOS 15+ and iOS 17+.
 The Mac app is the reference implementation; both apps share media and JSON sidecars.
 
 ## Route by task
@@ -10,6 +10,7 @@ The Mac app is the reference implementation; both apps share media and JSON side
 - [Releases](docs/releases.md): changelog, build numbers, notes, upload, App Review and public-content updates. A request to release delegates notes, submission, relevant site/help-center updates and automatic publication after approval; follow the release runbook without asking the user to repeat these steps.
 - [Public repository hygiene](docs/workflows/public-repository.md): privacy hooks, commit identity, private validation artifacts, durable release evidence and safe cleanup.
 - [Agent workflow](docs/workflows/agent-loop.md): task handoffs, and the required second review for risky changes.
+- [Positioning and wording](site/PRODUCT.md): read before writing anything that describes Snapwell, including store, Help Center and in-app text.
 - [Change history](CHANGELOG.md): user-visible changes waiting to ship.
 
 Load the relevant docs before editing that subsystem. Update the owning document in the

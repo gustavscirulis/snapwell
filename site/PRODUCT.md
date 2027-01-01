@@ -4,7 +4,8 @@
 
 Scope: the Snapwell **marketing site** (`site/`, snapwell.co). The macOS and iOS
 apps live in the same repository but are a separate design surface with their
-own native design language; this record governs the website only.
+own native design language. Except for Positioning and Words and voice, this
+record governs the website only.
 
 ## Platform
 
@@ -31,22 +32,43 @@ renovators organizing project inspiration, and general creative collectors.
 
 ## Product Purpose
 
-Snapwell is a native inspiration library for macOS and iOS. You drop in images
-and videos; AI analyzes every item automatically and writes searchable
-descriptions; you find things later by describing what you saw rather than by
-remembering a filename or maintaining folders. Success is a visitor
-understanding, in seconds, that the tagging happens *for* them, in the
-background, across the whole library.
+Snapwell is an inspiration library for Mac, iPhone and iPad. You save images
+and videos; AI describes and tags each one in the background; you find things
+later by what's in the picture rather than by remembering a filename or
+maintaining folders. Success is a visitor understanding, in seconds, that the
+tagging happens *for* them, and then downloading the app.
 
 ## Positioning
 
-The mechanism a neighboring product cannot truthfully copy: **automatic,
-whole-library AI analysis running in the background with on-device options —
-Apple Intelligence or Ollama — plus your own storage, no account, no server,
-and open source code.**
-Competitors are either cloud services that own your library (Eagle, Are.na,
-Pinterest, Milanote) or manual-tagging tools. Snapwell does the tagging work
-without taking custody of the collection.
+This section and "Words and voice" apply to everything that describes Snapwell:
+the site, README, App Store text, Help Center, extension listing and the apps.
+
+**Free, no account, open source, and a native app on Mac, iPhone and iPad.**
+That combination sets Snapwell apart, together with a library kept as ordinary
+files in the user's own storage. Automatic tagging is what the product does and
+leads the page, but it isn't unique.
+
+- **Eagle** is a paid desktop app that also keeps files locally, and offers AI
+  search, color search and MCP. Never call it a cloud service, and never claim
+  those features are only in Snapwell.
+- **mymind, Are.na, Pinterest and Milanote** are online services that need an
+  account.
+- **Photos or a Screenshots folder** costs nothing, but mixes references with
+  personal photos and doesn't describe them for search.
+
+Not for: teams that need a shared library, Windows or Android users, or people
+who want to discover new images rather than keep their own.
+
+## Words and voice
+
+- Speak to designers first. Use design examples, such as App design or Posters,
+  before home projects.
+- Plain, short and honest. Name the feature, then say what it does.
+- Use: inspiration, library, save, find, what's in the picture, moodboard.
+- Avoid: AI-powered, second brain, asset management, workflow, seamless.
+- Explain on first use: Space (a collection) and MCP (how AI apps connect).
+- The worries to answer: setting up AI (Apple Intelligence needs no key on
+  supported devices), and who sees the images (Snapwell has no server).
 
 ## Operating Context
 
@@ -69,7 +91,7 @@ without taking custody of the collection.
 - Device-local grid controls choose 1–4 columns on iPhone, 1–8 on iPad, and
   2–8 on Mac; library shuffle randomizes All Media and Space browsing.
 - Content-based search across AI-detected descriptions.
-- Spaces: collections with drag-and-drop and per-space export.
+- Spaces: collections with drag-and-drop. There is no export of a whole Space.
 - Built-in MCP server on Mac, off by default: the Claude and ChatGPT desktop apps
   and other local MCP clients can search, view, add to and organize the library,
   but not delete images or videos. Not available to Claude on the web or mobile.
@@ -126,8 +148,8 @@ without taking custody of the collection.
    real tags, real search — is more persuasive than any illustration of it.
 2. **Show the mechanism, don't assert it.** "AI tags everything" is a claim;
    the tag chips appearing on a real screenshot is proof.
-3. **Custody is the differentiator.** Local files, on-device analysis or an
-   own-provider key, open source — stated as fact, never as fear-marketing.
+3. **Ownership is the difference.** Free, no account, open source, and files in
+   the user's own storage — stated as fact, never as fear-marketing.
 4. **Craft is the pitch.** The audience is designers; the surface's own
    execution is read as evidence about the app.
 5. **Nothing invented.** No fake social proof, no invented numbers. The page
