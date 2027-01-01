@@ -52,12 +52,12 @@ export default function Launch() {
         </Feature>
 
         <Feature title="Save web pages from top to bottom" body="One click in Chrome or Dia saves the full height of a page, together with its link.">
-          <Shot src="/drafts/web-pages.webp" alt="Snapwell for Mac with a grid of full-height web pages" />
+          <Shot src="/drafts/site-pages.webp" alt="A Space called Web pages in Snapwell for Mac, with full-height captures of the Commercial Type, HAY, Panic, and Cooper Hewitt home pages" />
         </Feature>
 
         <Feature title="More from everything you save">
           <div className="grid gap-x-8 gap-y-12 md:grid-cols-3">
-            <div><Detail src="/drafts/video.webp" alt="A video in Snapwell, open at the chapter called Highlighting mirror reflection" /><Caption className="mt-4" title="Search inside videos">Describe a moment, and the video opens right there.</Caption></div>
+            <div><Detail src="/drafts/video.webp" alt="A video in Snapwell, open at the chapter called Blue planet card" /><Caption className="mt-4" title="Search inside videos">Describe a moment, and the video opens right there.</Caption></div>
             <div><Detail src="/drafts/comment.webp" alt="A comment pinned to the terrace in a photo of a house" /><Caption className="mt-4" title="Comment on any detail">Pin a note to part of an image, then find it by searching for your words.</Caption></div>
             <div><Detail src="/drafts/colors.webp" alt="Five colors taken from an image, above other images that share them" /><Caption className="mt-4" title="Explore by color">Copy an image&rsquo;s main colors, or find others that share them.</Caption></div>
           </div>
