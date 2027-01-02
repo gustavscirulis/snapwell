@@ -59,7 +59,7 @@ export default function Launch() {
             </div>
             <div className="flex flex-col">
               {/* Takes the height of the left column, so both end level. */}
-              <div className="relative aspect-[1080/2006] md:aspect-auto md:flex-1"><Image fill src="/drafts/web-page-full.webp" alt="The whole home page of a furniture maker, from its menu to its last line, saved as one tall image" quality={90} sizes="590px" className="rounded-xl object-cover object-top" /></div>
+              <div className="relative aspect-[3/5] rounded-xl bg-[#17171a] md:aspect-auto md:flex-1"><div className="absolute inset-7 flex justify-center"><Image src="/drafts/web-page-full.webp" alt="The whole home page of a furniture maker, from its menu to its footer, saved as one tall image" width={900} height={2651} quality={90} sizes="(min-width: 768px) 320px, 60vw" className="h-full w-auto rounded-[6px]" /></div></div>
               <Caption className="mt-4" title={<>Save full-height web pages with one click<NewTag /></>}>The Chrome extension keeps the whole page and its link.</Caption>
             </div>
           </div>
