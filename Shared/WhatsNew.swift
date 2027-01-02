@@ -80,6 +80,12 @@ struct WhatsNewPage: Identifiable, Equatable {
             title: "Arrange images on a canvas",
             text: "Open a Space and tap the canvas button. Hold an image to move it. Your Mac shows the same layout."),
         WhatsNewPage(
+            image: "WhatsNewAIApps",
+            imageDescription: "Claude finds images in Snapwell",
+            title: "Use your library in Claude and ChatGPT",
+            text: "Ask them on your Mac to find, add, or organize images. Connect them in Snapwell for Mac, in Settings > MCP.",
+            anchor: .top),
+        WhatsNewPage(
             image: "WhatsNewVideo",
             imageDescription: "A video opened at the moment that matches a search for a cactus room",
             title: "Jump to the right moment in a video",
@@ -90,12 +96,6 @@ struct WhatsNewPage: Identifiable, Equatable {
             imageDescription: "Related images below the details of an image",
             title: "Find more images like this one",
             text: "Open an image and scroll down for related images, or ones with similar colors.",
-            anchor: .top),
-        WhatsNewPage(
-            image: "WhatsNewAIApps",
-            imageDescription: "Claude finds images in Snapwell",
-            title: "Use your library in Claude and ChatGPT",
-            text: "Ask them on your Mac to find, add, or organize images. Connect them in Snapwell for Mac, in Settings > MCP.",
             anchor: .top),
         WhatsNewPage(
             image: "WhatsNewComments",
