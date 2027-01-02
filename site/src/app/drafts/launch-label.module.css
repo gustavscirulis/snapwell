@@ -39,6 +39,9 @@
   line-height: 22px;
   letter-spacing: -0.005em;
   vertical-align: middle;
+  /* Otherwise the pill looks a pixel lower than the title. */
+  position: relative;
+  top: -1px;
 }
 
 /* A long title wraps beside the tag, so the tag never lands on a line of its own. */
@@ -54,7 +57,6 @@ h3 > .tag {
   padding: 0 8px;
   font-size: 12px;
   line-height: 18px;
-  vertical-align: 1px;
 }
 
 .hunt {
