@@ -77,7 +77,7 @@ struct WhatsNewView: View {
         VStack(alignment: .leading, spacing: 24) {
             Color.clear
                 .frame(height: pictureHeight(in: size))
-                .overlay {
+                .overlay(alignment: page.anchor) {
                     Image(page.image)
                         .resizable()
                         .scaledToFill()

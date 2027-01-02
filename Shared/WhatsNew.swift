@@ -34,6 +34,8 @@ struct WhatsNewPage: Identifiable, Equatable {
     let imageDescription: String
     let title: String
     let text: String
+    /// The side to keep when there isn't room for the whole picture.
+    var anchor = Alignment.center
 
     var id: String { image }
 
@@ -76,12 +78,14 @@ struct WhatsNewPage: Identifiable, Equatable {
             image: "WhatsNewVideo",
             imageDescription: "A video opened at the moment that matches a search for a cactus room",
             title: "Jump to the right moment in a video",
-            text: "Search for a scene to open the video right there. For older videos, choose Redo Analysis first."),
+            text: "Search for a scene to open the video right there. For older videos, choose Redo Analysis first.",
+            anchor: .bottom),
         WhatsNewPage(
             image: "WhatsNewRelated",
             imageDescription: "Related images below the details of an image",
             title: "Find more images like this one",
-            text: "Open an image and scroll down for related images, or ones with similar colors."),
+            text: "Open an image and scroll down for related images, or ones with similar colors.",
+            anchor: .top),
         WhatsNewPage(
             image: "WhatsNewComments",
             imageDescription: "Search results with the comment that matches on each image",

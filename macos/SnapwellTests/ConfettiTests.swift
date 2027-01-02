@@ -22,7 +22,7 @@ struct ConfettiTests {
         #expect(bar.distance(200, 0) == LetterField.padding)
     }
 
-    @Test("Pieces land on the title, the rest fall away, and then everything rests")
+    @Test("Pieces land on the title, the rest fall away, and nothing hangs below it")
     func settles() {
         let confetti = Confetti()
         let label = CGRect(x: 120, y: 260, width: 160, height: 28)
@@ -37,7 +37,7 @@ struct ConfettiTests {
 
         #expect(!confetti.isMoving)
         #expect(!confetti.pieces.isEmpty)
-        for piece in confetti.pieces { #expect(piece.y < 340 && bar.distance(piece.x, piece.y) > -4) }
+        for piece in confetti.pieces { #expect(piece.y < 310 && bar.distance(piece.x, piece.y) > -4) }
 
         let resting = confetti.pieces[0]
         confetti.brush(at: CGPoint(x: resting.x, y: resting.y), time: now)

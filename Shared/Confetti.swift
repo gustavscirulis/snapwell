@@ -121,6 +121,8 @@ final class Confetti {
         let delay: Double
         var still = 0.0, rested = 0.0, brushed = -1.0
         var isAsleep = false, isTouching = false
+        /// Under a stroke of a letter, where nothing can hold it up.
+        var isBelow = false
     }
 
     private static let gravity = 980.0
@@ -192,6 +194,7 @@ final class Confetti {
         separate()
         for index in pieces.indices where !pieces[index].isAsleep && clock >= pieces[index].delay {
             let piece = pieces[index]
+            guard !piece.isBelow else { continue }
             let isSlow = piece.isTouching && hypot(piece.vx, piece.vy) < 14 && abs(piece.spin) < 2.5
             pieces[index].still = isSlow ? piece.still + Self.step : max(0, piece.still - Self.step * 2)
             // A wedged piece can tremble forever, so it lies still after a while.
@@ -223,7 +226,13 @@ final class Confetti {
             p.flip += p.flipSpeed * step
         }
         p.isTouching = false
+        p.isBelow = false
         guard let field, field.distance(p.x, p.y) <= 8 else { return }
+        // A piece that straddles a thin stroke would hang from it, so once its middle is underneath it falls free.
+        if field.distance(p.x, p.y) < 3, field.distance(p.x, p.y + 1) - field.distance(p.x, p.y - 1) > 1 {
+            p.isBelow = true
+            return
+        }
 
         let c = cos(p.turn), s = sin(p.turn), inertia = (p.width * p.width + p.height * p.height) / 12
         for corner in 0..<4 {
