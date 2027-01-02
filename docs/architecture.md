@@ -2,10 +2,12 @@
 
 ## Shared file storage
 
-All apps read/write the same structure. iOS syncs via iCloud.
+All apps read/write the same structure, in `Documents/` of the iCloud container `iCloud.co.SnapWell` (the
+Snapwell folder in iCloud Drive). Without iCloud, the Mac uses `Snapwell/` in its sandboxed Application Support
+(`LibraryLocation`) and iOS uses its local storage.
 
 ```
-~/Documents/Snapwell/
+Documents/
 ├── images/     (media files: {id}.png, {id}.mp4, etc.)
 ├── metadata/   (sidecar JSON: {id}.json — same ID as media)
 ├── thumbnails/ (generated: {id}.jpg)
