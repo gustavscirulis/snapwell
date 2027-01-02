@@ -101,13 +101,17 @@ export function startConfetti(canvas: HTMLCanvasElement) {
   const burst = () => {
     const area = section.getBoundingClientRect(), from = label.getBoundingClientRect();
     const count = width < 640 ? 70 : 130, reach = Math.min(1, width / 1000), scale = width < 640 ? 0.75 : 1;
+    // A wide headline needs a wider throw, so some pieces still clear its right end and fall past it.
+    const text = document.createRange();
+    text.selectNodeContents(heading);
+    const spread = Math.max(1, text.getBoundingClientRect().width / 530);
     pieces = Array.from({ length: count }, (_, i) => {
       const side = Math.random();
       // Aimed up and to the right, over the headline.
       const angle = -Math.PI / 2 + (side * 1.5 - 0.22), speed = (420 + Math.random() * 900) * (0.55 + 0.45 * reach);
       return {
         x: from.left - area.left + from.width * (0.08 + 0.84 * side), y: from.top - area.top + 2,
-        vx: Math.cos(angle) * speed * (0.5 + 0.9 * reach), vy: Math.sin(angle) * speed,
+        vx: Math.cos(angle) * speed * (0.5 + 0.9 * reach) * spread, vy: Math.sin(angle) * speed,
         turn: Math.random() * 6.3, spin: (Math.random() - 0.5) * 24,
         flip: Math.random() * 6.3, flipSpeed: 7 + Math.random() * 9,
         w: (6 + Math.random() * 4) * scale, h: (3 + Math.random() * 2.5) * scale, color: COLORS[i % COLORS.length],
