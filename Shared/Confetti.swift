@@ -145,13 +145,13 @@ final class Confetti {
         pieces = (0..<burst.count).map { index in
             let side = Double.random(in: 0...1)
             let angle = -Double.pi / 2 + burst.lean + (side - 0.5) * 1.5
-            let speed = Double.random(in: 610...1910)
+            let speed = Double.random(in: 305...965)
             return Piece(
                 x: label.minX + label.width * (0.08 + 0.84 * side), y: label.minY + 2,
                 vx: cos(angle) * speed * burst.reach, vy: sin(angle) * speed,
                 turn: .random(in: 0...6.3), spin: .random(in: -12...12),
                 flip: .random(in: 0...6.3), flipSpeed: .random(in: 7...16),
-                width: .random(in: 2.5...4.2), height: .random(in: 1.3...2.3),
+                width: .random(in: 3...5), height: .random(in: 1.5...2.75),
                 color: index, delay: .random(in: 0...0.16))
         }
         wake()

@@ -158,10 +158,11 @@ struct WhatsNewConfetti: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    // Little wider than the title, like on snapwell.co. Spread over the whole page it looks like snow.
     #if os(macOS)
-    private static let burst = Confetti.Burst(count: 150, lean: 0, reach: 1.15)
+    private static let burst = Confetti.Burst(count: 100, lean: 0, reach: 0.6)
     #else
-    private static let burst = Confetti.Burst(count: 110, lean: 0.3, reach: 0.7)
+    private static let burst = Confetti.Burst(count: 80, lean: 0.3, reach: 0.5)
     #endif
 
     func body(content: Content) -> some View {
