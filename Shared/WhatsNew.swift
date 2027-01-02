@@ -109,7 +109,7 @@ struct WhatsNewLabel: View {
         ], startPoint: .leading, endPoint: .trailing)
 
     var body: some View {
-        Text("What’s New in Snapwell 2")
+        Text("Introducing Snapwell 2")
             #if os(macOS)
             .font(.body.weight(.semibold))
             #else

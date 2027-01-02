@@ -151,7 +151,7 @@ final class Confetti {
                 vx: cos(angle) * speed * burst.reach, vy: sin(angle) * speed,
                 turn: .random(in: 0...6.3), spin: .random(in: -12...12),
                 flip: .random(in: 0...6.3), flipSpeed: .random(in: 7...16),
-                width: .random(in: 3.9...6.5), height: .random(in: 1.95...3.6),
+                width: .random(in: 2.5...4.2), height: .random(in: 1.3...2.3),
                 color: index, delay: .random(in: 0...0.16))
         }
         wake()
