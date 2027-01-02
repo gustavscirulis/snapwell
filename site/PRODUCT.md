@@ -36,7 +36,7 @@ Snapwell is an inspiration library for Mac, iPhone and iPad. You save images
 and videos; AI describes and tags each one in the background; you find things
 later by what's in the picture rather than by remembering a filename or
 maintaining folders. Success is a visitor understanding, in seconds, that the
-tagging happens *for* them, and then downloading the app.
+organizing happens *for* them, and then downloading the app.
 
 ## Positioning
 
@@ -45,8 +45,8 @@ the site, README, App Store text, Help Center, extension listing and the apps.
 
 **Free, no account, open source, and a native app on Mac, iPhone and iPad.**
 That combination sets Snapwell apart, together with a library kept as ordinary
-files in the user's own storage. Automatic tagging is what the product does and
-leads the page, but it isn't unique.
+files in the user's own storage. Automatic organizing leads the page, but it
+isn't unique.
 
 - **Eagle** is a paid desktop app that also keeps files locally, and offers AI
   search, color search and MCP. Never call it a cloud service, and never claim
@@ -63,6 +63,9 @@ who want to discover new images rather than keep their own.
 
 - Speak to designers first. Use design examples, such as App design or Posters,
   before home projects.
+- The promise is "Everything you save, organized automatically." Say close by that
+  this means AI describes and tags each item. Never suggest that Snapwell sorts
+  items into Spaces by itself.
 - Plain, short and honest. Name the feature, then say what it does.
 - Use: inspiration, library, save, find, what's in the picture, moodboard.
 - Avoid: AI-powered, second brain, asset management, workflow, seamless.
