@@ -174,11 +174,12 @@ struct WhatsNewConfetti: ViewModifier {
             })
             #endif
             .coordinateSpace(.named(Self.space))
-            .task {
+            // Starts over until both are laid out, because it only sees the frames it started with.
+            .task(id: [label, titleFrame]) {
                 guard !reduceMotion, !confetti.hasStarted else { return }
                 // The sheet slides in first.
                 try? await Task.sleep(for: .seconds(0.7))
-                guard !Task.isCancelled, !confetti.hasStarted, !titleFrame.isEmpty else { return }
+                guard !Task.isCancelled, !confetti.hasStarted, !label.isEmpty, !titleFrame.isEmpty else { return }
                 confetti.start(Self.burst, from: label, onto: field, in: size)
             }
             .onChange(of: titleFrame) { confetti.move(onto: field, in: size) }
