@@ -1,6 +1,6 @@
 # Snapwell
 
-Native AI media library: SwiftUI + SwiftData, macOS 15+ and iOS 17+.
+Native inspiration library that describes and tags what you save: SwiftUI + SwiftData, macOS 15+ and iOS 17+.
 The Mac app is the reference implementation; both apps share media and JSON sidecars.
 
 ## Route by task
@@ -10,6 +10,7 @@ The Mac app is the reference implementation; both apps share media and JSON side
 - [Releases](docs/releases.md): changelog, build numbers, notes, upload, App Review and public-content updates. A request to release delegates notes, submission, relevant site/help-center updates and automatic publication after approval; follow the release runbook without asking the user to repeat these steps.
 - [Public repository hygiene](docs/workflows/public-repository.md): privacy hooks, commit identity, private validation artifacts, durable release evidence and safe cleanup.
 - [Agent workflow](docs/workflows/agent-loop.md): task handoffs, and the required second review for risky changes.
+- [Positioning and wording](site/PRODUCT.md): read before writing anything that describes Snapwell, including store, Help Center and in-app text.
 - [Change history](CHANGELOG.md): user-visible changes waiting to ship.
 
 Load the relevant docs before editing that subsystem. Update the owning document in the
@@ -35,13 +36,12 @@ same task when its behavior changes. User instructions always take precedence.
 | Check | Where it runs | When |
 | --- | --- | --- |
 | Mac and iPhone logic tests, tooling tests, privacy scan | GitHub | Every PR push, only for the platforms it affects |
-| Full Mac suite including UI tests | GitHub, by adding the `full-tests` label | Once, on a release candidate or a change to a tested user flow |
-| Full iPhone suite including UI tests | The Mac (GitHub's machines are too slow for it) | Same |
+| Full Mac and iPhone suites including UI tests | GitHub, by adding the `full-tests` label (`full-iphone-tests` for iPhone only) | Once, on a release candidate or a change to a tested user flow |
 | One focused test while fixing a failure | The Mac, if a session is already there | Only the failing test |
 | Test app, real library, real iCloud, signing and upload | The Mac | When the task needs it |
 
 - Push a draft PR to compile and test; a cloud session needs no Mac for that. Don't run logic or
-  full Mac suites on the Mac first, after, or "to be sure". Releases reuse GitHub's result.
+  full suites on the Mac first, after, or "to be sure". Releases reuse GitHub's result.
 - Copy, layout and other view-only work needs inspection or a preview, not new or extra tests.
 - If GitHub is unavailable, say so and ask before running a full suite on the Mac.
 - A build, a skipped test or an unavailable service is not a pass. Say what was not run.

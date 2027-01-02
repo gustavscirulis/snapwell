@@ -37,12 +37,15 @@ The pre-commit hook runs only the privacy scan. GitHub runs the tests, so nothin
 A new push cancels the previous run. Merging doesn't run the tests again; `test-cache.yml` only compiles `main`
 in the background so that new pull requests start from compiled code.
 
-Add the `full-tests` label to run the complete Mac suite, including UI tests, once on the current
-commit. iPhone UI tests run on the owner's Mac instead: GitHub's machines are too slow for the
-simulator, so different ones time out in every run. A release runs them there by itself.
+Add the `full-tests` label to run both complete suites, including UI tests, once on the current
+commit. Use `full-iphone-tests` when only the iPhone suite is needed.
 
-To run the Mac suite again after a change, remove the label and add it again. Its result is saved
-with a fingerprint of the code it tested, and a release on the Mac finds and reuses it. See [release validation](workflows/release-automation.md#validation-reuse).
+To run a suite again after a change, remove the label and add it again. Each platform's result is
+saved with a fingerprint of the code it tested, and a release on the Mac finds and reuses it. See [release validation](workflows/release-automation.md#validation-reuse).
+
+The first start of a new simulator keeps GitHub's small Mac overloaded for 10 to 15 minutes, and UI
+tests that run meanwhile time out. The full iPhone run waits for that to end and stops the
+simulator's push service, which otherwise keeps retrying and takes about half of the machine.
 
 A job that ends as "cancelled" or "abandoned" after 15 minutes never got a machine. Start it again
 with `gh api -X POST repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs`.
