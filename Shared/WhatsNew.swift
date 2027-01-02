@@ -47,6 +47,11 @@ struct WhatsNewPage: Identifiable, Equatable {
             title: "Arrange images on a canvas",
             text: "Open a Space and click the canvas button. Move and resize images freely, or let Tidy Up line them up."),
         WhatsNewPage(
+            image: "WhatsNewAIApps",
+            imageDescription: "Claude finds images in Snapwell, and ChatGPT saves one to it",
+            title: "Use your library in Claude and ChatGPT",
+            text: "Ask them to find, add, or organize images for you. To connect them, open Settings > MCP."),
+        WhatsNewPage(
             image: "WhatsNewWebPages",
             imageDescription: "A grid of web pages saved at their full height",
             title: "Save full-height web pages",
@@ -85,6 +90,12 @@ struct WhatsNewPage: Identifiable, Equatable {
             imageDescription: "Related images below the details of an image",
             title: "Find more images like this one",
             text: "Open an image and scroll down for related images, or ones with similar colors.",
+            anchor: .top),
+        WhatsNewPage(
+            image: "WhatsNewAIApps",
+            imageDescription: "Claude finds images in Snapwell",
+            title: "Use your library in Claude and ChatGPT",
+            text: "Ask them on your Mac to find, add, or organize images. Connect them in Snapwell for Mac, in Settings > MCP.",
             anchor: .top),
         WhatsNewPage(
             image: "WhatsNewComments",

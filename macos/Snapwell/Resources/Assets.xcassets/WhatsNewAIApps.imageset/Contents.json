@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "ai-apps.jpg",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
