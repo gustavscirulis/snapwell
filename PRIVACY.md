@@ -8,7 +8,7 @@ Snapwell is a local-first media library app. Your privacy is fundamental to how 
 
 All your media files, metadata, and thumbnails are stored on your devices and your personal iCloud Drive — not on our servers. Snapwell does not operate any backend infrastructure and has no access to your data.
 
-- **Media files** are stored in `~/Documents/Snapwell/` (Mac) or your iCloud Drive container (iOS).
+- **Media files** are stored in the Snapwell folder in your iCloud Drive, or in the app's own folder on your device when iCloud isn't available.
 - **App preferences** are stored locally using UserDefaults on your device.
 - **Backups** you turn on are copies of your library, saved only to the drive or folder you choose. They don't include API keys.
 - **API keys** you provide are stored locally on your Mac and optionally synced to your iOS device via your iCloud Drive using AES-GCM encryption.

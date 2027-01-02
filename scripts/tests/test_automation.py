@@ -33,10 +33,15 @@ class AutomationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'macos/Snapwell.xcodeproj').mkdir(parents=True)
-            (root / 'macos/Snapwell.xcodeproj/project.pbxproj').write_text('stripped')
+            project = root / 'macos/Snapwell.xcodeproj/project.pbxproj'
+            configuration = 'isa = XCBuildConfiguration;'
             with patch.object(automation, 'xcodegen', return_value='xcodegen'), patch.object(automation, 'run'):
-                with self.assertRaisesRegex(RuntimeError, 'preset'):
-                    automation.generate_mac_project(root)
+                for stripped in ('stripped', f'{configuration} SDKROOT = macosx; {configuration}'):
+                    project.write_text(stripped)
+                    with self.assertRaisesRegex(RuntimeError, 'preset'):
+                        automation.generate_mac_project(root)
+                project.write_text(f'{configuration} SDKROOT = macosx; ' * 2)
+                automation.generate_mac_project(root)
 
     def test_default_simulator_keeps_a_fixed_model_when_new_models_are_added(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -261,7 +266,7 @@ class HeadlessReuseTests(unittest.TestCase):
                 (self.root / 'macos/Snapwell.xcodeproj').mkdir()
                 return ''
             if command[0] == 'bash':
-                (self.root / 'macos/Snapwell.xcodeproj/project.pbxproj').write_text('SDKROOT = macosx;')
+                (self.root / 'macos/Snapwell.xcodeproj/project.pbxproj').write_text('isa = XCBuildConfiguration; SDKROOT = macosx;')
                 return ''
             return original_run(command, **kwargs)
         args = argparse.Namespace(platform='macos', suite='all', only=None,

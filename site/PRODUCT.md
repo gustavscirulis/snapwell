@@ -95,8 +95,8 @@ who want to discover new images rather than keep their own.
 - Built-in MCP server on Mac, off by default: the Claude and ChatGPT desktop apps
   and other local MCP clients can search, view, add to and organize the library,
   but not delete images or videos. Not available to Claude on the web or mobile.
-- iCloud sync between Mac and iOS; storage is a plain folder in
-  `~/Documents/Snapwell/` with sidecar JSON — inspectable, not a black box.
+- iCloud sync between Mac and iOS; storage is the Snapwell
+  folder in iCloud Drive, as plain files with sidecar JSON — inspectable, not a black box.
 - Free, open source (GitHub), distributed on the App Store for Mac and iOS.
 - No subscription, no account, no analytics/telemetry in the apps.
 - Requires macOS 15+ / iOS 17+. The iOS target is

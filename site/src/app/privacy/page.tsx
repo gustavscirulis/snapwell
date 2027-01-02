@@ -60,9 +60,9 @@ export default function PrivacyPage() {
               <li>Thumbnails and cached data</li>
             </ul>
             <p className="mt-3">
-              On Mac, this lives in your local{" "}
-              <strong>~/Documents/Snapwell/</strong> folder. On iOS, it syncs
-              through your personal iCloud Drive. Backups you turn on are saved
+              On Mac, iPhone, and iPad, this lives in the Snapwell folder in your
+              own iCloud Drive, or in the app&rsquo;s own folder on your device
+              when iCloud isn&rsquo;t available. Backups you turn on are saved
               only to the drive or folder you choose. We never have access to
               any of it.
             </p>

@@ -68,7 +68,7 @@ You can instead use an API key for OpenAI, Anthropic (Claude), Google Gemini, or
 
 ## File storage
 
-Snapwell stores files in `~/Documents/Snapwell/` or iCloud Drive:
+Snapwell stores files in the Snapwell folder in your iCloud Drive, or in the app's own folder on your device when iCloud isn't available:
 
 - `images/` — Media files (PNG, MP4, etc.)
 - `metadata/` — JSON sidecar for each media item

@@ -489,9 +489,8 @@ publish_mac() {
     upload_dir="$SCRIPT_DIR/.context/releases/macos/$version/temporary/$(basename "$build_dir")"
     upload_options="$SCRIPT_DIR/.context/releases/macos/$version/ExportOptions-Upload.plist"
     printf "\n${DIM}Generating the Mac project...${RESET}\n"
+    python3 "$SCRIPT_DIR/scripts/automation.py" mac-project
     cd "$project_dir"
-    xcodegen generate
-    scripts/post-xcodegen.sh
 
     printf "\n${BOLD}Archiving Snapwell for Mac...${RESET}\n\n"
 
