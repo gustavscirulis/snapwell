@@ -223,7 +223,8 @@ decoration and does not belong here.
   above the bubble, never inside it. Prompts show only what the MCP
   server is known to do.
 - **Demo video** — muted, looping, `playsInline`, with a poster frame. The last
-  frame matches the first, so the loop doesn't show. Under
+  frame matches the first, so the loop doesn't show. Never
+  wider than the recorded window's real size, 1259px (half its 2518 Retina pixels). Under
   `prefers-reduced-motion: reduce` it does not autoplay and shows an explicit
   play control over the poster.
 

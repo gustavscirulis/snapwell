@@ -32,7 +32,8 @@ export function Hero() {
           <p className="mt-5 text-[13px] text-muted">Free · No account · Open source</p>
         </div>
 
-        <div className="relative left-1/2 mt-24 w-[min(1440px,calc(100vw-32px))] -translate-x-1/2 md:mt-32">
+        {/* 1259px is the recorded window's real size (2518 Retina pixels), so it is never enlarged. */}
+        <div className="relative left-1/2 mt-24 w-[min(1259px,calc(100vw-32px))] -translate-x-1/2 md:mt-32">
           <HeroVideo />
         </div>
       </div>
