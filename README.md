@@ -1,6 +1,6 @@
 # Snapwell
 
-**Everything you save, tagged automatically.**
+**Everything you save, organized automatically.**
 
 An inspiration library for designers, on Mac, iPhone and iPad. Save images and videos, and find them later by what's in the picture. Free, open source, and no account.
 
