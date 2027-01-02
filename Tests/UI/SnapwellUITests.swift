@@ -387,6 +387,34 @@ final class SnapwellUITests: XCTestCase {
         waitForCount(1)
     }
 
+    func testSidebarClickClosesAnOpenItem() {
+        launch("library")
+        // The sidebar starts hidden, and a new Space shows it.
+        createAutomationSpace()
+        let back = app.buttons["Back"]
+        let all = app.descendants(matching: .any).matching(identifier: "sidebar-all").firstMatch
+        let space = app.descendants(matching: .any).matching(identifier: "space-row-fixture-space").firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 30), "The sidebar must show All")
+        XCTAssertTrue(space.waitForExistence(timeout: 30), "The sidebar must show the Space")
+        clickCenter(of: all)
+        XCTAssertTrue(app.windows["All media"].waitForExistence(timeout: 30))
+
+        // All is already selected, then another Space, then that Space again, then All.
+        for (row, title) in [(all, "All media"), (space, "Inspiration"), (space, "Inspiration"), (all, "All media")] {
+            clickMacMedia(media("fixture-orange"))
+            XCTAssertTrue(back.waitForExistence(timeout: 30))
+            XCTAssertTrue(app.windows["Orange inspiration"].waitForExistence(timeout: 30))
+            clickCenter(of: row)
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: back)
+            XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 30), .completed, "Clicking \(title) must close the item")
+            XCTAssertTrue(app.windows[title].waitForExistence(timeout: 30))
+        }
+    }
+
+    private func clickCenter(of element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+    }
+
     func testFindFocusesSearchFromAnOpenItem() {
         launch("library")
         let thumbnail = media("fixture-orange")
