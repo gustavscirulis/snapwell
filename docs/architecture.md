@@ -236,6 +236,12 @@ which creates folders. When iCloud was used before and isn't available, or the f
 the store has items, the window, Settings and AI app access show or report that instead of opening the
 library. Opening an empty folder would make sync remove every item from the store.
 
+**What's new tour**: `Shared/WhatsNew.swift` holds the pages and `WhatsNewStore`, and each app has its own view.
+The first launch of a version with the tour records whether someone already used Snapwell on this device, before
+that launch leaves its own traces. Only then is the tour pending. It opens once, over the library, and waits while
+the library is unavailable. A new device counts as a new user. Automation shows it only with
+`--snapwell-whats-new 1`. For a later release's tour, change the pages and the key.
+
 **Space icons**: `Space.symbolName` and `isSymbolManuallySelected` are persisted in
 `spaces.json` and round-trip on both platforms. macOS renders and edits the symbol in the
 sidebar; iOS preserves the fields without exposing icon UI. After initial sync, macOS batches

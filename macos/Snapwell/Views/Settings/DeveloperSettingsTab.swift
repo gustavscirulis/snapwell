@@ -41,6 +41,8 @@ struct DeveloperSettingsTab: View {
                 Text("Resets the counter and triggers the AI setup nudge toast.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                Button("Show What’s New at Next Launch") { WhatsNewStore().showAgain() }
             }
 
             Section("iCloud") {
