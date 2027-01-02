@@ -3,6 +3,7 @@ import SwiftUI
 struct SpaceSidebarView: View {
     let spaces: [Space]
     @Binding var selection: SidebarItem
+    let onClickSelected: () -> Void
     @Binding var pendingEditSpaceId: String?
     let onCreateSpace: () -> Void
     let onDeleteSpace: (String) -> Void
@@ -33,6 +34,8 @@ struct SpaceSidebarView: View {
             Label("All", systemImage: "photo.on.rectangle.angled")
                 .tag(SidebarItem.all)
                 .listItemTint(allIconTint)
+                .accessibilityIdentifier("sidebar-all")
+                .onListRowClick { handleRowClick(.all) }
                 .dropDestination(for: String.self) { strings, _ in
                     handleDropStrings(strings, action: .clearAll)
                 } isTargeted: { targeted in
@@ -99,6 +102,11 @@ struct SpaceSidebarView: View {
         }
     }
 
+    /// The list only reports a click that changes the selection.
+    private func handleRowClick(_ item: SidebarItem) {
+        if selection == item { onClickSelected() }
+    }
+
     // MARK: - Space Row
 
     @ViewBuilder
@@ -160,6 +168,7 @@ struct SpaceSidebarView: View {
                         Label("Delete", systemImage: "trash")
                     }
                 }
+                .onListRowClick { handleRowClick(.space(space.id)) }
                 .onDoubleClick {
                     editName = space.name
                     editingSpaceId = space.id

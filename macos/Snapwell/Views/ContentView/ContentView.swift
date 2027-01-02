@@ -103,7 +103,11 @@ struct ContentView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             SpaceSidebarView(
                 spaces: spaces,
-                selection: $appState.sidebarSelection,
+                selection: Binding(
+                    get: { appState.sidebarSelection },
+                    set: { showInLibrary($0) }
+                ),
+                onClickSelected: closeDetail,
                 pendingEditSpaceId: $pendingEditSpaceId,
                 onCreateSpace: createSpace,
                 onDeleteSpace: deleteSpace,
@@ -201,9 +205,7 @@ struct ContentView: View {
             if appState.detailItem != nil {
                 ToolbarItem(placement: .navigation) {
                     Button {
-                        // DetailItemView handles the close animation via its own triggerClose;
-                        // post notification so it can animate properly.
-                        NotificationCenter.default.post(name: .closeDetail, object: nil)
+                        closeDetail()
                     } label: {
                         Label("Back", systemImage: "chevron.left")
                     }
@@ -621,7 +623,23 @@ struct ContentView: View {
     // MARK: - Space Navigation
 
     private func switchToSpace(_ newId: String?) {
-        appState.sidebarSelection = newId.map { .space($0) } ?? .all
+        showInLibrary(newId.map { .space($0) } ?? .all)
+    }
+
+    /// Shows All or a Space that the user chose, also when a picture is open.
+    private func showInLibrary(_ item: SidebarItem) {
+        guard item != appState.sidebarSelection else { return closeDetail() }
+        // The picture fades out, because its place in the previous grid is about to go.
+        appState.detailGridTarget = nil
+        appState.detailHidesSource = false
+        closeDetail()
+        appState.sidebarSelection = item
+    }
+
+    /// The open picture animates its own closing.
+    private func closeDetail() {
+        guard appState.detailItem != nil else { return }
+        NotificationCenter.default.post(name: .closeDetail, object: appState)
     }
 
     private func refreshSearchScores(for query: String) {

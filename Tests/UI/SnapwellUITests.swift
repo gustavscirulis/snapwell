@@ -387,6 +387,27 @@ final class SnapwellUITests: XCTestCase {
         waitForCount(1)
     }
 
+    func testSidebarClickClosesAnOpenItem() {
+        launch("library")
+        let back = app.buttons["Back"]
+        let all = app.descendants(matching: .any).matching(identifier: "sidebar-all").firstMatch
+        let space = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "space-row-")).firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 30))
+        XCTAssertTrue(space.waitForExistence(timeout: 30))
+
+        // All is already selected, then another Space, then that Space again, then All.
+        for (row, title) in [(all, "All media"), (space, "Inspiration"), (space, "Inspiration"), (all, "All media")] {
+            clickMacMedia(media("fixture-orange"))
+            XCTAssertTrue(back.waitForExistence(timeout: 30))
+            XCTAssertTrue(app.windows["Orange inspiration"].waitForExistence(timeout: 30))
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: back)
+            XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 30), .completed, "Clicking \(title) must close the item")
+            XCTAssertTrue(app.windows[title].waitForExistence(timeout: 30))
+        }
+    }
+
     func testFindFocusesSearchFromAnOpenItem() {
         launch("library")
         let thumbnail = media("fixture-orange")
