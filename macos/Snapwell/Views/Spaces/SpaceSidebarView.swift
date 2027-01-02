@@ -32,9 +32,11 @@ struct SpaceSidebarView: View {
     var body: some View {
         List(selection: $selection) {
             Label("All", systemImage: "photo.on.rectangle.angled")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("All")
+                .accessibilityIdentifier("sidebar-all")
                 .tag(SidebarItem.all)
                 .listItemTint(allIconTint)
-                .accessibilityIdentifier("sidebar-all")
                 .onListRowClick { handleRowClick(.all) }
                 .dropDestination(for: String.self) { strings, _ in
                     handleDropStrings(strings, action: .clearAll)

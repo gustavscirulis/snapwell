@@ -393,8 +393,8 @@ final class SnapwellUITests: XCTestCase {
         let all = app.descendants(matching: .any).matching(identifier: "sidebar-all").firstMatch
         let space = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "space-row-")).firstMatch
-        XCTAssertTrue(all.waitForExistence(timeout: 30))
-        XCTAssertTrue(space.waitForExistence(timeout: 30))
+        XCTAssertTrue(all.waitForExistence(timeout: 30), "The sidebar must show All: \(sidebarDescription)")
+        XCTAssertTrue(space.waitForExistence(timeout: 30), "The sidebar must show a Space: \(sidebarDescription)")
 
         // All is already selected, then another Space, then that Space again, then All.
         for (row, title) in [(all, "All media"), (space, "Inspiration"), (space, "Inspiration"), (all, "All media")] {
@@ -406,6 +406,10 @@ final class SnapwellUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 30), .completed, "Clicking \(title) must close the item")
             XCTAssertTrue(app.windows[title].waitForExistence(timeout: 30))
         }
+    }
+
+    private var sidebarDescription: String {
+        app.outlines.firstMatch.debugDescription.replacingOccurrences(of: "\n", with: " | ")
     }
 
     func testFindFocusesSearchFromAnOpenItem() {
