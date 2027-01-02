@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Privacy Policy — Snapwell",
   description:
-    "Snapwell privacy policy. Local-first media library — your files stay on your device.",
+    "How Snapwell handles your library. It is stored on your devices and in your own iCloud, and Snapwell has no server for it.",
   alternates: {
     canonical: "/privacy",
   },
@@ -142,10 +142,10 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2>iCloud sync (iOS)</h2>
+            <h2>iCloud sync</h2>
             <p>
-              The iOS companion app uses Apple iCloud Drive to sync your Snapwell
-              folder across devices. This sync is managed entirely by Apple
+              Snapwell uses your own iCloud Drive to sync your library between
+              your Mac, iPhone, and iPad. This sync is managed entirely by Apple
               under their{" "}
               <a
                 href="https://www.apple.com/legal/privacy/"
