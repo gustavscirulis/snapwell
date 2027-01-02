@@ -1,0 +1,16 @@
+{
+  "images" : [
+    {
+      "filename" : "video-iphone.jpg",
+      "idiom" : "iphone"
+    },
+    {
+      "filename" : "video-ipad.jpg",
+      "idiom" : "ipad"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

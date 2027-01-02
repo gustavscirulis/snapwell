@@ -334,7 +334,7 @@ struct DetailItemView: View {
             if isDone { isFocused = true }
         }
         .onChange(of: currentItem.id) { appState.comments.reset() }
-        .onReceive(NotificationCenter.default.publisher(for: .closeDetail)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .closeDetail, object: appState)) { _ in
             triggerClose()
         }
         .onReceive(NotificationCenter.default.publisher(for: .thumbnailsRegenerated)) { notification in

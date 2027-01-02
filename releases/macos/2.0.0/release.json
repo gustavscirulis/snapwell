@@ -1,6 +1,10 @@
 {
-  "build": 24,
+  "build": 25,
   "changes": [
+    {
+      "id": "mac-whats-new-tour",
+      "text": "See a short tour of what's new the first time you open Snapwell after updating to 2.0."
+    },
     {
       "id": "library-backup",
       "text": "Back up your whole library to a drive or folder every day, independently of iCloud, and restore missing items and Spaces with their descriptions, comments and canvas layouts. Backups are ordinary files, kept for a month and then monthly for a year. Set it up in Settings > Backup."
@@ -132,6 +136,10 @@
     {
       "id": "mac-tall-image-top",
       "text": "See the top edge and rounded corners of tall images in full screen, instead of having them hidden behind the toolbar."
+    },
+    {
+      "id": "mac-space-click-closes-item",
+      "text": "Click a Space or All in the sidebar while an item is open in full screen to close the item and show that Space, including the one you're already in."
     },
     {
       "id": "image-colors",

@@ -1,6 +1,10 @@
 {
-  "build": 22,
+  "build": 23,
   "changes": [
+    {
+      "id": "ios-whats-new-tour",
+      "text": "See a short tour of what's new the first time you open Snapwell after updating to 2.0."
+    },
     {
       "id": "ios-library-backup",
       "text": "Back up your whole library to a USB drive or a folder in Files, independently of iCloud, and restore missing items and Spaces with their descriptions, comments and canvas layouts. Find it in Settings > Back Up and Restore."

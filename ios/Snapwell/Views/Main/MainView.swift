@@ -122,7 +122,10 @@ struct MainView: View {
             DebugDialOverlay(
                 metrics: $nudgeMetrics,
                 onShowNudge: { appState.activeNudge = $0 },
-                onResetNudges: { nudges.resetAll() }
+                onResetNudges: {
+                    nudges.resetAll()
+                    WhatsNewStore().showAgain()
+                }
             )
         }
         #endif
@@ -156,6 +159,7 @@ struct MainView: View {
                     .presentationDetents([.medium, .large])
             }
         }
+        .sheet(isPresented: $appState.isShowingWhatsNew) { WhatsNewView() }
         .sheet(item: $appState.activeNudge, onDismiss: handleNudgeDismissed) { nudge in
             NudgeSheetView(
                 nudge: nudge,
@@ -1128,7 +1132,8 @@ struct MainView: View {
     /// interrupt. Runs after every load, which covers launch, returning to the
     /// foreground, and finishing an import.
     private func evaluateNudges() async {
-        guard !AutomationEnvironment.isEnabled else { return }
+        let whatsNew = WhatsNewStore()
+        guard !AutomationEnvironment.isEnabled || whatsNew.isPending else { return }
         // SwiftUI drops a sheet presented in the same run loop as another one is
         // tearing down, and the API key nudge lands right as the picker closes.
         try? await Task.sleep(for: .milliseconds(500))
@@ -1136,14 +1141,24 @@ struct MainView: View {
         guard !isLoading,
               !appState.isLibraryUnavailable,
               appState.activeNudge == nil,
+              !appState.isShowingWhatsNew,
               appState.itemToDelete == nil,
               appState.shareItem == nil,
               !appState.showOverlay,
               !appState.showPhotosPicker,
               !appState.showFilesPicker,
               !appState.showAISettings,
+              !appState.isRestoringBackup,
               !appState.isImporting
         else { return }
+
+        // After an update, the tour comes before the other prompts.
+        if whatsNew.isPending {
+            whatsNew.markShown()
+            appState.isShowingWhatsNew = true
+            return
+        }
+        guard !AutomationEnvironment.isEnabled else { return }
 
         guard let nudge = nudges.nextNudge(
             now: Date(),
