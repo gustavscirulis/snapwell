@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+function watchReducedMotion(changed: () => void) {
+  const query = window.matchMedia(REDUCED_MOTION);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+}
 
 /**
  * The Mac demo. Plays on its own, silently, unless the visitor has asked for
@@ -9,28 +17,31 @@ import { useEffect, useRef, useState } from "react";
  */
 export function HeroVideo() {
   const ref = useRef<HTMLVideoElement>(null);
-  const [manual, setManual] = useState(false);
+  const manual = useSyncExternalStore(
+    watchReducedMotion,
+    () => window.matchMedia(REDUCED_MOTION).matches,
+    () => false,
+  );
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    setManual(reduce);
-    if (!reduce) void ref.current?.play().catch(() => {});
-  }, []);
+    if (window.matchMedia(REDUCED_MOTION).matches) ref.current?.pause();
+    else void ref.current?.play().catch(() => {});
+  }, [manual]);
 
   return (
     <div className="relative overflow-hidden rounded-xl shadow-[0_36px_72px_-16px_rgba(0,0,0,0.9)]">
       <video
         ref={ref}
-        src="/video.mp4"
-        poster="/hero/poster.webp"
+        src="/landing/overview.mp4"
+        poster="/landing/overview-poster.webp"
         width={2518}
         height={1484}
         muted
         loop
         playsInline
         preload="metadata"
-        aria-label="A screen recording of Snapwell on macOS: a grid of collected images and videos, then a search that finds items by their descriptions"
+        aria-label="A screen recording of Snapwell on macOS: a grid of collected images and videos, a search that finds items by their descriptions, then a Space whose pictures move from a grid onto a canvas"
         className="block w-full"
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}

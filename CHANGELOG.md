@@ -114,6 +114,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ## Website
 
+- [snapwell-2-home-page] Introduce Snapwell 2 on a rebuilt home page, with a new recording and screenshots of the canvas, related images, full-height web pages, video search and comments. The page title, description and link preview image are new too.
 - [site-examples] Refresh the website examples with a static illustration, a monochrome focus timer and a matte black slatted TV wall.
 
 ## Releases

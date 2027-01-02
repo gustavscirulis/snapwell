@@ -93,8 +93,8 @@ components:
 
 **North star: the darkroom.** The page is a dark, quiet room whose only light
 comes from the work pinned to the wall. Every surface is a neutral near-black;
-every colour a visitor actually sees is a real screenshot, a real poster, a real
-interior photo from somebody's Snapwell library. The interface recedes so the
+every colour a visitor actually sees comes from real screenshots of a Snapwell
+library, apart from the launch label. The interface recedes so the
 collection reads.
 
 This is the category standard for a native Mac app, chosen deliberately and
@@ -142,7 +142,8 @@ Six roles, applied as CSS classes in `globals.css`: `.t-display`, `.t-h2`,
 
 - Section display type tops out at **5rem**. The homepage hero is the deliberate
   exception, scaling to **8rem** so the product promise owns the first viewport.
-- Tracking tightens as size grows and stops at **-0.032em**; never past -0.04em.
+- Tracking tightens as size grows and stops at **-0.032em**. Only the homepage hero
+  goes further, to -0.055em.
 - Weight steps are 400 / 550 / 600 only.
 - Measure is capped: lead 44ch, body 68ch.
 - `text-wrap: balance` on display and headline.
@@ -156,8 +157,11 @@ appear, set it in Geist and separate it with colour, not a costume face.
   Alignment is left throughout — no centred sections.
 - Section rhythm: `pt-24` / `md:pt-32`. Space above a heading always exceeds the
   space below it.
-- Breakpoints: `sm` 640 (library grid goes 3-up), `md` 768 (steps go 3-up),
-  `lg` 1024 (the iOS section splits into copy + device).
+- Breakpoints: `sm` 640 (the four short texts go 2-up), `md` 768 (three texts and the
+  feature grid get their columns), `lg` 1024 (AI chats go 3-up, short texts 4-up).
+- Homepage order: hero and recording, three texts on what Snapwell does, feature
+  grid, AI apps, four short texts for newcomers, close. A feature gets a tile, not a
+  full-width section of its own. Small features stay off the page.
 - Full-bleed media aligns its **visible** edge to the container, not its file
   edge: assets with baked transparent padding are re-matted to their content
   bounds so a screenshot's left edge lands on the headline's left edge.
@@ -169,9 +173,8 @@ Layered, not lifted. Depth comes from a hairline border or a soft shadow —
 
 - Media that is itself a window (the Mac recording): shadow only.
   `0 36px 72px -16px rgba(0,0,0,0.9)`.
-- Device renders with transparent surrounds (iPhone): `drop-shadow` only, so it
-  follows the alpha silhouette. `0 28px 56px rgba(0,0,0,0.85)`.
-- Flat content tiles (library crops): `1px` border only, no shadow.
+- Feature tiles: screenshots sit flat, with no border or shadow. A screenshot that
+  would blend into the page sits inside a flat `#17171a` tile.
 - The homepage has no site header. The icon and wordmark sit directly above the
   hero statement so the first viewport reads as a single product introduction.
 
@@ -182,9 +185,10 @@ decoration and does not belong here.
 
 - Controls: `10px`. Buttons and nav links. Not pills.
 - Media and panels: `12px`.
-- `full` (999px) is reserved for the scrollbar thumb — a browser surface, never
-  a content shape. No pill-shaped buttons or cards.
-- No other radii, and no fully square edges.
+- `full` (999px) is for the scrollbar thumb, the launch label with its Product Hunt
+  link, and the New tags. No other pill-shaped buttons or cards.
+- Pictures inside a `#17171a` tile use a smaller radius, 6 to 10px. No other radii,
+  and no fully square edges.
 - Borders are always exactly `1px` in `border`. No coloured left-borders, no
   weights above 1px.
 
@@ -194,22 +198,32 @@ decoration and does not belong here.
   15px, `10px` radius. Exactly one per viewport region.
 - **Secondary button** — 1px `border`, transparent fill; hover lifts the border
   to `border-strong` and fills with `surface`.
-- **Hero wordmark** — app icon + wordmark above the manifesto. The App Store and
+- **Hero wordmark** — app icon + wordmark above the launch label and the statement. The App Store and
   source CTAs live once, beneath the hero description; they are not duplicated
   in nav.
-- **Step row** — a 3-column grid under a single full-width hairline. Title at
-  `.t-h3`, one line of `.t-body` muted. No numbers, no icons, no card container.
-- **Content tile** — a bare 4:3 image with a 1px border, caption beneath.
-  Never wrapped in a card, never given a background panel.
-- **Fact list** — a two-column `<dl>` with hairline row separators; term at 14px
-  medium in `foreground`, definition in `muted`.
+- **Launch label** — "Introducing Snapwell 2" above the hero statement, with a
+  Product Hunt link beside it. It is the page's one celebratory moment and the only
+  place with a multicolor gradient: a 1.5px gradient outline, gradient text that
+  shines once, and confetti that falls once, lands on the headline's letters and
+  moves when the pointer passes. Without motion, the confetti is left out. Remove
+  the label, confetti and New tags together when the launch is over. Product Hunt
+  forbids asking for upvotes, so never use that word.
+- **New tag** — a small pill in the label's colors, inside the heading of a feature
+  new in Snapwell 2. It never wraps onto a line of its own.
+- **Caption** — title at `.t-h3`, then `.t-body` muted. Two or three lines in all,
+  similar in length to its neighbors. No numbers, no icons.
+- **Feature tile** — a real screenshot with a caption beneath. Two uneven columns,
+  then three equal ones, so the grid doesn't get monotone.
+- **Web page tile** — a saved page shown tall and whole inside a dark tile. Edge to
+  edge, it reads as part of the Snapwell site.
 - **AI chats** — the MCP section only. Three chats, one per capability, each with
   its app's logo and one example prompt: Claude finds, ChatGPT saves, Raycast
   organizes. They stack below `lg`. Flat `#17171a` with a shadow, no border, and
   no input field, so nothing looks interactive. An image sent with a prompt sits
   above the bubble, never inside it. Prompts show only what the MCP
-  server is known to do. No image appears anywhere else on the page.
-- **Demo video** — muted, looping, `playsInline`, with a poster frame. Under
+  server is known to do.
+- **Demo video** — muted, looping, `playsInline`, with a poster frame. The last
+  frame matches the first, so the loop doesn't show. Under
   `prefers-reduced-motion: reduce` it does not autoplay and shows an explicit
   play control over the poster.
 
@@ -234,16 +248,21 @@ offset), and link underline offset all come from the palette.
   over-declare `sizes` so it serves the full source in one hop. Otherwise Next
   downscales to a candidate and the browser downscales again — two resamples,
   and the asset reads soft even though it is nominally retina. The iPhone
-  render (742px source at 280px display) is the worked example.
-- Keep one entrance animation for the whole page, at first paint, staggered
-  ~65ms, exponential ease-out, and visible by default without it.
+  render (742px source) is the worked example.
+- Use images from the made-up sample library in every screenshot and recording,
+  never somebody's real library.
+- Show features in real screenshots. Don't redraw Snapwell's interface in HTML.
+- Avoid showing the same image twice outside the recording.
+- Keep one authored moment for the whole page, at first paint: the launch label and
+  its confetti. Everything is readable without it.
 - Verify what a crop actually contains before presenting it as proof.
 - Scope privacy claims precisely: "no tracking **in the apps**" — the site
   itself runs analytics and a support widget.
 
 **Don't**
 
-- Don't add a kicker or eyebrow above any heading. Ever.
+- Don't add a kicker or eyebrow above any heading. The launch label is the one
+  exception.
 - Don't number steps 01/02/03 unless the sequence carries information.
 - Don't reintroduce a second typeface, an italic serif accent, or monospace as
   decoration.

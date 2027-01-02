@@ -1,15 +1,15 @@
 import Image from "next/image";
 
-const shelves = [
-  { src: "/mcp/round-shelf.webp", alt: "Two wood shelves on a round slatted panel", width: 736, height: 736 },
-  { src: "/mcp/slat-shelves.webp", alt: "Four oak shelves with ceramic vases", width: 600, height: 900 },
-  { src: "/mcp/plant-shelf.webp", alt: "Staggered wood shelves full of plants", width: 427, height: 640 },
+const houses = [
+  { src: "/landing/ai-apps/houses.webp", alt: "Two gabled houses with weathered timber cladding among pine trees", width: 720, height: 538 },
+  { src: "/landing/ai-apps/dusk.webp", alt: "Long black timber house with lit windows at dusk", width: 480, height: 268 },
+  { src: "/landing/ai-apps/cabin.webp", alt: "Small black timber cabin on rocks by a foggy sea", width: 480, height: 320 },
 ];
 
 const spaces = [
-  { name: "App design", count: 11, src: "/mcp/camera-app.webp", alt: "Camera app with analog dials and a viewfinder", size: 350 },
-  { name: "Architecture", count: 8, src: "/mcp/pine-house.webp", alt: "Two gabled houses among pine trees", size: 300 },
-  { name: "Living room", count: 5, src: "/mcp/dining-room.webp", alt: "Marble table with green velvet chairs", size: 450 },
+  { name: "App design", count: 11, src: "/landing/ai-apps/weather.webp", alt: "Weather app laid out as blue and white tiles", size: 480 },
+  { name: "Architecture", count: 8, src: "/landing/ai-apps/stair.webp", alt: "Concrete staircase curving up to the sky", size: 450 },
+  { name: "Web pages", count: 5, src: "/landing/ai-apps/type.webp", alt: "Home page of a type foundry, with a large headline and colored paper", size: 360 },
 ];
 
 function ClaudeMark({ className }: { className?: string }) {
@@ -82,7 +82,7 @@ function Prompt({
   );
 }
 
-function Photos({ images }: { images: typeof shelves }) {
+function Photos({ images }: { images: typeof houses }) {
   return (
     <div className="mt-4 grid max-w-[420px] grid-cols-3 gap-2">
       {images.map((image) => (
@@ -106,15 +106,15 @@ export function McpVisual() {
   return (
     <div className="mt-12 grid gap-5 lg:grid-cols-3">
       <Chat mark={<ClaudeMark className="h-6 w-6" />} app="Claude">
-        <Prompt>Find wood shelf ideas in Snapwell</Prompt>
+        <Prompt>Find houses clad in timber</Prompt>
         <Answer action="Searched Snapwell">These three fit best:</Answer>
-        <Photos images={shelves} />
+        <Photos images={houses} />
       </Chat>
 
       <Chat mark={<ChatGPTMark className="h-6 w-6" />} app="ChatGPT">
         <Image
-          src="/mcp/loops.webp"
-          alt="White wire loops forming a three-lobed knot on cobalt blue"
+          src="/landing/ai-apps/recorder.webp"
+          alt="Cream tape recorder with two silver reels, a level meter, and an orange time display"
           width={1152}
           height={720}
           quality={90}
