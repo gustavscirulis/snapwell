@@ -31,6 +31,7 @@ struct WhatsNewView: View {
         .presentationBackground(Color.snapCard)
         // The pictures are dark, so the tour is too, in every appearance.
         .preferredColorScheme(.dark)
+        .modifier(AllowsQuitting())
     }
 
     private func page(_ page: WhatsNewPage) -> some View {
@@ -90,6 +91,17 @@ struct WhatsNewView: View {
 
     private func show(_ newIndex: Int) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { index = newIndex }
+    }
+}
+
+/// A sheet normally stops the app from quitting, and the Mac from restarting. The tour opens by itself, so it mustn't.
+private struct AllowsQuitting: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.4, *) {
+            content.presentationPreventsAppTermination(false)
+        } else {
+            content
+        }
     }
 }
 

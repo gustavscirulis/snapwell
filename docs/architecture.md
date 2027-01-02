@@ -241,7 +241,8 @@ The first launch of a version with the tour records whether someone already used
 that launch leaves its own traces. Only then is the tour pending. It opens once, over the library, and waits while
 the library is unavailable. A new device counts as a new user. Automation shows it only with
 `--snapwell-whats-new 1`. The first page throws confetti once (`Shared/Confetti.swift`, the physics of the home page's
-confetti), which lands on the letters of the title and reacts to the pointer or a tap. Reduce Motion turns it off. For a later release's tour, change the pages and the key.
+confetti), which lands on the letters of the title and reacts to the pointer or a tap. Reduce Motion turns it off. The Mac tour lets the app quit while it's open
+(macOS 15.4 and later), which a sheet otherwise prevents. For a later release's tour, change the pages and the key.
 
 **Space icons**: `Space.symbolName` and `isSymbolManuallySelected` are persisted in
 `spaces.json` and round-trip on both platforms. macOS renders and edits the symbol in the
