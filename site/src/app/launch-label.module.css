@@ -1,0 +1,90 @@
+.label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(#15131c, #15131c) padding-box,
+    linear-gradient(100deg, #ffb38a, #f48fb1 32%, #b7a6ff 66%, #8fd0ff) border-box;
+  box-shadow: 0 0 44px -6px rgb(198 140 220 / 0.42);
+}
+
+.text {
+  position: relative;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: transparent;
+  background: linear-gradient(100deg, #ffd0b5, #ffc1d6 30%, #d8ceff 62%, #c3e6ff 82%, #ffd0b5) 0 0 / 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+}
+
+/* Marks a feature that is new in Snapwell 2, in the launch label’s colors. */
+.tag {
+  display: inline-block;
+  margin-left: 12px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(#15131c, #15131c) padding-box,
+    linear-gradient(100deg, #ffb38a, #f48fb1 32%, #b7a6ff 66%, #8fd0ff) border-box;
+  color: #ecd9f2;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.005em;
+  vertical-align: middle;
+  /* Otherwise the pill looks a pixel lower than the title. */
+  position: relative;
+  top: -1px;
+}
+
+/* A long title wraps beside the tag, so the tag never lands on a line of its own. */
+h3:has(> .tag) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+h3 > .tag {
+  flex: none;
+  margin-left: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.hunt {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 16px 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.008em;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.hunt:hover {
+  border-color: var(--border-hover);
+  background: var(--surface);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .text {
+    animation: shine 2.4s 0.5s cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
+}
+
+@keyframes shine {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}

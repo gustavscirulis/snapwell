@@ -120,25 +120,3 @@ a {
   line-height: 1.65;
   max-width: 68ch;
 }
-
-/* ── The one authored moment ──────────────────────────────────
- * A single staggered entrance on first paint. No scroll lock, no
- * per-section repeat. Content is visible by default without it.
- * ───────────────────────────────────────────────────────────── */
-@media (prefers-reduced-motion: no-preference) {
-  .rise {
-    animation: rise 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
-    animation-delay: calc(var(--i, 0) * 65ms);
-  }
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}

@@ -102,10 +102,10 @@ who want to discover new images rather than keep their own.
 - Requires macOS 15+ / iOS 17+. The iOS target is
   `TARGETED_DEVICE_FAMILY = "1,2"` — iPhone **and** iPad (verified in
   `ios/Snapwell.xcodeproj/project.pbxproj`).
-- A silent 12.5s screen recording of the Mac app exists at
-  `site/public/video.mp4` (2518×1484, no audio track). It demonstrates the
-  library grid and a live search. This is the strongest proof asset the site
-  has; the Mac and iOS stories are told as separate beats.
+- A silent 20s screen recording of the Mac app exists at
+  `site/public/landing/overview.mp4` (2518×1484, no audio track). It shows the library
+  grid, a live search, an item's details, and a Space that changes from grid to
+  canvas. It is the strongest proof asset the site has.
 
 ## Brand Commitments
 
@@ -113,9 +113,8 @@ who want to discover new images rather than keep their own.
   `site/public/icon.png`.
 - Two CTAs, both real: App Store listing and the GitHub repository.
 - Voice: plain, unhyped, technically honest. Never salesy.
-- **Binding constraint from the user:** the real Mac and iPhone app screenshots
-  (`site/public/hero/mac.webp`, `iphone.webp`) must survive any redesign. They
-  are the product's strongest asset.
+- **Binding constraint from the user:** the page shows real Mac and iPhone app
+  screenshots, never a redrawn interface. They are the product's strongest asset.
 - **Binding negative constraint:** the page must not read as "another
   AI-startup landing page." An outcome that is polished but generic is a
   failure, not a partial success.
@@ -129,13 +128,11 @@ who want to discover new images rather than keep their own.
 
 ## Evidence on Hand
 
-- Real app screenshots: `site/public/hero/mac.webp` (2556×1700, the Mac library
-  grid with search field), `site/public/hero/iphone.webp` (963×1701),
-  `site/public/hero/background.webp`, `site/public/preview.webp`.
-- The Mac screenshot's own content is unusually good raw material: Nike
-  typographic posters, UI captures, terminal windows, interiors, video stills,
-  AI-generated tag chips ("Typography Posters", "Rounded Cards", "Brand
-  Advertising", "Workflow Connector", "Action Buttons") visible on an item.
+- Real app screenshots in `site/public/landing/`: canvas, related images, video search,
+  comments, iPhone, and a web page saved by the Chrome extension. `preview.jpg` is
+  the image shown with shared links.
+- Everything inside them comes from a library made for this purpose, so no other
+  company's or person's work appears in Snapwell's public images.
 - Real feature list and privacy statement in the repo root `README.md` and
   `PRIVACY.md`.
 - **Absences that must not be fabricated:** no user counts, no testimonials, no

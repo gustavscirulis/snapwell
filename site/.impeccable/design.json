@@ -35,19 +35,18 @@
       "tokens": {
         "media-window": "0 36px 72px -16px rgba(0,0,0,0.9)",
         "device-alpha": "drop-shadow(0 28px 56px rgba(0,0,0,0.85))",
-        "tile": "1px solid #232329",
+        "tile": "flat #17171a, no border or shadow",
         "header-glass": "background-color: rgba(9,9,11,0.75); backdrop-filter: blur(24px); border-bottom: 1px solid #232329"
       }
     },
     "motion": {
       "philosophy": "one authored moment for the whole page, at first paint",
       "tokens": {
-        "entrance": "0.7s cubic-bezier(0.16, 1, 0.3, 1) both",
-        "stagger": "65ms",
-        "entrance-transform": "translateY(12px) -> none",
+        "launch-confetti": "falls once from the launch label and rests on the headline",
+        "launch-label-shine": "2.4s 0.5s cubic-bezier(0.3, 0, 0.2, 1) both",
         "ui-transition": "colors, default duration"
       },
-      "reducedMotion": "The entrance keyframes live inside @media (prefers-reduced-motion: no-preference); content is fully visible without them. The demo video does not autoplay and exposes a play control."
+      "reducedMotion": "The confetti and the label's shine don't run; content is fully visible without them. The demo video does not autoplay and exposes a play control."
     },
     "breakpoints": {
       "sm": "640px",
