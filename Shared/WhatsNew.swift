@@ -91,6 +91,105 @@ struct WhatsNewPage: Identifiable, Equatable {
     #endif
 }
 
+/// Names the tour in the colors of the launch label on snapwell.co.
+struct WhatsNewLabel: View {
+    private static let border = LinearGradient(
+        colors: [
+            Color(red: 1, green: 0.702, blue: 0.541), Color(red: 0.957, green: 0.561, blue: 0.694),
+            Color(red: 0.718, green: 0.651, blue: 1), Color(red: 0.561, green: 0.816, blue: 1),
+        ], startPoint: .leading, endPoint: .trailing)
+    private static let text = LinearGradient(
+        colors: [
+            Color(red: 1, green: 0.816, blue: 0.71), Color(red: 1, green: 0.757, blue: 0.839),
+            Color(red: 0.847, green: 0.808, blue: 1), Color(red: 0.765, green: 0.902, blue: 1),
+        ], startPoint: .leading, endPoint: .trailing)
+
+    var body: some View {
+        Text("What’s New in Snapwell 2")
+            #if os(macOS)
+            .font(.body.weight(.semibold))
+            #else
+            .font(.subheadline.weight(.semibold))
+            #endif
+            .foregroundStyle(Self.text)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background {
+                Capsule()
+                    .fill(Color(red: 0.082, green: 0.075, blue: 0.11))
+                    .strokeBorder(Self.border, lineWidth: 1.5)
+                    .shadow(color: Color(red: 0.776, green: 0.549, blue: 0.863).opacity(0.42), radius: 14)
+            }
+    }
+}
+
+/// The title of a page. Confetti lands on it, so its letters are also drawn on their own.
+struct WhatsNewTitle: View {
+    let text: String
+
+    var body: some View {
+        #if os(macOS)
+        Text(text)
+            .font(.largeTitle.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+        #else
+        Text(text)
+            .font(.title.weight(.semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+        #endif
+    }
+}
+
+/// Throws confetti from the label once, on the first page. It lies where it landed when people come back to the page.
+struct WhatsNewConfetti: ViewModifier {
+    nonisolated static let space = "whatsNewPage"
+
+    let confetti: Confetti
+    let title: String
+    let label: CGRect
+    let titleFrame: CGRect
+
+    @State private var size = CGSize.zero
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    #if os(macOS)
+    private static let burst = Confetti.Burst(count: 150, lean: 0, reach: 1.15)
+    #else
+    private static let burst = Confetti.Burst(count: 110, lean: 0.3, reach: 0.7)
+    #endif
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .overlay { ConfettiView(confetti: confetti) }
+            .contentShape(Rectangle())
+            .onContinuousHover(coordinateSpace: .named(Self.space)) { phase in
+                if case .active(let point) = phase { confetti.brush(at: point) }
+            }
+            #if os(iOS)
+            .simultaneousGesture(SpatialTapGesture(coordinateSpace: .named(Self.space)).onEnded {
+                confetti.brush(at: $0.location)
+            })
+            #endif
+            .coordinateSpace(.named(Self.space))
+            .task {
+                guard !reduceMotion, !confetti.hasStarted else { return }
+                // The sheet slides in first.
+                try? await Task.sleep(for: .seconds(0.7))
+                guard !Task.isCancelled, !confetti.hasStarted, !titleFrame.isEmpty else { return }
+                confetti.start(Self.burst, from: label, onto: field, in: size)
+            }
+            .onChange(of: titleFrame) { confetti.move(onto: field, in: size) }
+    }
+
+    private var field: LetterField? {
+        LetterField(
+            text: WhatsNewTitle(text: title).environment(\.dynamicTypeSize, dynamicTypeSize), frame: titleFrame)
+    }
+}
+
 struct WhatsNewPageDots: View {
     let count: Int
     let current: Int

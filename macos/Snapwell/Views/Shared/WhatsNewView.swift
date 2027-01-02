@@ -4,6 +4,9 @@ import SwiftUI
 struct WhatsNewView: View {
     private let pages = WhatsNewPage.all
     @State private var index = 0
+    @State private var confetti = Confetti()
+    @State private var label = CGRect.zero
+    @State private var title = CGRect.zero
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -11,9 +14,17 @@ struct WhatsNewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            page(pages[index])
-                .id(index)
-                .transition(.opacity)
+            Group {
+                if index == 0 {
+                    page(pages[0])
+                        .modifier(WhatsNewConfetti(
+                            confetti: confetti, title: pages[0].title, label: label, titleFrame: title))
+                } else {
+                    page(pages[index])
+                }
+            }
+            .id(index)
+            .transition(.opacity)
             controls
         }
         .frame(width: 640)
@@ -29,22 +40,27 @@ struct WhatsNewView: View {
                 .frame(width: 640, height: 380)
                 .accessibilityLabel(page.imageDescription)
 
-            VStack(spacing: 6) {
-                Text("What’s New in Snapwell 2")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(Color.snapMutedForeground)
-                Text(page.title)
-                    .font(.title.weight(.semibold))
+            VStack(spacing: 7) {
+                WhatsNewLabel()
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(WhatsNewConfetti.space)) } action: {
+                        label = $0
+                    }
+                    .padding(.bottom, 4)
+                WhatsNewTitle(text: page.title)
                     .foregroundStyle(Color.snapForeground)
                     .accessibilityAddTraits(.isHeader)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(WhatsNewConfetti.space)) } action: {
+                        if index == 0 { title = $0 }
+                    }
                 Text(page.text)
                     .font(.body)
                     .foregroundStyle(Color.snapMutedForeground)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 440)
             }
             .multilineTextAlignment(.center)
-            .frame(width: 440, height: 124, alignment: .top)
-            .padding(.top, 22)
+            .frame(width: 560, height: 132, alignment: .top)
+            .padding(.top, 20)
         }
     }
 

@@ -4,9 +4,13 @@ import SwiftUI
 struct WhatsNewView: View {
     private let pages = WhatsNewPage.all
     @State private var index = 0
+    @State private var confetti = Confetti()
+    @State private var label = CGRect.zero
+    @State private var title = CGRect.zero
+    /// The tallest text, so that every picture leaves room for it and has the same height.
+    @State private var textHeight: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isLast: Bool { index == pages.count - 1 }
 
@@ -57,36 +61,53 @@ struct WhatsNewView: View {
     private func pageView(_ page: WhatsNewPage) -> some View {
         GeometryReader { geo in
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Color.clear
-                        .frame(height: pictureHeight(in: geo.size))
-                        .overlay {
-                            Image(page.image)
-                                .resizable()
-                                .scaledToFill()
-                        }
-                        .clipped()
-                        .accessibilityElement()
-                        .accessibilityAddTraits(.isImage)
-                        .accessibilityLabel(page.imageDescription)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("What’s New in Snapwell 2")
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(Color.snapMutedForeground)
-                        Text(page.title)
-                            .font(.title2.weight(.semibold))
-                            .foregroundStyle(Color.snapForeground)
-                            .accessibilityAddTraits(.isHeader)
-                        Text(page.text)
-                            .font(.body)
-                            .foregroundStyle(Color.snapMutedForeground)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 24)
+                if page == pages[0] {
+                    pageContent(page, in: geo.size)
+                        .modifier(WhatsNewConfetti(
+                            confetti: confetti, title: page.title, label: label, titleFrame: title))
+                } else {
+                    pageContent(page, in: geo.size)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private func pageContent(_ page: WhatsNewPage, in size: CGSize) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Color.clear
+                .frame(height: pictureHeight(in: size))
+                .overlay {
+                    Image(page.image)
+                        .resizable()
+                        .scaledToFill()
+                }
+                .clipped()
+                .accessibilityElement()
+                .accessibilityAddTraits(.isImage)
+                .accessibilityLabel(page.imageDescription)
+
+            VStack(alignment: .leading, spacing: 8) {
+                WhatsNewLabel()
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(WhatsNewConfetti.space))
+                    } action: { if page == pages[0] { label = $0 } }
+                    .padding(.bottom, 6)
+                WhatsNewTitle(text: page.title)
+                    .foregroundStyle(Color.snapForeground)
+                    .accessibilityAddTraits(.isHeader)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(WhatsNewConfetti.space))
+                    } action: { if page == pages[0] { title = $0 } }
+                Text(page.text)
+                    .font(.body)
+                    .foregroundStyle(Color.snapMutedForeground)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                textHeight = max(textHeight, $0)
+            }
+            .padding(.horizontal, 24)
         }
     }
 
@@ -94,7 +115,7 @@ struct WhatsNewView: View {
     private func pictureHeight(in size: CGSize) -> CGFloat {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         let natural = size.width * (isPad ? 960.0 / 1408 : 1230.0 / 1200)
-        return min(natural, size.height * (dynamicTypeSize.isAccessibilitySize ? 0.3 : 0.62))
+        return max(0, min(natural, max(size.height * 0.3, size.height - textHeight - 24)))
     }
 }
 

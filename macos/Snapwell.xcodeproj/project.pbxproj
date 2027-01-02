@@ -34,6 +34,7 @@
 		51A17E5EC71CB00000000001 /* ImageLooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A17E5EC71CF00000000001 /* ImageLooks.swift */; };
 		C0107A1E77E0B01000000001 /* ImagePalettes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0B02000000001 /* ImagePalettes.swift */; };
 		C0107A1E77E0D01000000001 /* ImageColorsRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0D02000000001 /* ImageColorsRow.swift */; };
+		57A75E010100000000000000 /* Confetti.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A75E010200000000000000 /* Confetti.swift */; };
 		C0107A1E77E0A01000000001 /* ImagePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0A02000000001 /* ImagePalette.swift */; };
 		16533FC36A445B4D962A63BC /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 501A2A024546CE505EAF837E /* main.swift */; };
 		16862CC30F64AE5FF54E6B08 /* AIAnalysisService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A842B59CE5051AC1F090B565 /* AIAnalysisService.swift */; };
@@ -100,6 +101,7 @@
 		7D1C43299B71590C1F337F9B /* PatternPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 671652013DB560D8AC7275C1 /* PatternPill.swift */; };
 		7EEF9B7B93743DE79B50C9EA /* SharedThumbnailWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05DCB4C0609329CDC27F3FD9 /* SharedThumbnailWriter.swift */; };
 		802EBBEE38CB48F64FA32830 /* TopCroppedImageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3D3F4EFB292605BF8E91629 /* TopCroppedImageTests.swift */; };
+		57A75E030100000000000000 /* ConfettiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A75E030200000000000000 /* ConfettiTests.swift */; };
 		57A75E0C0100000000000000 /* WhatsNewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A75E0C0200000000000000 /* WhatsNewTests.swift */; };
 		80FFA7A9C484A238776E138F /* LibraryBridgeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C624BADC6C5E91916387A1E /* LibraryBridgeClient.swift */; };
 		8174165A5186645E5E802A8A /* SelectionBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F938968574835B665B90D405 /* SelectionBadge.swift */; };
@@ -369,6 +371,7 @@
 		51A17E5EC71CF00000000001 /* ImageLooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLooks.swift; sourceTree = "<group>"; };
 		C0107A1E77E0B02000000001 /* ImagePalettes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePalettes.swift; sourceTree = "<group>"; };
 		C0107A1E77E0D02000000001 /* ImageColorsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageColorsRow.swift; sourceTree = "<group>"; };
+		57A75E010200000000000000 /* Confetti.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Confetti.swift; sourceTree = "<group>"; };
 		C0107A1E77E0A02000000001 /* ImagePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePalette.swift; sourceTree = "<group>"; };
 		BD9678300531C8CF7A4BD438 /* IntegrationTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntegrationTestSupport.swift; sourceTree = "<group>"; };
 		BE2E28449E81C30CB51CA8FA /* LibraryBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBridgeTests.swift; sourceTree = "<group>"; };
@@ -388,6 +391,7 @@
 		CC26D01B27BEA8C39E30573F /* EmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyStateView.swift; sourceTree = "<group>"; };
 		CCB0D2170D854E393FBC26E9 /* GridColumnChooser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridColumnChooser.swift; sourceTree = "<group>"; };
 		D3D3F4EFB292605BF8E91629 /* TopCroppedImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopCroppedImageTests.swift; sourceTree = "<group>"; };
+		57A75E030200000000000000 /* ConfettiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfettiTests.swift; sourceTree = "<group>"; };
 		57A75E0C0200000000000000 /* WhatsNewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewTests.swift; sourceTree = "<group>"; };
 		D48083A06C75DA2A6BF76061 /* SpaceGuidanceResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceGuidanceResolverTests.swift; sourceTree = "<group>"; };
 		D59524C28B7B62DA5FE4E975 /* KeychainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
@@ -635,6 +639,7 @@
 				51A17E5EC71CF00000000001 /* ImageLooks.swift */,
 				C0107A1E77E0B02000000001 /* ImagePalettes.swift */,
 				C0107A1E77E0D02000000001 /* ImageColorsRow.swift */,
+				57A75E010200000000000000 /* Confetti.swift */,
 				C0107A1E77E0A02000000001 /* ImagePalette.swift */,
 				6AF88AC4308481021F85617F /* SearchIndexService.swift */,
 				BA80AF17C7565E2D77CCEABF /* ShareStagingStore.swift */,
@@ -746,6 +751,7 @@
 				2D9DF7EE164F28B816E94079 /* SyncWatcherIntegrationTests.swift */,
 				7A8AF22CACE50A214D3506D4 /* SyncWatcherPlaceholderTests.swift */,
 				D3D3F4EFB292605BF8E91629 /* TopCroppedImageTests.swift */,
+				57A75E030200000000000000 /* ConfettiTests.swift */,
 				57A75E0C0200000000000000 /* WhatsNewTests.swift */,
 				2A45A016AD4D6F628D12B14E /* TwitterVideoServiceTests.swift */,
 			);
@@ -1090,6 +1096,7 @@
 				51A17E5EC71CB00000000001 /* ImageLooks.swift in Sources */,
 				C0107A1E77E0B01000000001 /* ImagePalettes.swift in Sources */,
 				C0107A1E77E0D01000000001 /* ImageColorsRow.swift in Sources */,
+				57A75E010100000000000000 /* Confetti.swift in Sources */,
 				C0107A1E77E0A01000000001 /* ImagePalette.swift in Sources */,
 				F18AE83EC1B782AA4F5F4ADE /* LibraryUnavailableView.swift in Sources */,
 				A0EA890D692E87571222BD3A /* LocalToiCloudMigrationService.swift in Sources */,
@@ -1234,6 +1241,7 @@
 				1A590BF7CF285F68B5469C21 /* SyncWatcherPlaceholderTests.swift in Sources */,
 				396CEE98DABF6110EA64235D /* TestTags.swift in Sources */,
 				802EBBEE38CB48F64FA32830 /* TopCroppedImageTests.swift in Sources */,
+				57A75E030100000000000000 /* ConfettiTests.swift in Sources */,
 				57A75E0C0100000000000000 /* WhatsNewTests.swift in Sources */,
 				64B6CA3CBA9CD17A5CD171EF /* TwitterVideoServiceTests.swift in Sources */,
 			);
