@@ -119,6 +119,7 @@ final class AppState {
     var itemToDelete: MediaItem?
     var shareItem: URL?
     var activeNudge: Nudge?
+    var isShowingWhatsNew = false
     var showAISettings = false
     /// Restoring from the screen that says the library is missing. Settings has its own sheet.
     var isRestoringBackup = false

@@ -107,12 +107,15 @@
 		A100000060 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B100000060 /* PrivacyInfo.xcprivacy */; };
 		A100000080 /* NudgeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000080 /* NudgeStore.swift */; };
 		A100000081 /* NudgeSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000081 /* NudgeSheetView.swift */; };
+		57A75E0E0100000000000000 /* WhatsNewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A75E0E0200000000000000 /* WhatsNewView.swift */; };
 		A100000082 /* DebugDialOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000082 /* DebugDialOverlay.swift */; };
 		A100000083 /* DialKit in Frameworks */ = {isa = PBXBuildFile; productRef = D200000001 /* DialKit */; };
 		A1MIGR0001 /* LocalToiCloudMigrationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1MIGR0001 /* LocalToiCloudMigrationService.swift */; };
 		A200000001 /* GridPreferenceKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000001 /* GridPreferenceKeyTests.swift */; };
 		A200000099 /* MasonryLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000099 /* MasonryLayoutTests.swift */; };
 		A200000100 /* NudgeStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000100 /* NudgeStoreTests.swift */; };
+		57A75E040100000000000000 /* ConfettiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A75E040200000000000000 /* ConfettiTests.swift */; };
+		57A75E0F0100000000000000 /* WhatsNewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A75E0F0200000000000000 /* WhatsNewTests.swift */; };
 		A300000001 /* ModelDiscoveryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B300000001 /* ModelDiscoveryService.swift */; };
 		A300000002 /* AISettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B300000002 /* AISettingsView.swift */; };
 		A300000003 /* ModelDiscoveryScoringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B300000003 /* ModelDiscoveryScoringTests.swift */; };
@@ -157,6 +160,8 @@
 		51A17E5EC71CB00000000002 /* ImageLooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A17E5EC71CF00000000002 /* ImageLooks.swift */; };
 		C0107A1E77E0B01000000002 /* ImagePalettes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0B02000000002 /* ImagePalettes.swift */; };
 		C0107A1E77E0D01000000002 /* ImageColorsRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0D02000000002 /* ImageColorsRow.swift */; };
+		57A75E020100000000000000 /* Confetti.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A75E020200000000000000 /* Confetti.swift */; };
+		57A75E0D0100000000000000 /* WhatsNew.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A75E0D0200000000000000 /* WhatsNew.swift */; };
 		C0107A1E77E0A01000000002 /* ImagePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0107A1E77E0A02000000002 /* ImagePalette.swift */; };
 		BE74209396FD4816A2277F8A /* LibraryShufflePreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C155590E4034C86BC3F5C1B /* LibraryShufflePreferencesTests.swift */; };
 /* End PBXBuildFile section */
@@ -273,6 +278,7 @@
 		B100000044 /* SidecarWriteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidecarWriteService.swift; sourceTree = "<group>"; };
 		B100000080 /* NudgeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NudgeStore.swift; sourceTree = "<group>"; };
 		B100000081 /* NudgeSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NudgeSheetView.swift; sourceTree = "<group>"; };
+		57A75E0E0200000000000000 /* WhatsNewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewView.swift; sourceTree = "<group>"; };
 		B100000082 /* DebugDialOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugDialOverlay.swift; sourceTree = "<group>"; };
 		B100000045 /* DetailMetadataSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailMetadataSection.swift; sourceTree = "<group>"; };
 		B100000050 /* AllItemsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllItemsTab.swift; sourceTree = "<group>"; };
@@ -304,6 +310,8 @@
 		B200000001 /* GridPreferenceKeyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GridPreferenceKeyTests.swift; sourceTree = "<group>"; };
 		B200000099 /* MasonryLayoutTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MasonryLayoutTests.swift; sourceTree = "<group>"; };
 		B200000100 /* NudgeStoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NudgeStoreTests.swift; sourceTree = "<group>"; };
+		57A75E040200000000000000 /* ConfettiTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ConfettiTests.swift; sourceTree = "<group>"; };
+		57A75E0F0200000000000000 /* WhatsNewTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WhatsNewTests.swift; sourceTree = "<group>"; };
 		B300000001 /* ModelDiscoveryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDiscoveryService.swift; sourceTree = "<group>"; };
 		B300000002 /* AISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISettingsView.swift; sourceTree = "<group>"; };
 		B300000003 /* ModelDiscoveryScoringTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ModelDiscoveryScoringTests.swift; sourceTree = "<group>"; };
@@ -346,6 +354,8 @@
 		51A17E5EC71CF00000000002 /* ImageLooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/ImageLooks.swift"; sourceTree = SOURCE_ROOT; };
 		C0107A1E77E0B02000000002 /* ImagePalettes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/ImagePalettes.swift"; sourceTree = SOURCE_ROOT; };
 		C0107A1E77E0D02000000002 /* ImageColorsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/ImageColorsRow.swift"; sourceTree = SOURCE_ROOT; };
+		57A75E020200000000000000 /* Confetti.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/Confetti.swift"; sourceTree = SOURCE_ROOT; };
+		57A75E0D0200000000000000 /* WhatsNew.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/WhatsNew.swift"; sourceTree = SOURCE_ROOT; };
 		C0107A1E77E0A02000000002 /* ImagePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Shared/ImagePalette.swift"; sourceTree = SOURCE_ROOT; };
 		4C155590E4034C86BC3F5C1B /* LibraryShufflePreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Tests/Compatibility/LibraryShufflePreferencesTests.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -435,6 +445,8 @@
 				B200000001 /* GridPreferenceKeyTests.swift */,
 				B200000099 /* MasonryLayoutTests.swift */,
 				B200000100 /* NudgeStoreTests.swift */,
+				57A75E040200000000000000 /* ConfettiTests.swift */,
+				57A75E0F0200000000000000 /* WhatsNewTests.swift */,
 				B300000003 /* ModelDiscoveryScoringTests.swift */,
 			);
 			path = SnapwellTests;
@@ -460,6 +472,8 @@
 				51A17E5EC71CF00000000002 /* ImageLooks.swift */,
 				C0107A1E77E0B02000000002 /* ImagePalettes.swift */,
 				C0107A1E77E0D02000000002 /* ImageColorsRow.swift */,
+				57A75E020200000000000000 /* Confetti.swift */,
+				57A75E0D0200000000000000 /* WhatsNew.swift */,
 				C0107A1E77E0A02000000002 /* ImagePalette.swift */,
 				20A1E449B5FE4638902E15EE /* LibraryShufflePreferences.swift */,
 				CCCE124AE66E44C1A8034405 /* GridColumnPreferencesTests.swift */,
@@ -697,6 +711,7 @@
 				B100000030 /* AnimationTokens.swift */,
 				B100000018 /* EmptyStateView.swift */,
 				B100000081 /* NudgeSheetView.swift */,
+				57A75E0E0200000000000000 /* WhatsNewView.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -922,6 +937,8 @@
 				A200000001 /* GridPreferenceKeyTests.swift in Sources */,
 				A200000099 /* MasonryLayoutTests.swift in Sources */,
 				A200000100 /* NudgeStoreTests.swift in Sources */,
+				57A75E040100000000000000 /* ConfettiTests.swift in Sources */,
+				57A75E0F0100000000000000 /* WhatsNewTests.swift in Sources */,
 				A300000003 /* ModelDiscoveryScoringTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -946,6 +963,8 @@
 				51A17E5EC71CB00000000002 /* ImageLooks.swift in Sources */,
 				C0107A1E77E0B01000000002 /* ImagePalettes.swift in Sources */,
 				C0107A1E77E0D01000000002 /* ImageColorsRow.swift in Sources */,
+				57A75E020100000000000000 /* Confetti.swift in Sources */,
+				57A75E0D0100000000000000 /* WhatsNew.swift in Sources */,
 				C0107A1E77E0A01000000002 /* ImagePalette.swift in Sources */,
 				573F54369E0144379E17765B /* LibraryShufflePreferences.swift in Sources */,
 				10F28BDD50DB4FC8B5375B4F /* GridColumnChooser.swift in Sources */,
@@ -1034,6 +1053,7 @@
 				A100000044 /* SidecarWriteService.swift in Sources */,
 				A100000080 /* NudgeStore.swift in Sources */,
 				A100000081 /* NudgeSheetView.swift in Sources */,
+				57A75E0E0100000000000000 /* WhatsNewView.swift in Sources */,
 				A100000082 /* DebugDialOverlay.swift in Sources */,
 				A300000001 /* ModelDiscoveryService.swift in Sources */,
 				A300000002 /* AISettingsView.swift in Sources */,

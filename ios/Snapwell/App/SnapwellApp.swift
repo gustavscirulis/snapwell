@@ -17,10 +17,14 @@ struct SnapwellApp: App {
         let isReturningUser = defaults.object(forKey: Self.multiSpaceStoreResetKey) != nil
             || defaults.object(forKey: "settings_defaults_v2") != nil
         NudgeStore(defaults: defaults).stampFirstLaunchIfNeeded(now: Date(), isReturningUser: isReturningUser)
+        let previousStore = URL.applicationSupportDirectory.appending(path: "Snapwell/default.store")
+        WhatsNewStore(defaults: defaults).recordLaunch(
+            isExistingUser: isReturningUser || FileManager.default.fileExists(atPath: previousStore.path))
 
         #if SNAPWELL_AUTOMATION
         do {
             try AutomationFixtures.prepare()
+            if AutomationEnvironment.argument("--snapwell-whats-new") != nil { WhatsNewStore().showAgain() }
             let config = ModelConfiguration(isStoredInMemoryOnly: true)
             container = try ModelContainer(for: MediaItem.self, Space.self, AnalysisResult.self, configurations: config)
         } catch { fatalError("Automation setup failed: \(error)") }

@@ -7,6 +7,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### macOS
 
+- [mac-whats-new-tour] See a short tour of what's new the first time you open Snapwell after updating to 2.0.
 - [library-backup] Back up your whole library to a drive or folder every day, independently of iCloud, and restore missing items and Spaces with their descriptions, comments and canvas layouts. Backups are ordinary files, kept for a month and then monthly for a year. Set it up in Settings > Backup.
 - [mac-image-comments] Leave comments on any part of an image. Press C or right-click in full screen. Find the image again by searching for your words. Comments sync between your devices, and connected AI apps can read them.
 - [macos-duplicate-notice] When you add something your library already has, or a cropped, resized or slightly changed version of it, Snapwell tells you. Show opens the one you had. Remove New moves only the one you just added to the Trash, puts the one you had in the same Space and keeps your comments. You can undo it.
@@ -61,6 +62,7 @@ User-visible changes are recorded as they are implemented. Release manifests und
 
 ### iOS
 
+- [ios-whats-new-tour] See a short tour of what's new the first time you open Snapwell after updating to 2.0.
 - [ios-library-backup] Back up your whole library to a USB drive or a folder in Files, independently of iCloud, and restore missing items and Spaces with their descriptions, comments and canvas layouts. Find it in Settings > Back Up and Restore.
 - [ios-image-comments] Leave comments on any part of an image. Touch and hold in full screen. Find the image again by searching for your words. Comments sync between your devices.
 - [ios-open-item-deleted] Fix a crash in full screen when the open item, or the one next to it, is deleted on another device.

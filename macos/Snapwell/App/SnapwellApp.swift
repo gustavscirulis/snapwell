@@ -22,9 +22,16 @@ struct SnapwellApp: App {
     init() {
         NSWindow.allowsAutomaticWindowTabbing = false
 
+        // Before the key and the database below exist for a new user too.
+        let previousStore = URL.applicationSupportDirectory.appending(path: "Snapwell/default.store")
+        WhatsNewStore().recordLaunch(
+            isExistingUser: UserDefaults.standard.object(forKey: Self.multiSpaceStoreResetKey) != nil
+                || FileManager.default.fileExists(atPath: previousStore.path))
+
         #if SNAPWELL_AUTOMATION
         do {
             try AutomationFixtures.prepare()
+            if AutomationEnvironment.argument("--snapwell-whats-new") != nil { WhatsNewStore().showAgain() }
             let config = ModelConfiguration(isStoredInMemoryOnly: true)
             container = try ModelContainer(for: MediaItem.self, Space.self, AnalysisResult.self, configurations: config)
         } catch { fatalError("Automation setup failed: \(error)") }
