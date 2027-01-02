@@ -17,14 +17,9 @@ struct WhatsNewView: View {
             controls
         }
         .frame(width: 640)
-        .background {
-            // Escape closes the tour on every page.
-            Button("Close") { dismiss() }
-                .keyboardShortcut(.cancelAction)
-                .opacity(0)
-                .accessibilityHidden(true)
-        }
         .presentationBackground(Color.snapCard)
+        // The pictures are dark, so the tour is too, in every appearance.
+        .preferredColorScheme(.dark)
     }
 
     private func page(_ page: WhatsNewPage) -> some View {
@@ -57,12 +52,15 @@ struct WhatsNewView: View {
         ZStack {
             WhatsNewPageDots(count: pages.count, current: index)
             HStack {
-                if index == 0 {
-                    Button("Skip") { dismiss() }
-                } else {
+                // The last page has Done instead. Escape still closes it there.
+                Button("Skip") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .opacity(isLast ? 0 : 1)
+                    .accessibilityHidden(isLast)
+                Spacer()
+                if index > 0 {
                     Button("Back") { show(index - 1) }
                 }
-                Spacer()
                 Button(isLast ? "Done" : "Continue") {
                     if isLast { dismiss() } else { show(index + 1) }
                 }

@@ -163,7 +163,7 @@ struct NudgeSheetView: View {
 
 /// `.plain` gives a custom label no pressed state at all, which reads dead.
 /// This responds on touch-down, the way everything else in the app does.
-private struct NudgeSecondaryButtonStyle: ButtonStyle {
+struct NudgeSecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.medium))

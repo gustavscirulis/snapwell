@@ -21,26 +21,37 @@ struct WhatsNewView: View {
 
             WhatsNewPageDots(count: pages.count, current: index)
 
-            Button {
-                if isLast {
-                    dismiss()
-                } else {
-                    withAnimation(reduceMotion ? nil : .default) { index += 1 }
+            VStack(spacing: 4) {
+                Button {
+                    if isLast {
+                        dismiss()
+                    } else {
+                        withAnimation(reduceMotion ? nil : .default) { index += 1 }
+                    }
+                } label: {
+                    Text(isLast ? "Done" : "Continue")
+                        .frame(maxWidth: .infinity)
                 }
-            } label: {
-                Text(isLast ? "Done" : "Continue")
-                    .frame(maxWidth: .infinity)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .tint(Color.snapForeground)
+                .foregroundStyle(Color.snapBackground)
+
+                // Keeps its place on the last page, so that Done is where Continue was.
+                Button("Skip") { dismiss() }
+                    .buttonStyle(NudgeSecondaryButtonStyle())
+                    .opacity(isLast ? 0 : 1)
+                    .disabled(isLast)
+                    .accessibilityHidden(isLast)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .tint(Color.snapForeground)
-            .foregroundStyle(Color.snapBackground)
             .padding(.horizontal, 24)
-            .padding(.bottom, 16)
+            .padding(.bottom, 8)
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.snapCard)
+        // The pictures are dark, so the tour is too, in every appearance.
+        .preferredColorScheme(.dark)
     }
 
     private func pageView(_ page: WhatsNewPage) -> some View {
